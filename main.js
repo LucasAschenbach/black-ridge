@@ -1,3 +1,4 @@
+import { closingView } from "./finale.js";
 import { soundtrack } from "./soundtrack.js";
 import { privateLobby } from "./multiplayer/party.js";
 import { Connection } from "./multiplayer/client.js";
@@ -1221,7 +1222,9 @@ function redeploy() {
   model.deploy();
   sounds.reset();
 }
+let lastCountdown = 0;
 function reset() {
+  lastCountdown = 0;
   operator = roster[options.operator];
   rules = difficulty[options.difficulty];
 
@@ -1327,10 +1330,19 @@ function tone(freq, duration, volume, noise = false) {
 }
 function playerHitSound(fatal) {
   sounds.hurt(fatal);
-  if (fatal) scoreAudio.death();
-  else tone(90, 0.3, 0.28);
+  if (!fatal) tone(90, 0.3, 0.28);
 }
-function finish(won) {
+let finale = null;
+function endFinale() {
+  if (!finale) return;
+  finale.dispose();
+  finale = null;
+  $("finale").hidden = true;
+  $("start").style.display = "block";
+  pausedFrame = true;
+}
+$("skipFinale").onclick = endFinale;
+function finish(won, shot = null) {
   ended = true;
 
   const result = match
@@ -1371,6 +1383,19 @@ function finish(won) {
   $("kicker").textContent =
     "Sector 07 / " + rules.label + " / After action report";
   $("play").textContent = party?.playing ? "Return to room" : "Play again";
+  if (
+    !matchMedia("(prefers-reduced-motion: reduce)").matches &&
+    !document.hidden
+  ) {
+    finale = closingView(camera, world, open, shot);
+    $("start").style.display = "none";
+    $("inGame").hidden = true;
+    $("finale").querySelector("strong").textContent = finale.shot
+      ? "Final shot"
+      : $("start").querySelector("h1").textContent;
+    $("finale").style.setProperty("--progress", 0);
+    $("finale").hidden = false;
+  }
 }
 function pause() {
   pausedFrame = false;
@@ -1393,6 +1418,7 @@ function pause() {
   $("return").hidden = false;
 }
 $("return").onclick = () => {
+  endFinale();
   network?.close();
   network = null;
   $("connection").hidden = true;
@@ -1509,6 +1535,11 @@ window.addEventListener(
   { passive: false },
 );
 onkeydown = (e) => {
+  if (finale && ["Escape", "Space", "Enter"].includes(e.code)) {
+    e.preventDefault();
+    if (!e.repeat) endFinale();
+    return;
+  }
   if (!active) return;
   if (e.code === "Tab") {
     e.preventDefault();
@@ -1616,7 +1647,11 @@ function shoot() {
     if (!hit || cover) return;
     const f = targets.find((f) => f.root.getObjectById(hit.object.id));
     const critical = hit.point.y > f.root.position.y + 1.52;
-    const tally = struck.get(f) ?? { amount: 0, critical: false };
+    const tally = struck.get(f) ?? {
+      amount: 0,
+      critical: false,
+      point: hit.point,
+    };
     tally.amount += hitValue(weapon, hit.distance, critical, focus);
     tally.critical ||= critical;
     struck.set(f, tally);
@@ -1635,9 +1670,9 @@ function shoot() {
   // One accuracy event per trigger, one damage event per actor.
   if (struck.size) hits++;
   for (const [f, result] of struck)
-    confirmHit(f, result.amount, result.critical);
+    confirmHit(f, result.amount, result.critical, result.point);
 }
-function confirmHit(f, amount, critical) {
+function confirmHit(f, amount, critical, point) {
   f.hp -= damage(human, f, amount, elapsed);
   actorReaction(f, true);
   const kind = critical ? "critical" : f.hp <= 0 ? "kill" : "hit";
@@ -1675,7 +1710,8 @@ function confirmHit(f, amount, critical) {
             ? "Point breaker"
             : "",
     );
-    if (!match && score === foes.length) finish(true);
+    if (!match && score === foes.length)
+      finish(true, { start: pos.clone(), end: point.clone(), target: f });
   }
 }
 function actorReaction(actor, clear) {
@@ -1865,9 +1901,26 @@ function onlineUpdate(dt) {
       sounds.enemyStep(f.idx, Math.hypot(dx, dz), d, f.pan, seen, p, speed);
   }
   if (party?.playing) actors = [human, ...foes.filter((f) => !f.vacant)];
+  let closingHit = null;
   for (const event of net.events.splice(0)) {
     const from = lookup[event.from],
       target = lookup[event.to];
+    if (
+      match.finished &&
+      match.tdm &&
+      event.dead &&
+      Math.max(...match.scores) >= match.limit
+    ) {
+      // The server sends actor IDs, not exact impact coordinates.
+      const centre = (actor, height) =>
+        actor ? actor.p.clone().add(new T.Vector3(0, height, 0)) : pos.clone();
+      closingHit = {
+        start: centre(from, 1.4),
+        end: centre(target, event.critical ? 1.57 : 1.16),
+        target,
+        incoming: !target,
+      };
+    }
     if (event.kind === "shot") {
       if (from) {
         from.spark.visible = true;
@@ -1908,7 +1961,7 @@ function onlineUpdate(dt) {
     net.close();
     network = null;
     $("connection").hidden = true;
-    finish(match.score(0) > match.score(1));
+    finish(match.score(0) > match.score(1), closingHit);
   }
 }
 
@@ -1918,6 +1971,8 @@ function update(dt) {
   if (!match && options.limit && elapsed >= options.limit) {
     finish(false);
     $("start").querySelector("h1").textContent = "Time expired";
+    if (finale)
+      $("finale").querySelector("strong").textContent = "Time expired";
     return;
   }
   if (match) {
@@ -2133,7 +2188,11 @@ function update(dt) {
         if (hp <= 0) {
           hp = 0;
           if (!match) {
-            finish(false);
+            finish(false, {
+              start: f.p.clone().add(new T.Vector3(0, 1.4, 0)),
+              end: pos.clone(),
+              incoming: true,
+            });
             break;
           }
 
@@ -2456,7 +2515,8 @@ let last = performance.now(),
   bank = 0,
   lastYaw = 0;
 function frame(now) {
-  const dt = Math.min(0.05, (now - last) / 1000);
+  const wallDelta = (now - last) / 1000;
+  const dt = Math.min(0.05, wallDelta);
   last = now;
   if (inLobby && !active) {
     portrait(
@@ -2469,11 +2529,39 @@ function frame(now) {
     return;
   }
   // Keep the last scene under the pause/report DOM. Resizing invalidates it.
-  if (!active && pausedFrame) {
+  if (!active && pausedFrame && !finale) {
     requestAnimationFrame(frame);
     return;
   }
   if (active) update(dt);
+  if (finale) {
+    const progress = finale.step(Math.min(0.16, Math.max(0.001, wallDelta)));
+    const lens = finale.lens;
+    $("finale").style.setProperty("--progress", progress);
+    world.updateMatrixWorld();
+    refreshSun();
+    cull.begin(lens);
+    drawScene(
+      world,
+      lens,
+      now * 0.001,
+      +$("quality").value > 1,
+      !!hallAt(lens.position.x, lens.position.z),
+      0,
+      dt,
+    );
+    cull.end();
+    if (progress >= 1) endFinale();
+    requestAnimationFrame(frame);
+    return;
+  }
+  if (active && match) {
+    const count = Math.ceil(respawn);
+    if (count !== lastCountdown) {
+      if (count > 0 || hp > 0) sounds.countdown(count);
+      lastCountdown = count;
+    }
+  }
   if (active && (!network || network.latest))
     scoreAudio.tick(elapsed, match, foes.length - score, options.limit);
   pausedFrame = !active && $("start").style.display === "block";

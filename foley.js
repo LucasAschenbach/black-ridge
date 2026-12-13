@@ -454,6 +454,30 @@ export function foley(ctx, master) {
       voiceAfter = period = 0;
       voices.clear();
     },
+    countdown(count) {
+      // Short, fixed-pitch radio clicks. The return gets a brighter doublet.
+      const now = ctx.currentTime;
+      for (const [delay, hz, level] of count
+        ? [
+            [0, 620 + (3 - count) * 80, 0.105],
+            [0, 1240, 0.022],
+          ]
+        : [
+            [0, 830, 0.085],
+            [0.074, 1100, 0.085],
+          ]) {
+        const t = now + delay,
+          osc = ctx.createOscillator(),
+          envelope = ctx.createGain();
+        osc.frequency.value = hz;
+        envelope.gain.setValueAtTime(0, t);
+        envelope.gain.linearRampToValueAtTime(level, t + 0.004);
+        envelope.gain.exponentialRampToValueAtTime(0.0001, t + 0.1);
+        osc.connect(envelope).connect(master);
+        osc.start(t);
+        osc.stop(t + 0.105);
+      }
+    },
     hurt(fatal) {
       if (fatal) {
         currentBreath?.stop();

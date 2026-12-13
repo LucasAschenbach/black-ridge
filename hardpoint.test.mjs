@@ -25,8 +25,9 @@ try {
  blocks,
  get eye(){return pos.y},
  get state(){return [actors.filter(a=>!a.team).length,actors.filter(a=>a.team).length,hp,match.seconds]},
- fall(){hp=0;respawn=3;foes[0].hp=0;},
- advance(){for(let i=0;i<65;i++)update(.05);return [hp,foes[0].lives,respawn]},
+ counts:[],
+ fall(){const play=sounds.countdown;sounds.countdown=n=>{this.counts.push(n);play(n)};hp=0;respawn=3;foes[0].hp=0;},
+ get lives(){return foes[0].lives},
  rotate(){match.tick(60,actors);update(.05)},
  win(){match.scores[0]=150;update(.05)}
  };`,
@@ -68,7 +69,14 @@ try {
   );
   await p.evaluate(() => window.qa.fall());
   await p.waitForSelector("#respawning:visible");
-  assert.deepEqual(await p.evaluate(() => window.qa.advance()), [100, 1, 0]);
+  await p.waitForFunction(() => window.qa.counts.includes(0), null, {
+    timeout: 20000,
+  });
+  assert.deepEqual(await p.evaluate(() => window.qa.counts), [3, 2, 1, 0]);
+  assert.deepEqual(
+    await p.evaluate(() => [window.qa.state[2], window.qa.lives]),
+    [100, 1],
+  );
   await p.waitForFunction(
     () => document.getElementById("mag").textContent === "30",
   );
@@ -83,6 +91,9 @@ try {
   assert.equal(await p.evaluate(() => window.qa.state[3]), time);
   await p.click("#play");
   await p.evaluate(() => window.qa.win());
+  await p.waitForSelector("#finale:visible");
+  await p.keyboard.press("Space");
+  await p.waitForSelector("#start.completed:visible");
   assert.equal(await p.textContent("#start h1"), "Victory");
   assert.equal(await p.locator("#summary .statrow:not(.stathead)").count(), 8);
   assert.equal(await p.locator("#summary progress").count(), 1);

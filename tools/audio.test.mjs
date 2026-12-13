@@ -8,6 +8,8 @@ try {
     const { foley } = await import("/foley.js");
     const result = {};
     for (const name of [
+      "countdown",
+      "redeploy",
       "pulse",
       "actor",
       "healthy",
@@ -45,7 +47,9 @@ try {
       if (!loaded.every(Boolean)) throw Error("Missing sound");
       const water = { x: 21, z: -7 },
         dry = { x: -13, z: 3 };
-      if (name === "pulse" || name === "healthy") {
+      if (name === "countdown") engine.countdown(3);
+      else if (name === "redeploy") engine.countdown(0);
+      else if (name === "pulse" || name === "healthy") {
         engine.vitals(0.016, name === "pulse" ? 0.75 : 0);
         if (name === "pulse" && engine.pulse !== 1)
           throw Error("Missing visual heartbeat");
@@ -85,6 +89,8 @@ try {
   });
   console.log(levels);
   assert.equal(levels.healthy[0], 0);
+  for (const cue of ["countdown", "redeploy"])
+    assert(levels[cue].every((x) => x > 0.002 && x < 0.05));
   assert(levels.pulse.every((x) => x > 0.005 && x < 0.09));
   assert(levels.actor[0] > 0.001 && levels.actor[1] < 0.0001);
   assert.equal(levels.short[0] + levels.recovered[0] + levels.distant[0], 0);

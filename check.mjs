@@ -45,7 +45,15 @@ try {
         for(const f of foes)f.delay=100;
        },
        get pos(){return pos.toArray()},
-       finish(){score=foes.length;finish(true);hud()},
+       finish(){
+        score=foes.length-1;
+        const target=foes[0];
+        target.hp=1;
+        target.p.set(0,0,11);
+        pos.set(0,1.65,19);
+        confirmHit(target,100,false,target.p.clone().add(new T.Vector3(0,1.36,0)));
+        hud();
+       },
        get ready(){return zoom>.97},
        get active(){return active},
        get jump(){return motion.height},get slide(){return motion.slide},get vault(){return !!motion.vault},get lean(){return motion.lean},get speed(){return motion.velocity.length()}
@@ -165,6 +173,8 @@ try {
     await page.screenshot({ path: "/tmp/board.jpg" });
     await page.keyboard.up("Tab");
     await page.evaluate(() => window.qa.finish());
+    await page.waitForSelector("#finale:visible");
+    assert.equal(await page.textContent("#finale strong"), "Final shot");
     await page.waitForSelector("#summary:not(:empty)");
     await page.click("#play");
     await page.waitForFunction(
