@@ -455,28 +455,20 @@ export function foley(ctx, master) {
       voices.clear();
     },
     countdown(count) {
-      // Short, fixed-pitch radio clicks. The return gets a brighter doublet.
-      const now = ctx.currentTime;
-      for (const [delay, hz, level] of count
-        ? [
-            [0, 620 + (3 - count) * 80, 0.105],
-            [0, 1240, 0.022],
-          ]
-        : [
-            [0, 830, 0.085],
-            [0.074, 1100, 0.085],
-          ]) {
-        const t = now + delay,
-          osc = ctx.createOscillator(),
-          envelope = ctx.createGain();
-        osc.frequency.value = hz;
-        envelope.gain.setValueAtTime(0, t);
-        envelope.gain.linearRampToValueAtTime(level, t + 0.004);
-        envelope.gain.exponentialRampToValueAtTime(0.0001, t + 0.1);
-        osc.connect(envelope).connect(master);
-        osc.start(t);
-        osc.stop(t + 0.105);
-      }
+      // Three identical, sustained beeps, then a longer fifth on re-entry.
+      const t = ctx.currentTime;
+      const hz = count ? 880 : 1320;
+      const hold = count ? 0.105 : 0.21;
+      const osc = ctx.createOscillator();
+      const envelope = ctx.createGain();
+      osc.frequency.value = hz;
+      envelope.gain.setValueAtTime(0, t);
+      envelope.gain.linearRampToValueAtTime(0.085, t + 0.006);
+      envelope.gain.linearRampToValueAtTime(0.065, t + hold);
+      envelope.gain.setTargetAtTime(0, t + hold, 0.012);
+      osc.connect(envelope).connect(master);
+      osc.start(t);
+      osc.stop(t + hold + 0.09);
     },
     hurt(fatal) {
       if (fatal) {
