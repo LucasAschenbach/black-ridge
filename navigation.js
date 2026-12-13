@@ -1,0 +1,87 @@
+// One walkability grid per level. Bots sharing a destination reuse its distances.
+const grids = new WeakMap();
+const width = 123,
+  height = 97,
+  count = width * height;
+const index = (x, z) => Math.round(x * 2 + 66) + width * Math.round(z * 2 + 48);
+const X = (i) => ((i % width) - 66) / 2,
+  Z = (i) => (Math.floor(i / width) - 48) / 2;
+const directions = [1, -1, width, -width];
+export function makeField(open) {
+  let grid = grids.get(open);
+  if (!grid) {
+    const free = new Uint8Array(count);
+    for (let i = 0; i < count; i++) free[i] = +open(X(i), Z(i), 0.42);
+    grid = { free, cache: new Map(), queue: new Int16Array(count) };
+    grids.set(open, grid);
+  }
+  const { free, cache, queue } = grid;
+  let last = -1,
+    dist;
+  function refresh(x, z) {
+    let start = index(x, z);
+    if (!free[start]) {
+      let best = Infinity;
+      for (let a = -3; a <= 3; a++)
+        for (let b = -3; b <= 3; b++) {
+          const k = index(x, z) + a + b * width;
+          if (free[k] && a * a + b * b < best) {
+            start = k;
+            best = a * a + b * b;
+          }
+        }
+    }
+    if (start === last && dist) return;
+    last = start;
+    dist = cache.get(start);
+    if (dist) return;
+    dist = new Int16Array(count).fill(-1);
+    if (!free[start]) return;
+    let size = 1;
+    queue[0] = start;
+    dist[start] = 0;
+    for (let i = 0; i < size; i++) {
+      const k = queue[i];
+      for (const delta of directions) {
+        const j = k + delta;
+        if (
+          free[j] &&
+          dist[j] < 0 &&
+          !(
+            Math.abs(delta) === 1 &&
+            Math.floor(j / width) !== Math.floor(k / width)
+          )
+        ) {
+          dist[j] = dist[k] + 1;
+          queue[size++] = j;
+        }
+      }
+    }
+    if (cache.size >= 64) cache.delete(cache.keys().next().value);
+    cache.set(start, dist);
+  }
+  function path(x, z) {
+    let k = index(x, z);
+    // Look two cells ahead, without cutting diagonally through a corner.
+    for (let n = 0; n < 2; n++) {
+      let best = k,
+        cost = Infinity;
+      for (let i = -1; i <= 1; i++)
+        for (let j = -1; j <= 1; j++) {
+          const t = k + i + j * width;
+          if (!free[t] || !(dist[t] >= 0)) continue;
+          if (i && j && (!free[k + i] || !free[k + j * width])) continue;
+          const value = dist[t] + 0.15 * ((X(t) - x) ** 2 + (Z(t) - z) ** 2);
+          if (value < cost) {
+            cost = value;
+            best = t;
+          }
+        }
+      if (best === k) break;
+      if (n && !open((x + X(best)) / 2, (z + Z(best)) / 2, 0.42)) break;
+      k = best;
+    }
+    return { x: X(k), z: Z(k) };
+  }
+  return { refresh, path, reachable: (x, z) => dist[index(x, z)] >= 0 };
+}
