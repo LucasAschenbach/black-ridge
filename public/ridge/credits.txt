@@ -1,0 +1,25 @@
+Black Ridge exterior assets · CC0 1.0
+https://polyhaven.com/license
+
+Lonely Road Afternoon (Pure Sky) by Dimitrios Savva and Jarod Guest
+https://polyhaven.com/a/lonely_road_afternoon_puresky
+2K HDR, remapped for the in-game solar elevation.
+
+Rock Face by Greg Zaal and Dario Barresi
+https://polyhaven.com/a/rock_face
+Diffuse and normal textures.
+
+Additional Poly Haven CC0 models, optimized for the browser with simplified
+geometry and WebP textures via cktang88/3d-fps
+https://github.com/cktang88/3d-fps/tree/417d708ea2f14a925d830226d11884182d119e60
+https://polyhaven.com/a/covered_car
+https://polyhaven.com/a/metal_trash_can
+https://polyhaven.com/a/old_tyre
+https://polyhaven.com/a/trashbag
+https://polyhaven.com/a/street_lamp_01
+https://polyhaven.com/a/security_light
+https://polyhaven.com/a/cardboard_box_01
+https://polyhaven.com/a/water_manhole_cover
+https://polyhaven.com/a/cement_bag
+https://polyhaven.com/a/rollershutter_door
+The character files actor.glb and suit.glb have separate attribution requirements. See /actor-credits.txt.

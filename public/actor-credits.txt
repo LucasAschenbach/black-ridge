@@ -1,0 +1,24 @@
+Black Ridge character credits
+
+Distributed through the 3d-fps collection by cktang88
+https://github.com/cktang88/3d-fps/tree/417d708ea2f14a925d830226d11884182d119e60
+
+Creative Commons Attribution 4.0
+https://creativecommons.org/licenses/by/4.0/
+
+Military tactical suit (LowPolyGameReady) by DanlyVostok (1799danly)
+https://sketchfab.com/3d-models/military-tactical-suit-lowpolygameready-ef698ce36b1545a78ce592dd3db4c7ed
+Adapted as ridge/suit.glb with merged meshes and WebP textures. Black Ridge retargets animations, refits the headset and adjusts materials and scale. The game adds original helmets, eyewear and a two-link portrait arm solve.
+
+FREE [Military Soldier] RIGGED by BAMEN
+https://sketchfab.com/3d-models/free-military-soldier-rigged-e9c56308a67d4a3db62e914fafa4d198
+Adapted as ridge/actor.glb with retargeted clips. The game now uses this file as an animation source only.
+
+100STYLE motion dataset by Ian Mason, Sebastian Starke and Taku Komura
+https://zenodo.org/records/8127870
+The collection extracted, looped and retargeted locomotion cycles. Black Ridge uses the leg rotations from lateral walking sequences and blends them with upper body poses.
+
+CC0
+Quaternius Universal Animation Library 1 and 2, Standard
+https://quaternius.com/packs/universalanimationlibrary.html
+Retargeted clips in ridge/actor.glb include the idle, walk, run and fall animations used here.

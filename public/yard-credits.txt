@@ -1,0 +1,11 @@
+Yard detail assets
+==================
+
+Utility Box 02
+Model and textures: James Ray Cock
+Source: https://polyhaven.com/a/utility_box_02
+License: CC0 1.0 (Poly Haven)
+Files included: 1K glTF model, 1K diffuse / normal / ARM textures.
+
+Poly Haven releases its assets under CC0. Attribution is appreciated but not
+required. License details: https://polyhaven.com/license

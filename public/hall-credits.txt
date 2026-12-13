@@ -1,0 +1,15 @@
+Warehouse interior photo textures
+
+These downloaded 1K diffuse maps are licensed CC0 1.0 Universal. No attribution
+is required; the following credits are included for provenance.
+
+Concrete Floor
+  File: assets/concrete_floor_diff_1k.jpg
+  Poly Haven: https://polyhaven.com/a/concrete_floor
+  Artist: eye-candy.xyz
+
+Corrugated Iron 02
+  File: assets/corrugated_iron_02_diff_1k.jpg
+  Poly Haven: https://polyhaven.com/a/corrugated_iron_02
+  Photography: Sergej Majboroda
+  Processing: Jenelle van Heerden
