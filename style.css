@@ -600,6 +600,22 @@ button:focus-visible {
 }
 #start #options {
   margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding-block: 9px;
+}
+#start #options svg {
+  flex: none;
+}
+@media (max-width: 570px) {
+  #start #options {
+    gap: 5px;
+  }
+  #start #options svg {
+    width: 17px;
+    height: 17px;
+  }
 }
 #start main {
   width: min(450px, 44vw);
@@ -1921,6 +1937,12 @@ h3:after {
   padding: 0 18px;
   font: 600 18px Ridge;
 }
+/* Keep Regular scoped to standings so loading it doesn't change the HUD. */
+@font-face {
+  font-family: "Ridge Standings";
+  src: url("/fonts/ridge-regular.ttf") format("truetype");
+  font-display: swap;
+}
 .report,
 .xp {
   color: #f2f6fa;
@@ -1967,24 +1989,36 @@ h3:after {
 .statrow:nth-child(even) {
   background: #dbefff09;
 }
+.statrow:not(.stathead) {
+  font-family: "Ridge Standings", Ridge, sans-serif;
+  font-weight: 400;
+}
 .statrow strong {
   text-align: left;
-  font-weight: 500;
 }
 .statrow small {
   color: #9fb1bc;
 }
 .statrow em {
-  font: 600 0.7em Ridge;
+  font: 500 0.7em Ridge;
   letter-spacing: 0.1em;
-  border: 1px solid;
-  padding: 0.05em 0.35em;
+  padding: 0.08em 0.38em;
   margin-left: 0.5em;
-  color: var(--side);
+  background: #ffab56;
+  color: #15100c;
 }
-.statrow.self {
-  border-color: var(--side);
-  background: linear-gradient(90deg, #36c8fa38, #1a789439);
+.statrow.self small {
+  position: relative;
+  color: #ffab56;
+}
+.statrow.self small::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  border-block: 0.38em solid transparent;
+  border-left: 0.5em solid currentColor;
 }
 .stathead {
   color: var(--side);
@@ -2051,13 +2085,15 @@ h3:after {
     display: none;
   }
 }
+.report b,
+.xp b {
+  font-weight: inherit;
+}
 .report strong,
 .xp strong {
-  font:
-    600 1em Ridge,
-    sans-serif;
+  font: inherit;
   transform: none;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.04em;
   margin: 0;
 }
 .report small {
@@ -2069,9 +2105,6 @@ h3:after {
 }
 .statrow:not(.stathead) b {
   color: #fff;
-}
-.statrow.self strong {
-  color: var(--side);
 }
 .spotlight {
   display: flex;
