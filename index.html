@@ -1,0 +1,232 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <link rel="icon" href="/ridge-mark.svg" />
+    <link
+      rel="preload"
+      href="/fonts/ridge-medium.ttf"
+      as="font"
+      type="font/ttf"
+      crossorigin
+    />
+    <title>Black Ridge</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body>
+    <div id="hud">
+      <div id="inGame">
+        <div id="shade"></div>
+        <div id="teamHud" hidden>
+          <div id="objective"></div>
+          <div id="respawning" hidden></div>
+          <div class="ally">01</div>
+          <div class="ally">02</div>
+          <div class="ally">03</div>
+        </div>
+        <div id="scope" hidden aria-hidden="true">
+          <svg viewBox="0 0 500 500">
+            <circle
+              cx="250"
+              cy="250"
+              r="245"
+              fill="none"
+              stroke="#0d1319"
+              stroke-width="10"
+            />
+            <path
+              stroke="#15191a"
+              stroke-width="1.15"
+              d="M0 250h242m16 0h242M250 0v242m0 16v242M228 246v8m44-8v8m-66-8v8m88-8v8m-49 18h10m-10 22h10m-10 22h10"
+            />
+            <circle id="focusArc" cx="250" cy="250" r="10" pathLength="1" stroke-dasharray="1" stroke-dashoffset="1" transform="rotate(-90 250 250)" fill="none" stroke="#ffbe65" stroke-width="1.4" />
+            <circle cx="250" cy="250" r="2" fill="#ff5940" />
+          </svg>
+        </div>
+        <div id="damage"></div>
+        <div id="threat" aria-hidden="true"></div>
+        <div id="mission">
+          <div class="objective">
+            <svg viewBox="0 0 28 28">
+              <path d="M14 2 26 14 14 26 2 14Z M10 14h8m-4-4v8" /></svg
+            >Eliminate hostiles <span id="count">0 / 8</span>
+          </div>
+          <div id="progression"></div>
+          <div id="score"></div>
+        </div>
+        <div id="compass">
+          <canvas width="880" height="104" id="tape"></canvas>
+        </div>
+        <div id="zone">South apron</div>
+        <canvas width="300" height="300" id="map"></canvas>
+        <div id="focusDot" hidden></div>
+        <div id="cross"><s></s><s></s><s></s><s></s></div>
+        <div id="hit" aria-hidden="true">
+          <svg viewBox="-32 -32 64 64" fill="none" stroke="currentColor">
+            <path class="impact" d="M-5 -5l-8 -8M5 -5l8 -8M5 5l8 8M-5 5l-8 8" />
+            <path
+              class="echo"
+              d="M-16 -16l-4 -4M16 -16l4 -4M16 16l4 4M-16 16l-4 4"
+            />
+            <path class="precision" d="M-7 -14L0 -20L7 -14M-7 14L0 20L7 14" />
+          </svg>
+        </div>
+        <div id="feedback">
+          <span id="award"></span><span id="result"></span
+          ><span id="streak"></span>
+        </div>
+        <div id="action"></div>
+        <div id="life">
+          <div id="badge"></div>
+          <div id="callsign"></div>
+          <div class="vital"><b>✚</b> <span id="hp">100</span></div>
+          <div class="healthTrack"><div id="bar"></div></div>
+        </div>
+        <div id="ammo">
+          <div id="profile"></div>
+          <div class="readout">
+            <div id="model">AR–7 &nbsp; <b>///</b> &nbsp; AUTO</div>
+            <strong id="mag">30</strong> <small>/</small>
+            <span id="reserve">150</span>
+          </div>
+          <div class="roundTrack"><div id="rounds"></div></div>
+        </div>
+        <div id="reload"></div>
+        <div id="liveBoard" hidden>
+          <div id="liveStats"></div>
+          <canvas hidden id="overview" width="800" height="880"></canvas>
+        </div>
+        <div id="timer"></div>
+        <div id="connection" hidden></div>
+      </div>
+      <div id="start" class="lobby">
+        <header>
+          <div class="brand"><i></i> Black Ridge</div>
+          <nav id="matchTabs" aria-label="Play mode">
+            <button id="soloTab" aria-pressed="true" aria-controls="soloPanel">Solo</button>
+            <button id="privateLobby" aria-pressed="false" aria-controls="party" hidden>Multiplayer</button>
+          </nav>
+          <button id="musicSwitch" aria-label="Lobby music" aria-pressed="false" title="Play lobby music"><i></i><i></i><i></i><i></i></button>
+          <button id="options" aria-label="Settings">⚙ &nbsp; Settings</button>
+        </header>
+        <div id="heroName">
+          <div id="spec"></div>
+          <div id="identity"></div>
+        </div>
+        <main id="soloPanel">
+          <div class="tag" id="kicker">
+            Sector 07 &nbsp; / &nbsp; Solo operation
+          </div>
+          <h1>Elimination</h1>
+          <div id="summary"></div>
+          <section id="setup">
+            <h3>Operators</h3>
+            <div id="operator" aria-label="Operator" role="group"></div>
+            <div id="kit"></div>
+            <div id="specialty"></div>
+            <h3>Match rules</h3>
+            <div id="rules"></div>
+            <p id="objectiveHelp" hidden>
+              Hold the marked zone to score every second. Both teams inside
+              stops scoring. The zone moves every minute.
+            </p>
+          </section>
+          <div class="deploy">
+            <button id="play" disabled>Deploy</button
+            ><button id="return" hidden>Back to lobby</button>
+          </div>
+        </main>
+        <section id="party" aria-labelledby="partyTitle" hidden></section>
+        <footer>
+          <div class="keys">
+            <span><kbd>WASD</kbd>Move</span><span><kbd>Shift</kbd>Sprint</span
+            ><span><kbd>C</kbd>Crouch / slide</span
+            ><span><kbd>Z</kbd>Prone</span>
+            <span><kbd>Space</kbd>Jump / vault</span
+            ><span><kbd>Q E</kbd>Lean</span> <span><kbd>LMB</kbd>Fire</span
+            ><span><kbd>RMB</kbd>Aim</span><span><kbd>R</kbd>Reload</span
+            ><span><kbd>1 2</kbd>Swap</span
+            ><span><kbd>Tab</kbd>Map + stats</span>
+          </div>
+        </footer>
+      </div>
+    </div>
+    <dialog id="settings">
+      <form method="dialog">
+        <div class="tag"><i></i> BLACK RIDGE</div>
+        <h2>Settings</h2>
+        <label
+          >Mouse sensitivity <output id="sensValue"></output
+          ><input
+            id="sens"
+            type="range"
+            min="25"
+            max="200"
+            step="5"
+            value="100"
+        /></label>
+        <label
+          >Aim sensitivity <output id="adsValue"></output
+          ><input id="ads" type="range" min="20" max="100" value="48"
+        /></label>
+        <label
+          >Vertical field of view <output id="fovValue"></output
+          ><input id="fov" type="range" min="55" max="90" value="66"
+        /></label>
+        <label
+          >Master volume <output id="volValue"></output
+          ><input id="vol" type="range" min="0" max="100" value="80"
+        /></label>
+        <label>Music <output id="musicValue"></output><input id="music" type="range" min="0" max="100" value="38"/></label>
+        <label>Menu sounds <output id="menuVolumeValue"></output><input id="menuVolume" type="range" min="0" max="100" value="65"/></label>
+        <label
+          >Graphics
+          <select id="quality">
+            <option value="0.75">Performance</option>
+            <option value="1">Balanced</option>
+            <option value="1.45" selected>High</option>
+          </select></label
+        >
+        <label
+          >Motion blur · High graphics<select id="blur">
+            <option value="0">Off</option>
+            <option value="0.4" selected>Subtle</option>
+            <option value="0.85">Strong</option>
+          </select></label
+        >
+        <label class="hudSwitch"
+          >Spherical projection<input
+            type="checkbox"
+            role="switch"
+            id="hudCurve"
+        /></label>
+        <label class="hudSwitch"
+          >Independent HUD movement<input
+            type="checkbox"
+            role="switch"
+            id="hudSway"
+        /></label>
+        <label
+          >Body camera<select id="bodycam">
+            <option value="0">Off</option>
+            <option value="0.55" selected>Subtle</option>
+            <option value="1">Immersive</option>
+          </select></label
+        >
+        <button>Done</button
+        ><a href="/credits.html" target="_blank" rel="noopener"
+          >Asset credits</a
+        >
+      </form>
+    </dialog>
+    <div id="boot">
+      <i></i>
+      <div class="tag">Sector 07 &nbsp; / &nbsp; Solo operation</div>
+      <strong>BLACK RIDGE</strong>
+      <div id="progress"><div></div></div>
+      <span id="status" role="status">Loading sector</span>
+    </div>
+    <script type="module" src="/main.js"></script>
+  </body>
+</html>
