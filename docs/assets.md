@@ -4,6 +4,12 @@
 
 Keep the source notices and license files with redistributed assets. The [font license](../public/fonts/OFL.txt) covers the bundled Barlow Condensed fonts.
 
+## Black Ridge Vector
+
+The [Vector wordmark](wordmarks/vector.svg) supplies the original ten letterforms for the all-caps display face used in the logo and headlines. [Download the desktop font](wordmarks/BlackRidgeVector.ttf) or use the [WOFF2 webfont](../public/fonts/black-ridge-vector.woff2). The face includes A–Z, numerals and common headline punctuation. Lowercase input maps to capitals.
+
+Run `uv run tools/build-vector.py` from the project root to rebuild both formats. The game uses Barlow Condensed for smaller text and gameplay readouts.
+
 ## Assets
 
 The sky, props and surface maps are CC0 assets from Poly Haven.

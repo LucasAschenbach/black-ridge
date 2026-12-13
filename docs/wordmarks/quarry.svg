@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 827 100" fill="#f6f6f3" fill-rule="evenodd" role="img" aria-label="Black Ridge">
+<g transform="translate(11) skewX(-6)">
+  <path transform="translate(0)" d="M0 0H60L77 17V39L66 49 78 60V83L61 100H0V56H28V80H49V59H37V40H49V20H28V47H0Z"/>
+  <path transform="translate(84)" d="M0 0H28V76H70L61 100H0Z"/>
+  <path transform="translate(152)" d="M0 100L26 0H58L38 76H52L47 57L60 9L86 100H49L44 84L40 100Z"/>
+  <path transform="translate(243)" d="M0 18L18 0H76V23H35L28 30V70L35 77H76V100H18L0 82Z"/>
+  <path transform="translate(325)" d="M0 0H28V100H0ZM33 40L54 0H85L57 49L86 100H54L33 60Z"/>
+  <path transform="translate(448)" d="M0 0H61L78 17V49L64 63L84 100H53L34 62V43H50V22H28V100H0Z"/>
+  <path transform="translate(537)" d="M0 0H28V100H0Z"/>
+  <path transform="translate(571)" d="M0 0H28V100H0ZM34 0H58L79 21V79L58 100H34V78H44L51 71V29L44 22H34Z"/>
+  <path transform="translate(656)" d="M18 0H80V22H35L28 29V71L35 78H53V62H40V43H80V100H18L0 82V18Z"/>
+  <path transform="translate(742)" d="M0 0H74L67 22H28V39H62V60H28V78H74L67 100H0Z"/>
+</g>
+</svg>
