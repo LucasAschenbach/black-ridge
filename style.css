@@ -1579,11 +1579,9 @@ h3:after {
   clip-path: none;
   text-align: left;
   color: #fff;
-  font:
-    800 clamp(21px, 3.2vh, 28px)/1 Ridge,
-    Arial;
-  letter-spacing: 0.065em;
-  padding: clamp(13px, 2vh, 24px) 19px;
+  font: clamp(15px, min(2.45vh, 4.6vw), 21px)/1.2 "Black Ridge Vector", Ridge, sans-serif;
+  letter-spacing: 0.015em;
+  padding: clamp(14px, 2.2vh, 25px) 60px clamp(14px, 2.2vh, 25px) 19px;
   border: 1px solid #ff9b4e;
   border-left: 5px solid #ff8b33;
   background:
@@ -1642,6 +1640,12 @@ h3:after {
 }
 #start.lobby #launch:disabled::after {
   display: none;
+}
+#hud #start :is(#launch, #play):disabled {
+  font-size: clamp(12px, 1.9vh, 16px);
+}
+#hud #start #launch:disabled {
+  padding-right: 19px;
 }
 #start #play:hover {
   filter: brightness(1.15);
@@ -2223,18 +2227,19 @@ h3:after {
 #hud #start:not(.lobby) #play {
   padding: 0 60px 0 18px;
   min-height: 50px;
-  font:
-    800 clamp(18px, 2.5vh, 24px)/1 Ridge,
-    sans-serif;
+  font-size: clamp(13px, min(2vh, 4vw), 18px);
   white-space: nowrap;
 }
 #hud #start:not(.lobby) #return {
   height: auto;
   min-height: 50px;
   padding-inline: 24px;
-  font:
-    700 17px Ridge,
-    sans-serif;
+  font: 13px/1.2 "Black Ridge Vector", Ridge, sans-serif;
+  letter-spacing: 0.015em;
+}
+#hud #party :is(#copyLink, #leaveRoom) {
+  font: 11px/1.2 "Black Ridge Vector", Ridge, sans-serif;
+  letter-spacing: 0;
 }
 #hud #start :is(#return, #options, #copyLink, #leaveRoom) {
   color: #e1e5e7;
@@ -2385,8 +2390,8 @@ h3:after {
   color: #17130f;
   border: 1px solid transparent;
   box-shadow: none;
-  font: 700 16px Ridge;
-  letter-spacing: 0.09em;
+  font: 13px/20px "Black Ridge Vector", Ridge, sans-serif;
+  letter-spacing: 0.035em;
 }
 #settings .settingsActions button:is(:hover, :focus-visible) {
   border-color: #ffcd96;
@@ -2489,8 +2494,8 @@ h3:after {
   line-height: 1.5;
 }
 #skipFinale {
-  font: 600 15px Ridge;
-  letter-spacing: 0.1em;
+  font: 12px/1.25 "Black Ridge Vector", Ridge, sans-serif;
+  letter-spacing: 0.025em;
   color: #fff;
   background: none;
   border: 0;
