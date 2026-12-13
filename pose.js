@@ -11,6 +11,21 @@ function arm(root, side) {
     hand = bone("Hand"),
     finger = bone("HandMiddle1");
   const sign = side === "Right" ? -1 : 1;
+  // The idle clip curls the right fingers away from this model’s palm.
+  // Pose in local joint space after the mixer, without accumulating rotations.
+  const joints = [];
+  if (sign < 0) {
+    for (const [name, bends] of Object.entries({
+      Thumb: [0.75, 0.3, 0.42],
+      Index: [0.32, 0.75, 0.42],
+      Middle: [0.66, 1.2, 0.68],
+      Ring: [0.69, 1.22, 0.72],
+      Pinky: [0.73, 1.24, 0.78],
+    }))
+      bends.forEach((angle, i) =>
+        joints.push([bone("Hand" + name + (i + 1)), angle]),
+      );
+  }
   const a = new V(),
     b = new V(),
     c = new V(),
@@ -64,7 +79,8 @@ function arm(root, side) {
     if (sign < 0) {
       finger.getWorldPosition(b);
       lower.getWorldQuaternion(parent);
-      q.setFromAxisAngle(b.sub(c).normalize(), 1.55);
+      q.setFromAxisAngle(b.sub(c).normalize(), 1.55 + Math.PI);
+      for (const [joint, angle] of joints) joint.rotation.x = angle;
       hand.quaternion.premultiply(
         parent.clone().invert().multiply(q).multiply(parent),
       );
@@ -86,7 +102,7 @@ export function fitPortrait(root, body, rig, prop, index) {
   body.rotation.order = "YXZ";
   return () => {
     root.worldToLocal(chest.getWorldPosition(offset));
-    body.rotation.set([0.32, 0.24, 0.38, 0.30][index], 0.79, -0.09);
+    body.rotation.set([0.32, 0.24, 0.38, 0.3][index], 0.79, -0.09);
     body.position
       .copy(back)
       .applyQuaternion(prop.quaternion)
@@ -97,7 +113,7 @@ export function fitPortrait(root, body, rig, prop, index) {
     prop.localToWorld(a.copy(back));
     prop.localToWorld(b.copy(front));
     right(
-      a.add(offset.set(-0.053, 0.008, -0.052).applyQuaternion(root.quaternion)),
+      a.add(offset.set(-0.083, 0.02, -0.045).applyQuaternion(root.quaternion)),
     );
     left(
       b.add(offset.set(0.046, -0.061, -0.035).applyQuaternion(root.quaternion)),
