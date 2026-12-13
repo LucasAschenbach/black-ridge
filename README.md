@@ -1,0 +1,73 @@
+<div align="center">
+  <img src="public/ridge-mark.svg" width="76" alt="">
+  <h1>BLACK RIDGE</h1>
+  <p><strong>SECTOR 07 &nbsp; / &nbsp; 4v4 &nbsp; / &nbsp; DESKTOP FPS</strong></p>
+  <p>
+    <a href="https://black-ridge-sector-07.floralteal256.chatgpt.site"><strong>Play Black Ridge ↗</strong></a>
+    &nbsp; · &nbsp; <a href="#quick-start">Run locally</a>
+    &nbsp; · &nbsp; <a href="#private-matches">Host a match</a>
+    &nbsp; · &nbsp; <a href="docs/development.md">Developer guide</a>
+  </p>
+</div>
+
+[![Hardpoint at Crane Lane, with the squad deploying into the rain-soaked industrial yard](docs/images/sector-07.jpg)](https://black-ridge-sector-07.floralteal256.chatgpt.site)
+
+The first point opens under the crane. A minute later it moves into Freight Hall. Cross the wet yard with your team or take the long way through West Transfer.
+
+**Black Ridge** is a first-person shooter that runs in a desktop browser. Pick one of four operators, start a solo round against bots or invite up to seven friends to a private match. You’ll need WebGL 2, a keyboard and a mouse.
+
+| Mode | Players | Objective |
+| :--- | :--- | :--- |
+| **Elimination** | Solo | Clear the sector against 4, 6 or 8 bots. Add a time limit for a faster round. |
+| **Hardpoint** | Solo with bots or private 4v4 | Hold the rotating zone. Each uncontested second earns a point. |
+| **Team Deathmatch** | Private 4v4 | Reach the score limit or lead when time runs out. |
+
+## Private matches
+
+1. [Open the game](https://black-ridge-sector-07.floralteal256.chatgpt.site) and select **Multiplayer → Host match**.
+2. Enter a callsign, select **Create lobby**, then **Copy invite**. Friends can also choose **Join with code**.
+3. Choose Alpha or Bravo and an operator. The host sets the mode, time, score limit, bot fill and difficulty.
+4. The host selects **Start match**. Everyone selects **Deploy**.
+
+The clock keeps running when you press Escape in multiplayer. Return to the room after a round to change the rules or play again with the same link.
+
+<details>
+<summary><strong>Operator selection</strong> · Rook, Flux, Vale and Flint</summary>
+
+![Black Ridge operator selection, match rules and deployment controls](docs/images/operators.jpg)
+
+[Compare operators, scoring and camera settings](docs/field-guide.md)
+
+</details>
+
+## Controls
+
+| Movement | Action | Match | Action |
+| :--- | :--- | :--- | :--- |
+| <kbd>W A S D</kbd> | Move | Mouse | Look |
+| <kbd>Shift</kbd> | Sprint forward | Left / right click | Fire / aim |
+| <kbd>C</kbd> or <kbd>Ctrl</kbd> | Crouch or slide during a sprint | <kbd>R</kbd> | Reload |
+| <kbd>Z</kbd> | Toggle prone | <kbd>1</kbd> / <kbd>2</kbd> or wheel | Switch slots |
+| <kbd>Space</kbd> | Jump or vault | <kbd>Tab</kbd> | Hold for map and standings |
+| <kbd>Q</kbd> / <kbd>E</kbd> | Lean left / right | <kbd>Esc</kbd> | Pause or release mouse |
+
+## Quick start
+
+Use **Node.js 22.12+** and npm. The models, textures, baked lighting and music are included in the checkout.
+
+```sh
+git clone https://github.com/LucasAschenbach/black-ridge.git
+cd black-ridge
+npm ci
+npm run dev
+```
+
+Open [127.0.0.1:5173](http://127.0.0.1:5173). Solo modes work immediately. For multiplayer, run `npm run server` in a second terminal. To play on a trusted local network, use `npm run lan` and open the printed network address before creating an invite.
+
+## Under the hood
+
+The **Three.js** client renders Sector 07 with baked lighting, reflections and an optional curved HUD. The **Colyseus** server advances the match at 60 Hz and sends 20 snapshots per second. Client prediction keeps movement responsive between updates.
+
+Run `npm run verify` to test the shared simulation and build the production client in `dist/`.
+
+[Architecture, tests and hosting](docs/development.md) · [Field guide](docs/field-guide.md) · [Art and audio credits](docs/assets.md) · [Font license](public/fonts/OFL.txt)
