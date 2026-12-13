@@ -1,19 +1,20 @@
 // Draw static architecture once. Only actor markers move while the map is open.
-export function overview(canvas, blocks) {
+const ink = "#dce8e8",
+  amber = "#ffc25c";
+const vector = '"Black Ridge Vector", Arial, sans-serif';
+
+function drawBase(canvas, blocks) {
   const base = document.createElement("canvas");
   base.width = canvas.width;
   base.height = canvas.height;
-  const c = base.getContext("2d"),
-    live = canvas.getContext("2d");
-  const ink = "#dce8e8",
-    amber = "#ffc25c";
+  const c = base.getContext("2d");
   c.fillStyle = "#0c171ff5";
   c.fillRect(0, 0, 800, 880);
   c.textAlign = "left";
   c.fillStyle = amber;
-  c.font = "bold 16px Arial";
+  c.font = "17px " + vector;
   c.fillText("BLACK RIDGE    /    01", 40, 42);
-  c.font = "900 32px Arial";
+  c.font = "34px " + vector;
   c.fillStyle = ink;
   c.fillText("SECTOR MAP", 39, 81);
   c.textAlign = "right";
@@ -62,9 +63,25 @@ export function overview(canvas, blocks) {
   c.fillStyle = ink;
   c.textAlign = "right";
   c.fillText("RELEASE TAB TO CLOSE", 755, 837);
+  return base;
+}
+
+export function overview(canvas, blocks) {
+  const live = canvas.getContext("2d");
+  // Pre-render once Vector is ready. Tab can still open before the font loads.
+  let base;
+  document.fonts.load("34px " + vector).then(
+    () => {
+      base = drawBase(canvas, blocks);
+    },
+    () => {
+      base ??= drawBase(canvas, blocks);
+    },
+  );
   return (show, pos, yaw, foes, match) => {
     canvas.hidden = !show;
     if (!show) return;
+    base ??= drawBase(canvas, blocks);
     live.clearRect(0, 0, 800, 880);
     live.drawImage(base, 0, 0);
     if (match && !match.tdm) {
