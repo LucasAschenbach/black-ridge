@@ -1572,7 +1572,7 @@ h3:after {
   font: 800 23px/1 Ridge;
   letter-spacing: 0.05em;
 }
-#hud #start.lobby :is(#play, #launch, #joinRoom) {
+:is(#hud #start :is(#play, #launch, #joinRoom), #settings button) {
   position: relative;
   isolation: isolate;
   overflow: hidden;
@@ -1599,7 +1599,7 @@ h3:after {
     border-color 0.2s,
     filter 0.2s;
 }
-#start.lobby :is(#play, #launch, #joinRoom)::before {
+:is(#hud #start :is(#play, #launch, #joinRoom), #settings button)::before {
   content: "";
   position: absolute;
   inset: 0;
@@ -1613,20 +1613,23 @@ h3:after {
   transform: translateX(-100%);
   transition: transform 0.55s ease;
 }
-#hud
-  #start.lobby
-  :is(#play, #launch, #joinRoom):enabled:is(:hover, :focus-visible) {
+:is(#hud #start :is(#play, #launch, #joinRoom), #settings button):enabled:is(
+    :hover,
+    :focus-visible
+  ) {
   border-color: #ffc580;
   box-shadow:
     0 0 30px #ff6c0066,
     inset 0 0 35px #ff6b007a;
   filter: brightness(1.15);
 }
-#start.lobby
-  :is(#play, #launch, #joinRoom):enabled:is(:hover, :focus-visible)::before {
+:is(#hud #start :is(#play, #launch, #joinRoom), #settings button):enabled:is(
+    :hover,
+    :focus-visible
+  )::before {
   transform: translateX(100%);
 }
-#start.lobby :is(#play, #launch, #joinRoom)::after {
+:is(#hud #start :is(#play, #launch, #joinRoom), #settings button)::after {
   content: "";
   position: absolute;
   right: 20px;
@@ -1648,7 +1651,7 @@ h3:after {
   filter: brightness(1.15);
 }
 @media (prefers-reduced-motion: reduce) {
-  #start.lobby :is(#play, #launch, #joinRoom)::before {
+  :is(#hud #start :is(#play, #launch, #joinRoom), #settings button)::before {
     transition: none;
   }
 }
@@ -2197,4 +2200,259 @@ h3:after {
 }
 #settings input[type="range"] {
   margin: 6px 0;
+}
+
+/* Match actions share the same illuminated surface as lobby deployment. */
+#hud #start:not(.lobby) .deploy {
+  align-items: stretch;
+  width: min(100%, 590px);
+  margin-inline: auto;
+}
+#hud #start:not(.lobby) #play,
+#settings .settingsActions button {
+  padding: 0 60px 0 18px;
+  min-height: 50px;
+  font:
+    800 clamp(18px, 2.5vh, 24px)/1 Ridge,
+    sans-serif;
+  white-space: nowrap;
+}
+#hud #start:not(.lobby) #return {
+  height: auto;
+  min-height: 50px;
+  padding-inline: 24px;
+  font:
+    700 17px Ridge,
+    sans-serif;
+}
+#hud #start :is(#return, #options, #copyLink, #leaveRoom),
+#settings .settingsActions a {
+  color: #e1e5e7;
+  border: 1px solid #c0d1e14a;
+  border-left: 3px solid #a7b4bd;
+  background:
+    linear-gradient(110deg, #34404add, #11171de8 72%),
+    url(/sector07.jpg) center/cover;
+  box-shadow:
+    inset 0 1px #ffffff17,
+    0 3px 12px #0003;
+  transition:
+    border-color 0.16s,
+    box-shadow 0.16s,
+    color 0.16s;
+}
+#hud
+  #start
+  :is(#return, #options, #copyLink, #leaveRoom):enabled:is(
+    :hover,
+    :focus-visible
+  ),
+#settings .settingsActions a:is(:hover, :focus-visible) {
+  border-color: #ffa55c;
+  color: #fff;
+  box-shadow:
+    inset 18px 0 26px -12px #ff750070,
+    0 0 16px #ff750025;
+}
+#settings {
+  width: min(780px, 95vw);
+  padding: clamp(18px, 3.2vh, 32px);
+  background:
+    linear-gradient(110deg, #0b0f12fa 25%, #161b20ee),
+    url(/sector07.jpg) center/cover;
+  box-shadow:
+    0 24px 100px #000a,
+    inset 0 1px #ffc48877;
+  font:
+    500 17px Ridge,
+    sans-serif;
+  scrollbar-color: #a96836 #121619;
+}
+#settings::backdrop {
+  background: #03080c99;
+  backdrop-filter: blur(8px);
+}
+#settings .tag {
+  font: 700 13px Ridge;
+  letter-spacing: 0.17em;
+}
+#settings h2 {
+  font: 800 40px/0.98 Ridge;
+  letter-spacing: 0.02em;
+  margin: 6px 0 20px;
+}
+.settingsGrid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 36px;
+}
+#settings h3 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font: 700 14px Ridge;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #ffa35e;
+  margin: 18px 0 11px;
+}
+#settings h3:first-child {
+  margin-top: 0;
+}
+#settings h3::before {
+  content: "";
+  width: 15px;
+  height: 12px;
+  transform: skew(-24deg);
+  background: repeating-linear-gradient(
+    90deg,
+    var(--accent) 0 3px,
+    transparent 3px 6px
+  );
+}
+#settings h3::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: #ffffff25;
+}
+#settings .settingsGrid label {
+  font: 500 17px/1.2 Ridge;
+  letter-spacing: 0.02em;
+  color: #e0e6eb;
+  margin: 0 0 9px;
+}
+#settings .settingsGrid label:last-child {
+  margin: 0;
+}
+#settings .settingsGrid label:has(select),
+#settings .settingsGrid .hudSwitch {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  min-height: 40px;
+  gap: 8px;
+}
+#settings output {
+  font: 700 16px Ridge;
+  font-variant-numeric: tabular-nums;
+  color: #ffaf65;
+}
+#settings .settingsGrid input[type="range"] {
+  cursor: pointer;
+  margin: 4px 0 0;
+  accent-color: #ff862c;
+}
+#settings select {
+  appearance: none;
+  margin: 0;
+  min-width: 124px;
+  padding: 7px 28px 7px 11px;
+  font: 600 16px Ridge;
+  color: #fff;
+  cursor: pointer;
+  background:
+    linear-gradient(45deg, transparent 50%, #ffa55c 50%) right 15px center / 5px
+      5px no-repeat,
+    linear-gradient(135deg, #ffa55c 50%, transparent 50%) right 10px center /
+      5px 5px no-repeat,
+    linear-gradient(110deg, #313942, #1d232a);
+  border: 1px solid #ffffff38;
+  border-left: 2px solid var(--accent);
+}
+#settings option {
+  background: #181e24;
+}
+#settings :is(select, .hudSwitch input):is(:hover, :focus-visible) {
+  border-color: #ffae68;
+  box-shadow: 0 0 12px #ff761e40;
+}
+#settings .hudSwitch input:checked {
+  box-shadow: 0 0 11px #ff790040;
+  border-color: #ffb775;
+}
+#settings .settingsActions {
+  display: flex;
+  align-items: stretch;
+  gap: 14px;
+  border-top: 1px solid #ffffff24;
+  padding-top: 18px;
+  margin-top: 22px;
+}
+#settings .settingsActions button {
+  margin: 0;
+  flex: 1;
+}
+#settings .settingsActions a {
+  display: grid;
+  place-items: center;
+  font: 700 15px Ridge;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  padding: 0 22px;
+  margin: 0;
+  text-decoration: none;
+}
+@media (max-width: 680px) {
+  .settingsGrid {
+    grid-template-columns: 1fr;
+    gap: 20px;
+  }
+  #hud #start:not(.lobby) .deploy {
+    flex-direction: column;
+    gap: 8px;
+  }
+  #settings .settingsActions a {
+    padding: 0 10px;
+  }
+}
+#settings .settingsGrid input[type="range"] {
+  appearance: none;
+  height: 16px;
+  background: linear-gradient(
+      90deg,
+      #df621b,
+      #ffac5e var(--fill),
+      #ffffff26 var(--fill)
+    )
+    center/100% 4px no-repeat;
+}
+#settings input[type="range"]::-webkit-slider-thumb {
+  appearance: none;
+  width: 9px;
+  height: 15px;
+  background: #ffad64;
+  border: 1px solid #ffcd95;
+  box-shadow: 0 0 8px #ff760085;
+}
+#settings input[type="range"]::-moz-range-thumb {
+  width: 8px;
+  height: 14px;
+  background: #ffad64;
+  border: 1px solid #ffcd95;
+  border-radius: 0;
+  box-shadow: 0 0 8px #ff760085;
+}
+@media (max-height: 700px) and (min-width: 681px) {
+  #settings {
+    padding: 16px 22px;
+  }
+  #settings h2 {
+    font-size: 32px;
+    margin: 3px 0 12px;
+  }
+  #settings .settingsGrid label {
+    margin-bottom: 6px;
+  }
+  #settings h3 {
+    margin: 11px 0 7px;
+  }
+  #settings .settingsActions {
+    margin-top: 12px;
+    padding-top: 12px;
+  }
+  #settings .settingsActions button {
+    padding-block: 0;
+    min-height: 45px;
+  }
 }

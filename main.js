@@ -88,18 +88,22 @@ for (const id of [
   try {
     el.value = localStorage.getItem("blackridge." + id) || el.value;
   } catch {}
+  function displayRange() {
+    $(id + "Value").textContent = el.value + (id === "fov" ? "°" : "%");
+    const fill =
+      (el.valueAsNumber - Number(el.min)) / (Number(el.max) - Number(el.min));
+    el.style.setProperty("--fill", 100 * fill + "%");
+  }
   function sync() {
     if (id === "quality") resize();
-    else if (numeric)
-      $(id + "Value").textContent = el.value + (id === "fov" ? "°" : "%");
+    else if (numeric) displayRange();
     if (["vol", "music"].includes(id)) scoreAudio.mix();
     if (id === "vol" && master) master.gain.value = +el.value / 100;
     try {
       localStorage.setItem("blackridge." + id, el.value);
     } catch {}
   }
-  if (numeric)
-    $(id + "Value").textContent = el.value + (id === "fov" ? "°" : "%");
+  if (numeric) displayRange();
   el.oninput = sync;
 }
 // Migrate the former visor preset once. Each effect is now independent.

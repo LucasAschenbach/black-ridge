@@ -152,72 +152,90 @@
         </footer>
       </div>
     </div>
-    <dialog id="settings">
+    <dialog id="settings" aria-labelledby="settingsTitle">
       <form method="dialog">
         <div class="tag"><i></i> BLACK RIDGE</div>
-        <h2>Settings</h2>
-        <label
-          >Mouse sensitivity <output id="sensValue"></output
-          ><input
-            id="sens"
-            type="range"
-            min="25"
-            max="200"
-            step="5"
-            value="100"
-        /></label>
-        <label
-          >Aim sensitivity <output id="adsValue"></output
-          ><input id="ads" type="range" min="20" max="100" value="48"
-        /></label>
-        <label
-          >Vertical field of view <output id="fovValue"></output
-          ><input id="fov" type="range" min="55" max="90" value="66"
-        /></label>
-        <label
-          >Master volume <output id="volValue"></output
-          ><input id="vol" type="range" min="0" max="100" value="80"
-        /></label>
-        <label>Music <output id="musicValue"></output><input id="music" type="range" min="0" max="100" value="38"/></label>
-        <label>Menu sounds <output id="menuVolumeValue"></output><input id="menuVolume" type="range" min="0" max="100" value="65"/></label>
-        <label
-          >Graphics
-          <select id="quality">
-            <option value="0.75">Performance</option>
-            <option value="1">Balanced</option>
-            <option value="1.45" selected>High</option>
-          </select></label
-        >
-        <label
-          >Motion blur · High graphics<select id="blur">
-            <option value="0">Off</option>
-            <option value="0.4" selected>Subtle</option>
-            <option value="0.85">Strong</option>
-          </select></label
-        >
-        <label class="hudSwitch"
-          >Spherical projection<input
-            type="checkbox"
-            role="switch"
-            id="hudCurve"
-        /></label>
-        <label class="hudSwitch"
-          >Independent HUD movement<input
-            type="checkbox"
-            role="switch"
-            id="hudSway"
-        /></label>
-        <label
-          >Body camera<select id="bodycam">
-            <option value="0">Off</option>
-            <option value="0.55" selected>Subtle</option>
-            <option value="1">Immersive</option>
-          </select></label
-        >
-        <button>Done</button
-        ><a href="/credits.html" target="_blank" rel="noopener"
-          >Asset credits</a
-        >
+        <h2 id="settingsTitle">Settings</h2>
+        <div class="settingsGrid">
+          <section>
+            <h3>Controls</h3>
+            <label
+              >Mouse sensitivity <output id="sensValue"></output
+              ><input
+                id="sens"
+                type="range"
+                min="25"
+                max="200"
+                step="5"
+                value="100"
+            /></label>
+            <label
+              >Aim sensitivity <output id="adsValue"></output
+              ><input id="ads" type="range" min="20" max="100" value="48"
+            /></label>
+            <label
+              >Vertical field of view <output id="fovValue"></output
+              ><input id="fov" type="range" min="55" max="90" value="66"
+            /></label>
+            <h3>Audio</h3>
+            <label
+              >Master volume <output id="volValue"></output
+              ><input id="vol" type="range" min="0" max="100" value="80"
+            /></label>
+            <label
+              >Music <output id="musicValue"></output
+              ><input id="music" type="range" min="0" max="100" value="38"
+            /></label>
+            <label
+              >Menu sounds <output id="menuVolumeValue"></output
+              ><input id="menuVolume" type="range" min="0" max="100" value="65"
+            /></label>
+          </section>
+          <section>
+            <h3>Graphics</h3>
+            <label
+              >Quality
+              <select id="quality">
+                <option value="0.75">Performance</option>
+                <option value="1">Balanced</option>
+                <option value="1.45" selected>High</option>
+              </select></label
+            >
+            <label
+              >Motion blur · High<select id="blur">
+                <option value="0">Off</option>
+                <option value="0.4" selected>Subtle</option>
+                <option value="0.85">Strong</option>
+              </select></label
+            >
+            <h3>Camera &amp; HUD</h3>
+            <label class="hudSwitch"
+              >Spherical projection<input
+                type="checkbox"
+                role="switch"
+                id="hudCurve"
+            /></label>
+            <label class="hudSwitch"
+              >Independent HUD movement<input
+                type="checkbox"
+                role="switch"
+                id="hudSway"
+            /></label>
+            <label
+              >Body camera<select id="bodycam">
+                <option value="0">Off</option>
+                <option value="0.55" selected>Subtle</option>
+                <option value="1">Immersive</option>
+              </select></label
+            >
+          </section>
+        </div>
+        <div class="settingsActions">
+          <button>Done</button
+          ><a href="/credits.html" target="_blank" rel="noopener"
+            >Asset credits</a
+          >
+        </div>
       </form>
     </dialog>
     <div id="boot">
