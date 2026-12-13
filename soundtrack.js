@@ -6,6 +6,10 @@ export function soundtrack() {
   const $ = (id) => document.getElementById(id);
   let ctx,
     master,
+    pulse,
+    deathVoice,
+    deathToken = 0,
+    finishSting = true,
     music,
     phase = "lobby",
     intense = false;
@@ -46,7 +50,7 @@ export function soundtrack() {
           ? phase === "lobby" && audible
           : i === 1
             ? phase === "match" && intense
-            : phase === "results");
+            : phase === "results" && finishSting);
       if (wanted !== t.playing) {
         t.playing = wanted;
         clearTimeout(t.timer);
@@ -76,6 +80,10 @@ export function soundtrack() {
       music = ctx.createGain();
       music.gain.value = Number($("music").value) / 100;
       music.connect(master);
+      pulse = fetch("/audio/last-pulse.mp3")
+        .then((r) => r.arrayBuffer())
+        .then((data) => ctx.decodeAudioData(data))
+        .catch(() => null);
       tracks.push(
         track("held-under-restraint"),
         track("countdown-to-impact"),
@@ -104,16 +112,50 @@ export function soundtrack() {
     else ctx.resume().catch(() => {});
     sync();
   });
+  // Gameplay audio is suspended immediately on a solo defeat. Keep this
+  // single cue on the persistent master so its tail survives the results cut.
+  function clearDeath() {
+    deathToken++;
+    if (deathVoice) {
+      ramp(deathVoice.gain, 0, 0.012);
+      deathVoice.source.stop(ctx.currentTime + 0.07);
+      deathVoice = null;
+    }
+  }
+  async function death() {
+    if (!ctx || phase !== "match") return;
+    clearDeath();
+    const token = deathToken,
+      at = ctx.currentTime;
+    const buffer = await pulse;
+    if (!buffer || token !== deathToken || ctx.currentTime - at > 0.4) return;
+    const gain = ctx.createGain(),
+      source = ctx.createBufferSource();
+    source.buffer = buffer;
+    source.playbackRate.value = 0.97 + Math.random() * 0.06;
+    gain.gain.value = 0.68;
+    source.connect(gain).connect(master);
+    deathVoice = { source, gain };
+    source.onended = () => {
+      if (deathVoice?.source === source) deathVoice = null;
+    };
+    source.start();
+  }
   function setPhase(next) {
     phase = next;
     sync();
   }
   return {
     mix,
-    lobby: () => setPhase("lobby"),
+    death,
+    lobby() {
+      clearDeath();
+      setPhase("lobby");
+    },
     play(fresh) {
       if (!ctx) unlock();
       if (fresh) {
+        clearDeath();
         intense = false;
         tracks[1].restart = true;
         // Fetch during play so the first downbeat can land on the match event.
@@ -123,8 +165,9 @@ export function soundtrack() {
       setPhase("match");
     },
     pause: () => setPhase("pause"),
-    end() {
+    end(playSting = true) {
       if (!ctx) return;
+      finishSting = playSting;
       tracks[2].restart = true;
       setPhase("results");
     },

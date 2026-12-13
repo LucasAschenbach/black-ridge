@@ -1321,6 +1321,11 @@ function tone(freq, duration, volume, noise = false) {
   g.gain.value = volume;
   g.gain.exponentialRampToValueAtTime(0.0001, audio.currentTime + duration);
 }
+function playerHitSound(fatal) {
+  sounds.hurt(fatal);
+  if (fatal) scoreAudio.death();
+  else tone(90, 0.3, 0.28);
+}
 function finish(won) {
   ended = true;
 
@@ -1349,7 +1354,7 @@ function finish(won) {
     `<div class="xp"><b>Rank ${1 + Math.floor(xp / 2000)}</b><progress value="${xp % 2000}" max="2000"></progress><span>${xp % 2000} / 2000 XP</span><strong>+${result} XP ${won && result > best ? " · Personal best" : ""}</strong></div>`;
   $("start").classList.add("completed");
   pause();
-  scoreAudio.end();
+  scoreAudio.end(won || hp > 0);
   $("start").querySelector("h1").textContent = match
     ? won
       ? "Victory"
@@ -1529,6 +1534,7 @@ onkeydown = (e) => {
   ) {
     if (match) {
       hp = 0;
+      playerHitSound(true);
       human.stats.deaths++;
       human.stats.streak = 0;
       human.contributors.clear();
@@ -1865,12 +1871,11 @@ function onlineUpdate(dt) {
         sounds.other(from.distance, from.clear, from.idx, from.pan);
       }
     } else if (!target) {
-      sounds.hurt(event.dead);
+      playerHitSound(event.dead);
       lastHit = elapsed;
       incoming = Math.atan2(from.p.x - pos.x, pos.z - from.p.z);
       if (blood < 0.36) stainLens(incoming + yaw);
       blood = 0.85;
-      tone(90, 0.3, 0.28);
     } else {
       target.stagger = 0.15;
       actorReaction(target, target.clear);
@@ -2116,12 +2121,11 @@ function update(dt) {
         elapsed - lastHit > (options.difficulty === 0 ? 0.21 : 0.125)
       ) {
         hp -= damage(f, human, rules.impact, elapsed);
-        sounds.hurt(hp <= 0);
+        playerHitSound(hp <= 0);
         lastHit = elapsed;
         incoming = Math.atan2(-x, z);
         if (blood < 0.36) stainLens(incoming + yaw);
         blood = 0.85;
-        tone(90, 0.3, 0.28);
         if (hp <= 0) {
           hp = 0;
           if (!match) {

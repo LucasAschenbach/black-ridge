@@ -457,8 +457,7 @@ export function foley(ctx, master) {
     hurt(fatal) {
       if (fatal) {
         currentBreath?.stop();
-        thump(0, 132, 0.37, 0.53);
-        play(6, 0.57, 0.68);
+        currentBreath = undefined;
         return;
       }
       // Multiple hits prolong recovery without stacking voices.
