@@ -1,0 +1,38 @@
+# Sector 07 field guide
+
+[Back to Black Ridge](../README.md)
+
+## Solo matches
+
+Choose a fixed operator and a mode. In Elimination, choose enemy count (4, 6 or 8), difficulty and optional two- or five-minute clock. Clear the sector before the clock runs out. Match choices persist locally and each combination has its own best score. Escape pauses a match. Resume continues it and Back to lobby ends the run.
+
+In **Hardpoint**, you and three bots face four opponents. Hold the marked circle without opponents inside to earn one team point per second. The zone moves every minute. Reach 150 points first or lead after five minutes. Equal displayed scores at time are a draw. Everyone returns after three seconds. Cyan chevrons identify teammates. Hold Tab for a live leaderboard and sector map. The clock keeps running. On Regular and Veteran, opponents appear on the map when spotted or briefly after firing. Recruit keeps all enemies visible. Every second of personal uncontested control adds 10 points. Completed matches add your personal score to local XP, with a rank every 2,000 XP.
+
+## Operators
+
+| Operator | Primary | Secondary | Health | Speed |
+| --- | --- | --- | --- | --- |
+| Rook | AR–7 automatic, 30 rounds | Onyx–8, 8 rounds | 100 | 100% |
+| Flux | VX–9 automatic, 36 rounds | K–15, 15 rounds | 85 | 116% |
+| Vale | S–12 semi-auto, 12 rounds, magnified view | K–15, 15 rounds | 110 | 94% |
+| Flint | B–6 pump shotgun, 6 rounds | K–15, 15 rounds | 105 | 98% |
+
+Each loadout has its own accuracy, focus speed, recoil and distance curve. Rook’s first three shots stay grouped. Automatic spread resets after a 225 ms gap. Flux loses less accuracy while moving but loses damage sooner. Vale builds focus while stationary in scope. A closed green ring means a hit will clear a full-health bot. Moving or firing resets focus. Flint can clear a nearby bot with five of nine pellets, with a steep damage drop outside close quarters. Flint uses [tevy’s CC0 model](https://tevy.dev/models/pump-shotgun).
+
+## Sound and camera
+
+Below 55% health, a heartbeat and synchronized screen edges intensify as health drops. Nearby actors have directional exertion, injury and fall sounds. Run `node tools/audio.test.mjs` with the game server running to check the mix in Chrome.
+
+The [model credits](../public/credits.html) cover both new sidearms. Run `node tools/sidearms.mjs` with Vite on port 5173 to test every operator and save first-person captures in `/tmp`.
+
+Bots follow individual patrol routes, respond to nearby noise, react after sustained visual contact and investigate remembered locations. Difficulty changes reaction delay, accuracy and action frequency. The HUD always shows the same square map, match progress, compass, health and ammunition. In Settings, Spherical projection wraps it around an eye-centered sphere and Independent HUD movement adds inertia and stride motion. Both switches default to off and are independent of Body camera. Subtle camera roll and a wider view are on by default. Select Immersive for a stronger effect, or Off to disable it. High graphics adds optical distortion, peripheral color separation and optional motion blur. Aiming fades out the lens effect. The visor projects two instrument strips in WebGL and leaves the reticle fixed at the optical center.
+
+Footsteps vary with pace and the road wetness sampled at contact. The raised Freight floor stays dry. Indoor surfaces have short stereo reflections, and distant or obstructed footfalls are attenuated. The mix includes six boot takes, six water recordings, gear movement and exertion after running or taking damage. The player has 24 complete breath cycles across four exertion levels and a recorded cough. Nearby actors draw from 11 separate clips. The [recording credits](../public/credits.html) identify the CC0 sources. The [Barlow Condensed font license](../public/fonts/OFL.txt) accompanies the bundled fonts.
+
+## Preferences and map
+
+The Settings menu saves mouse sensitivity, aim sensitivity, vertical field of view, volume and graphics preferences locally. Each elimination restores half a magazine to reserves. Health recovers after four seconds without damage.
+
+High graphics adds screen-space ambient occlusion, highlight bloom, sharpening and film grain. Balanced and Performance skip the extra rendering pass. Personal best scores are saved for completed missions in the current browser.
+
+West Transfer extends the western boundary by 12 m. Follow the north or south route around Freight Hall to reach the pipe gantry. It hosts the fourth Hardpoint. The central crane lane connects to Freight Hall on the west and Turbine Hall on the east. Both warehouses have north and south doors plus a side opening onto the yard. The east gate in Turbine Hall opens onto a 24 m spillway with exits to the north and south. The overhead maintenance bridges are scenery. Crouching behind low cover obstructs enemy sight lines.
