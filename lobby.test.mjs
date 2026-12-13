@@ -26,6 +26,19 @@ try {
   );
   await p.goto("http://127.0.0.1:5173");
   await p.waitForSelector("#play:enabled");
+  const checkTitles = async (selector) => {
+    const titles = await p.locator(selector).evaluateAll(async (items) => {
+      await document.fonts.ready;
+      return items.map((el) => {
+        const family = getComputedStyle(el).fontFamily;
+        return family.startsWith('"Black Ridge Vector"') &&
+          document.fonts.check('20px "Black Ridge Vector"') &&
+          el.scrollWidth <= el.clientWidth + 1;
+      });
+    });
+    assert(titles.length && titles.every(Boolean), selector);
+  };
+  await checkTitles(".brand, #identity, h1");
   const shot = async (name) => {
     await p.waitForTimeout(470);
     await p.screenshot({ path: "/tmp/" + name + ".jpg", quality: 92 });
@@ -107,6 +120,7 @@ try {
       await p.evaluate(() => window.qaLobby.expire());
       await p.waitForSelector("#summary:not(:empty)");
       assert.equal(await p.textContent("h1"), "Time expired");
+      await checkTitles("h1");
       await shot("expired");
     } else {
       await p.keyboard.press("Escape");

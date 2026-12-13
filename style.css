@@ -2513,3 +2513,62 @@ h3:after {
   transform-origin: left;
   background: #ff8a39;
 }
+
+/* Vector is a single-weight, all-caps face. Keep the narrow Ridge family
+   on utility labels, controls and live HUD numbers. */
+@font-face {
+  font-family: "Black Ridge Vector";
+  src: url("/fonts/black-ridge-vector.woff2") format("woff2");
+  font-display: swap;
+}
+#hud #start .brand,
+#boot strong,
+#settings .tag,
+#settings h2,
+#hud #start h1,
+#hud #identity,
+#hud #party #partyTitle {
+  font-family: "Black Ridge Vector", Ridge, sans-serif;
+  font-weight: 400;
+  font-style: normal;
+  text-transform: uppercase;
+  letter-spacing: 0;
+}
+#hud #start .brand {
+  font-size: clamp(14px, 1.55vw, 20px);
+  white-space: nowrap;
+}
+#boot strong {
+  font-size: min(8.8vw, 82px);
+}
+#settings .tag {
+  font-size: 12px;
+}
+#settings h2 {
+  font-size: min(7.6vw, 30px);
+}
+#hud #start h1 {
+  font-size: min(6.5vh, 5.1vw, 51px);
+  line-height: 1.12;
+}
+#hud #start.completed h1 {
+  font-size: min(5.1vh, 7vw, 56px);
+}
+#hud #identity {
+  padding-right: 0;
+  font-size: min(4.25vw, 74px);
+}
+#hud #party #partyTitle {
+  font-size: min(3.9vh, 4.6vw, 36px);
+}
+#hud #party:has(#roomPanel[hidden]) #partyTitle {
+  font-size: min(6vh, 8vw, 46px);
+}
+@media (max-width: 570px) {
+  #hud #start .brand {
+    font-size: 0;
+  }
+  #hud #start.lobby h1 {
+    font-size: 9vw;
+  }
+}
