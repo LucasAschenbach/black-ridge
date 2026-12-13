@@ -1,0 +1,114 @@
+import { chromium } from "playwright";
+import assert from "node:assert/strict";
+const browsers = [],
+  errors = [];
+async function open(url) {
+  const browser = await chromium.launch({
+    channel: "chrome",
+    args: [
+      "--enable-unsafe-swiftshader",
+      "--disable-background-timer-throttling",
+      "--disable-renderer-backgrounding",
+    ],
+  });
+  browsers.push(browser);
+  const p = await browser.newPage({ viewport: { width: 1100, height: 720 } });
+  p.on("pageerror", (e) => {
+    errors.push(e.message);
+    console.error(e);
+  });
+  p.on("console", (m) => {
+    if (m.type() === "error") console.log(m.text().slice(0, 150));
+  });
+  p.on("response", (r) => {
+    if (r.status() >= 400) console.log(r.status(), r.url().split("?")[0]);
+  });
+  await p.goto(url, { timeout: 90000, waitUntil: "domcontentloaded" });
+  await p.waitForSelector("#play:enabled", {
+    state: "attached",
+    timeout: process.env.GAME_URL ? 210000 : 90000,
+  });
+  return p;
+}
+async function join(p, name) {
+  await p.fill("#partyName", name);
+  await p.click("#joinRoom");
+  await p.waitForSelector("#launch", { timeout: 12000 });
+}
+async function deploy(p) {
+  await p.locator("#launch", { hasText: "Deploy" }).click();
+  await p.waitForFunction(() =>
+    document.querySelector("#objective").textContent.includes("First to 5"),
+  );
+}
+try {
+  const a = await open(process.env.GAME_URL || "http://127.0.0.1:2567");
+  await a.click("#privateLobby");
+  await a.screenshot({ path: "/tmp/ridge-entry.jpg" });
+  await a.click("#soloTab");
+  assert(await a.isVisible("#play"));
+  await a.click("#privateLobby");
+  await join(a, "Orion");
+  const link = await a.inputValue("#inviteLink");
+  assert.equal(link, a.url());
+  await a.evaluate(() => {
+    navigator.clipboard.writeText = async (text) => {
+      window.invitation = text;
+    };
+  });
+  await a.click("#copyLink");
+  await a.waitForFunction(
+    () => document.getElementById("notice").textContent === "Invite copied.",
+  );
+  assert.equal(await a.evaluate(() => window.invitation), link);
+  console.log("Created", link);
+  const b = await open(link);
+  await join(b, "Vega");
+  assert(await b.isDisabled("#rule-mode button:first-child"));
+  await b.click("#alpha button");
+  await a.waitForSelector("#alpha strong:text('Vega')");
+  await b.click("#bravo button");
+  await a.waitForSelector("#bravo strong:text('Vega')");
+  for (const [key, value] of Object.entries({
+    mode: "tdm",
+    limit: "5",
+    duration: "60",
+    fill: "0",
+  })) {
+    await a.click(`#rule-${key} button[data-value="${value}"]`);
+    await b.waitForFunction(
+      ([k, v]) =>
+        document.querySelector(`#rule-${k} [aria-pressed="true"]`).dataset
+          .value === v,
+      [key, value],
+    );
+  }
+  await a.screenshot({ path: "/tmp/ridge-room.jpg" });
+  await a.click("#launch");
+  await Promise.all([a, b].map(deploy));
+  await a.waitForFunction(() =>
+    /ping +[0-9]+ ms.*probe loss +[0-9]+%/i.test(
+      document.querySelector("#connection").textContent,
+    ),
+  );
+  console.log("Deployed", await a.innerText("#connection"));
+  await a.screenshot({ path: "/tmp/ridge-ping.jpg" });
+  await b.reload();
+  await b.waitForSelector("#launch", { timeout: 60000 });
+  await deploy(b);
+  console.log("Reconnected");
+  await a.waitForSelector("#start.completed", { timeout: 80000 });
+  await b.waitForSelector("#start.completed");
+  assert.equal(await a.locator("#summary .statrow:not(.stathead)").count(), 2);
+  await a.click("#play");
+  await b.click("#return");
+  await a.locator("#launch", { hasText: "Rematch" }).click();
+  await b.locator("#launch", { hasText: "Deploy" }).waitFor();
+  await a.click("#leaveRoom");
+  await b.locator("#launch", { hasText: "Rematch" }).waitFor();
+  await b.click("#leaveRoom");
+  assert.deepEqual(errors, []);
+  console.log("Results, rematch, automatic host transfer and leave passed");
+} finally {
+  await Promise.all(browsers.map((b) => b.close()));
+}

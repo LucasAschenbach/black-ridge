@@ -1,0 +1,97 @@
+import { chromium } from "playwright";
+import { readFileSync } from "node:fs";
+import assert from "node:assert/strict";
+const browser = await chromium.launch({
+  channel: "chrome",
+  args: ["--enable-unsafe-swiftshader"],
+});
+try {
+  const p = await browser.newPage({ viewport: { width: 1280, height: 768 } });
+  const errors = [];
+  p.on("pageerror", (e) => {
+    errors.push(e.message);
+    console.error(e.message);
+  });
+  await p.route(
+    (u) => u.pathname === "/main.js",
+    async (r) => {
+      const response = await r.fetch();
+      await r.fulfill({
+        response,
+        body:
+          (await response.text()) +
+          `
+ window.qa={
+ blocks,
+ get eye(){return pos.y},
+ get state(){return [actors.filter(a=>!a.team).length,actors.filter(a=>a.team).length,hp,match.seconds]},
+ fall(){hp=0;respawn=3;foes[0].hp=0;},
+ advance(){for(let i=0;i<65;i++)update(.05);return [hp,foes[0].lives,respawn]},
+ rotate(){match.tick(60,actors);update(.05)},
+ win(){match.scores[0]=150;update(.05)}
+ };`,
+      });
+    },
+  );
+  await p.goto("http://127.0.0.1:5173");
+  await p.waitForSelector("#play:enabled");
+  assert.deepEqual(
+    await p.evaluate(() => window.qa.blocks),
+    JSON.parse(readFileSync("tools/sector07.json")),
+  );
+  await p.click("#mode button:nth-child(2)");
+  await p.click("#play");
+  await p.waitForFunction(() =>
+    document.getElementById("objective").textContent.includes("Crane Lane"),
+  );
+  assert.deepEqual(
+    await p.evaluate(() => window.qa.state.slice(0, 3)),
+    [4, 4, 100],
+  );
+  await p.screenshot({ path: "/tmp/hardpoint.jpg" });
+  await p.keyboard.press("z");
+  await p.waitForFunction(() => window.qa.eye < 0.5);
+  await p.keyboard.press("z");
+  await p.waitForFunction(() => window.qa.eye > 1.6);
+  await p.keyboard.down("Tab");
+  await p.waitForSelector("#liveBoard:visible");
+  assert.equal(
+    await p.locator("#liveStats .statrow:not(.stathead)").count(),
+    8,
+  );
+  assert.equal(await p.locator("#liveStats .self").count(), 1);
+  await p.keyboard.up("Tab");
+  await p.waitForSelector("#liveBoard", { state: "hidden" });
+  await p.keyboard.press("2");
+  await p.waitForFunction(
+    () => document.getElementById("mag").textContent === "08",
+  );
+  await p.evaluate(() => window.qa.fall());
+  await p.waitForSelector("#respawning:visible");
+  assert.deepEqual(await p.evaluate(() => window.qa.advance()), [100, 1, 0]);
+  await p.waitForFunction(
+    () => document.getElementById("mag").textContent === "30",
+  );
+  await p.evaluate(() => window.qa.rotate());
+  await p.waitForFunction(() =>
+    document.getElementById("objective").textContent.includes("Freight Hall"),
+  );
+  await p.keyboard.press("Escape");
+  await p.waitForSelector("#play:visible");
+  const time = await p.evaluate(() => window.qa.state[3]);
+  await p.waitForTimeout(250);
+  assert.equal(await p.evaluate(() => window.qa.state[3]), time);
+  await p.click("#play");
+  await p.evaluate(() => window.qa.win());
+  assert.equal(await p.textContent("#start h1"), "Victory");
+  assert.equal(await p.locator("#summary .statrow:not(.stathead)").count(), 8);
+  assert.equal(await p.locator("#summary progress").count(), 1);
+  await p.click("#play");
+  await p.waitForFunction(() => window.qa.state[3] < 5);
+  assert.deepEqual(errors, []);
+  console.log(
+    "Hardpoint map, team sizes, redeployment, rotation, pause, victory and restart passed",
+  );
+} finally {
+  await browser.close();
+}

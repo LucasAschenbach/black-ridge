@@ -1,0 +1,160 @@
+import { chromium } from "playwright";
+import assert from "node:assert/strict";
+const browser = await chromium.launch({
+  channel: "chrome",
+  args: ["--enable-unsafe-swiftshader"],
+});
+try {
+  const p = await browser.newPage({ viewport: { width: 1280, height: 768 } });
+  const errors = [];
+  p.on("pageerror", (e) => errors.push(e.message));
+  p.on("console", (m) => {
+    if (m.type() === "error") errors.push(m.text().slice(0, 400));
+  });
+  await p.route(
+    (u) => u.pathname === "/main.js",
+    async (r) => {
+      const res = await r.fetch();
+      await r.fulfill({
+        response: res,
+        body:
+          (await res.text()) +
+          `
+ window.qaLobby={get ready(){return !swapTime},freeze(){for(const f of foes)f.delay=100},expire(){elapsed=119.99},get count(){return foes.length},get rules(){return rules.label},get blur(){return $("blur").value}};`,
+      });
+    },
+  );
+  await p.goto("http://127.0.0.1:5173");
+  await p.waitForSelector("#play:enabled");
+  const shot = async (name) => {
+    await p.waitForTimeout(470);
+    await p.screenshot({ path: "/tmp/" + name + ".jpg", quality: 92 });
+  };
+  await shot("deploy");
+  await p.click("#size button");
+  await p.click("#limit button:nth-child(2)");
+  await p.click("#difficulty button:last-child");
+  for (const [i, name, mag, hp] of [
+    [2, "Flux", 36, 85],
+    [4, "Flint", 6, 105],
+    [3, "Vale", 12, 110],
+  ]) {
+    await p.click("#operator button:nth-child(" + i + ")");
+    await shot(name);
+    await p.click("#play");
+    await p.waitForSelector("#life:visible");
+    // Keep this loadout check independent of random Veteran encounters.
+    await p.evaluate(() => window.qaLobby.freeze());
+    await p.waitForFunction(
+      ([h, m]) =>
+        document.getElementById("hp").textContent === String(h) &&
+        Number(document.getElementById("mag").textContent) === m,
+      [hp, mag],
+    );
+    assert.equal(await p.evaluate(() => window.qaLobby.count), 4);
+    assert.equal(await p.evaluate(() => window.qaLobby.rules), "Veteran");
+    await shot(name + "Play");
+    await p.mouse.down({ button: "right" });
+    await p.waitForTimeout(900);
+    if (name === "Vale") {
+      await p.waitForSelector("#scope.ready");
+      await p.keyboard.down("d");
+      await p.waitForSelector("#scope:not(.ready)");
+      await p.keyboard.up("d");
+      await p.waitForSelector("#scope.ready");
+    }
+    await shot(name + "Zoom");
+    await p.mouse.down();
+    await p.waitForTimeout(650);
+    await p.mouse.up();
+    await p.mouse.up({ button: "right" });
+    const used = mag - Number(await p.innerText("#mag"));
+    assert(i !== 2 ? used === 1 : used > 1);
+    await p.keyboard.press("r");
+    await p.keyboard.press("2");
+    await p.waitForFunction(
+      (m) =>
+        window.qaLobby.ready &&
+        Number(document.getElementById("mag").textContent) === m,
+      15,
+    );
+    assert.equal(
+      await p.textContent("#callsign").then((x) => x.split(" ")[0]),
+      name,
+    );
+    await shot(name + "Backup");
+    await p.mouse.click(200, 200);
+    await p.waitForFunction(
+      (m) => Number(document.getElementById("mag").textContent) < m,
+      15,
+    );
+    const left = await p.textContent("#mag");
+    await p.keyboard.press("1");
+    await p.waitForFunction(
+      (m) =>
+        window.qaLobby.ready &&
+        Number(document.getElementById("mag").textContent) === m,
+      mag - used,
+    );
+    await p.mouse.wheel(0, 90);
+    await p.waitForFunction(
+      (m) =>
+        window.qaLobby.ready &&
+        document.getElementById("mag").textContent === m,
+      left,
+    );
+    if (i === 3) {
+      await p.evaluate(() => window.qaLobby.expire());
+      await p.waitForSelector("#summary:not(:empty)");
+      assert.equal(await p.textContent("h1"), "Time expired");
+      await shot("expired");
+    } else {
+      await p.keyboard.press("Escape");
+      await p.waitForSelector("#return:visible");
+      await shot("paused");
+      await p.click("#play");
+      await p.waitForSelector("#start", { state: "hidden" });
+      await p.keyboard.press("Escape");
+    }
+    await p.click("#return");
+    await p.waitForSelector("#setup:visible");
+    console.log(name, used, "rounds used, returned to lobby");
+  }
+  await p.click("#options");
+  await p.selectOption("#blur", "0");
+  await p.check("#hudSway");
+  await p.uncheck("#hudCurve");
+  await p.selectOption("#bodycam", "1");
+  await p.click("#settings button");
+  await p.reload();
+  await p.waitForSelector("#play:enabled");
+  assert.equal(await p.textContent("#identity"), "Vale");
+  assert.equal(await p.evaluate(() => window.qaLobby.blur), "0");
+  assert(await p.isChecked("#hudSway"));
+  assert(!(await p.isChecked("#hudCurve")));
+  assert.equal(await p.inputValue("#bodycam"), "1");
+  await p.setViewportSize({ width: 900, height: 610 });
+  await shot("compact");
+  await p.click("#play");
+  await p.waitForSelector("#life:visible");
+  await shot("movement");
+  for (const [curve, sway, name] of [
+    [true, false, "projection"],
+    [true, true, "immersive"],
+    [false, false, "fixed"],
+  ]) {
+    await p.keyboard.press("Escape");
+    await p.click("#options");
+    await p.setChecked("#hudCurve", curve);
+    await p.setChecked("#hudSway", sway);
+    await p.click("#settings button");
+    await p.click("#play");
+    await p.waitForSelector("#life:visible");
+    assert.equal(await p.isChecked("#hudCurve"), curve);
+    assert.equal(await p.isChecked("#hudSway"), sway);
+    await shot(name);
+  }
+  assert.deepEqual(errors, []);
+} finally {
+  await browser.close();
+}
