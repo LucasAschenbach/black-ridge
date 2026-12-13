@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -4 1695 118" fill-rule="evenodd">
+<title>Private matches</title>
+<style>svg{fill:#191f26}@media(prefers-color-scheme:dark){svg{fill:#f6f6f3}}</style>
+<path fill="#ff8326" d="M0 100L45 0H68L23 100ZM36 100L81 0H104L59 100ZM72 100L117 0H140L95 100Z"/>
+<path transform="translate(174)" d="M0 0H73Q102 0 102 27V44Q102 71 73 71H25V100H0ZM25 21V50H68Q78 50 78 39V32Q78 21 68 21Z"/>
+<path transform="translate(286)" d="M0 0H74Q103 0 103 26V41Q103 62 81 66L108 100H77L52 68H25V100H0ZM25 21V47H69Q79 47 79 34T69 21Z"/>
+<path transform="translate(401)" d="M0 0H25V100H0Z"/>
+<path transform="translate(436)" d="M0 0H28L57 74L86 0H114L71 100H43Z"/>
+<path transform="translate(543)" d="M0 100L45 0H73L118 100H90L83 83H45L54 63H75L59 25L27 100Z"/>
+<path transform="translate(654)" d="M0 0H101L90 22H62V100H37V22H0Z"/>
+<path transform="translate(763)" d="M0 0H96L85 21H25V40H86V59H25V79H96L85 100H0Z"/>
+<path transform="translate(900)" d="M0 0H33L64 58L95 0H128V100H104V34L73 90H55L24 34V100H0Z"/>
+<path transform="translate(1038)" d="M0 100L45 0H73L118 100H90L83 83H45L54 63H75L59 25L27 100Z"/>
+<path transform="translate(1149)" d="M0 0H101L90 22H62V100H37V22H0Z"/>
+<path transform="translate(1258)" d="M32 0H100L89 22H36Q25 22 25 35V65Q25 78 36 78H98V100H32Q0 100 0 69V31Q0 0 32 0Z"/>
+<path transform="translate(1367)" d="M0 0H25V39H79V0H104V100H79V61H25V100H0Z"/>
+<path transform="translate(1481)" d="M0 0H96L85 21H25V40H86V59H25V79H96L85 100H0Z"/>
+<path transform="translate(1586)" d="M28 0H99L88 21H33Q24 21 24 30Q24 39 33 39H70Q99 39 99 65V73Q99 100 70 100H0L11 79H66Q75 79 75 70Q75 60 66 60H28Q0 60 0 34V27Q0 0 28 0Z"/>
+</svg>

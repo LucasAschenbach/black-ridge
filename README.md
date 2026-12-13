@@ -1,6 +1,5 @@
 <div align="center">
-  <img src="public/ridge-mark.svg" width="76" alt="">
-  <h1>BLACK RIDGE</h1>
+  <h1><img src="docs/images/black-ridge.svg" width="480" alt="Black Ridge"></h1>
   <p><strong>SECTOR 07 &nbsp; / &nbsp; 4v4 &nbsp; / &nbsp; DESKTOP FPS</strong></p>
   <p>
     <a href="https://black-ridge-sector-07.floralteal256.chatgpt.site"><strong>Play Black Ridge ↗</strong></a>
@@ -22,7 +21,8 @@ The first point opens under the crane. A minute later it moves into Freight Hall
 | **Hardpoint** | Solo with bots or private 4v4 | Hold the rotating zone. Each uncontested second earns a point. |
 | **Team Deathmatch** | Private 4v4 | Reach the score limit or lead when time runs out. |
 
-## Private matches
+<a name="private-matches"></a>
+<h2><img src="docs/images/private-matches.svg" height="20" alt="Private matches"></h2>
 
 1. [Open the game](https://black-ridge-sector-07.floralteal256.chatgpt.site) and select **Multiplayer → Host match**.
 2. Enter a callsign, select **Create lobby**, then **Copy invite**. Friends can also choose **Join with code**.
@@ -40,7 +40,8 @@ The clock keeps running when you press Escape in multiplayer. Return to the room
 
 </details>
 
-## Controls
+<a name="controls"></a>
+<h2><img src="docs/images/controls.svg" height="20" alt="Controls"></h2>
 
 | Movement | Action | Match | Action |
 | :--- | :--- | :--- | :--- |
@@ -51,7 +52,8 @@ The clock keeps running when you press Escape in multiplayer. Return to the room
 | <kbd>Space</kbd> | Jump or vault | <kbd>Tab</kbd> | Hold for map and standings |
 | <kbd>Q</kbd> / <kbd>E</kbd> | Lean left / right | <kbd>Esc</kbd> | Pause or release mouse |
 
-## Quick start
+<a name="quick-start"></a>
+<h2><img src="docs/images/quick-start.svg" height="20" alt="Quick start"></h2>
 
 Use **Node.js 22.12+** and npm. The models, textures, baked lighting and music are included in the checkout.
 
@@ -64,10 +66,13 @@ npm run dev
 
 Open [127.0.0.1:5173](http://127.0.0.1:5173). Solo modes work immediately. For multiplayer, run `npm run server` in a second terminal. To play on a trusted local network, use `npm run lan` and open the printed network address before creating an invite.
 
-## Under the hood
+<a name="under-the-hood"></a>
+<h2><img src="docs/images/under-the-hood.svg" height="20" alt="Under the hood"></h2>
 
 The **Three.js** client renders Sector 07 with baked lighting, reflections and an optional curved HUD. The **Colyseus** server advances the match at 60 Hz and sends 20 snapshots per second. Client prediction keeps movement responsive between updates.
 
+**Black Ridge Vector** is the custom all-caps typeface used for the wordmark, headlines and action buttons. [Desktop font](docs/wordmarks/BlackRidgeVector.ttf) · [Webfont](public/fonts/black-ridge-vector.woff2) · [Build instructions](docs/assets.md#black-ridge-vector)
+
 Run `npm run verify` to test the shared simulation and build the production client in `dist/`.
 
-[Architecture, tests and hosting](docs/development.md) · [Field guide](docs/field-guide.md) · [Art and audio credits](docs/assets.md) · [Font license](public/fonts/OFL.txt)
+[Architecture, tests and hosting](docs/development.md) · [Field guide](docs/field-guide.md) · [Art and audio credits](docs/assets.md) · [Barlow license](public/fonts/OFL.txt)

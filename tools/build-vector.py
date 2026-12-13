@@ -93,3 +93,34 @@ fb.font["head"].created = fb.font["head"].modified = 3880051200
 fb.save(root / "docs/wordmarks/BlackRidgeVector.ttf")
 fb.font.flavor = "woff2"
 fb.save(root / "public/fonts/black-ridge-vector.woff2")
+
+# GitHub strips webfonts from Markdown. Use the same outlines for the README.
+def readme_title(title, hero=False):
+    x = 236 if hero else 174
+    parts = []
+    if hero:
+        mark = ElementTree.parse(root / "public/ridge-mark.svg").find("{*}path")
+        parts.append(f'<path fill="#ff8326" transform="scale(2.65)" d="{mark.get("d")}"/>')
+    else:
+        parts.append('<path fill="#ff8326" d="M0 100L45 0H68L23 100ZM36 100L81 0H104L59 100ZM72 100L117 0H140L95 100Z"/>')
+    previous = ""
+    for char in title.upper():
+        width, path = forms[char]
+        x += {"LA": -10, "VA": -17, "AT": -17, "TA": -17}.get(previous + char, 0)
+        if path:
+            parts.append(f'<path transform="translate({x})" d="{path}"/>')
+        x += width + 10
+        previous = char
+    slug = title.lower().replace(" ", "-")
+    lines = [
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -4 {x} 118" fill-rule="evenodd">',
+        f'<title>{title}</title>',
+        '<style>svg{fill:#191f26}@media(prefers-color-scheme:dark){svg{fill:#f6f6f3}}</style>',
+        *parts, '</svg>', ''
+    ]
+    (root / f"docs/images/{slug}.svg").write_text("\n".join(lines))
+
+
+readme_title("Black Ridge", hero=True)
+for title in ("Private matches", "Controls", "Quick start", "Under the hood"):
+    readme_title(title)
