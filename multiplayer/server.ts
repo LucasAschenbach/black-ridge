@@ -1,0 +1,289 @@
+import { Room, Server, type Client } from "@colyseus/core";
+import { WebSocketTransport } from "@colyseus/ws-transport";
+import { createServer } from "node:http";
+import { randomBytes } from "node:crypto";
+import { networkInterfaces } from "node:os";
+import sirv from "sirv";
+import { Simulation } from "./simulation.js";
+import { step } from "./player.js";
+import { roster } from "../loadouts.js";
+import { callsign, configure, defaults } from "./rules.js";
+
+type Seat = ReturnType<Simulation["join"]>;
+type Member = {
+  id: string;
+  name: string;
+  team: number;
+  operator: number;
+  online: boolean;
+  seat?: Seat;
+};
+class Arena extends Room {
+  sim = new Simulation();
+  seats = new Map<Client, Seat>();
+  running = true;
+  round = 0;
+  onCreate() {
+    this.maxClients = 8;
+    this.setPatchRate(null);
+    // Reply immediately, independently of simulation and snapshot scheduling.
+    this.onMessage("ping", (client, id) => {
+      if (Number.isSafeInteger(id)) client.send("pong", id);
+    });
+    this.onMessage("input", (client, input) => {
+      const seat = this.seats.get(client);
+      if (seat && this.running && (!this.round || input?.round === this.round))
+        this.sim.input(seat, input);
+    });
+    let balance = 0;
+    this.setSimulationInterval((ms) => {
+      if (!this.running || !this.seats.size) return;
+      balance += Math.min(ms / 1000, 0.15);
+      while (balance >= step) {
+        balance -= step;
+        this.sim.advance();
+        if (this.sim.tick % 3 === 0 || this.sim.game.finished) {
+          const frame = this.sim.snapshot();
+          for (const [client, seat] of this.seats)
+            client.send("frame", {
+              ...frame,
+              round: this.round,
+              ...this.sim.personal(seat),
+            });
+          if (this.sim.game.finished) {
+            balance = 0;
+            this.running = false;
+            this.finished();
+            break;
+          }
+        }
+      }
+    }, 1000 / 60);
+  }
+  finished() {
+    void this.lock();
+  }
+  onJoin(client: Client, { operator }: { operator: number }) {
+    if (!Number.isInteger(operator) || !roster[operator])
+      throw Error("Invalid operator");
+    this.seats.set(client, this.sim.join(operator));
+  }
+  onLeave(client: Client, _consented?: boolean) {
+    const seat = this.seats.get(client);
+    if (seat) this.sim.replace(seat, null);
+    this.seats.delete(client);
+  }
+}
+
+class Squad extends Arena {
+  members = new Map<string, Member>();
+  settings = { ...defaults };
+  host = "";
+  phase = "waiting";
+  lastActivity = Date.now();
+  async onCreate() {
+    super.onCreate();
+    if (cloud)
+      this.clock.setInterval(() => {
+        if (!this.running && Date.now() - this.lastActivity >= 600000)
+          void this.disconnect();
+      }, 15000);
+    this.running = false;
+    this.roomId = randomBytes(6).toString("hex").toUpperCase();
+    await this.setPrivate(true);
+    this.onMessage("requestState", (client) => this.sync(client));
+    this.onMessage("lobby", (c, data) => this.request(c, data));
+  }
+  sync(client?: Client) {
+    const members = Array.from(this.members.values(), ({ seat, ...m }) => m);
+    const state = {
+      members,
+      host: this.host,
+      phase: this.phase,
+      round: this.round,
+      settings: this.settings,
+    };
+    if (client) client.send("lobby", state);
+    else this.broadcast("lobby", state);
+  }
+  team(team: number) {
+    return [...this.members.values()].filter((m) => m.team === team);
+  }
+  onJoin(c: Client, data: { operator: number; name?: string }) {
+    const name = callsign(data.name);
+    if (!name || !Number.isInteger(data.operator) || !roster[data.operator])
+      throw Error("Invalid player");
+    if (this.phase === "playing") throw Error("Match underway");
+    this.lastActivity = Date.now();
+    if (!this.host) this.host = c.sessionId;
+    const team = this.team(0).length <= this.team(1).length ? 0 : 1;
+    this.members.set(c.sessionId, {
+      id: c.sessionId,
+      name,
+      operator: data.operator,
+      team,
+      online: true,
+    });
+    this.sync();
+  }
+  request(c: Client, data: any) {
+    const member = this.members.get(c.sessionId);
+    const error = (msg: string) => c.send("notice", msg);
+    if (!member || this.running || !data) return;
+    if (data.action === "team" && (data.value === 0 || data.value === 1)) {
+      if (this.team(data.value).length >= 4) return error("Team is full.");
+      member.team = data.value;
+    } else if (
+      data.action === "operator" &&
+      Number.isInteger(data.value) &&
+      roster[data.value]
+    ) {
+      member.operator = data.value;
+    } else if (c.sessionId !== this.host)
+      return error("Only the host can change match rules.");
+    else if (data.action === "configure") {
+      if (!configure(this.settings, data.key, data.value))
+        return error("Invalid match setting.");
+    } else if (data.action === "start") {
+      if ([...this.members.values()].some((m) => !m.online))
+        return error("Waiting for a player to reconnect.");
+      if (!this.settings.fill && (!this.team(0).length || !this.team(1).length))
+        return error("Both teams need a player when bots are off.");
+      this.sim = new Simulation(this.settings);
+      this.seats.clear();
+      for (const team of [0, 1]) {
+        const members = this.team(team);
+        for (let slot = 0; slot < 4; slot++) {
+          const seat = this.sim.actors[2 * slot + team],
+            m = members[slot];
+          if (m) {
+            this.sim.replace(seat, m.operator);
+            seat.stats.name = m.name;
+            m.seat = seat;
+            this.seats.set(
+              this.clients.find((client) => client.sessionId === m.id)!,
+              seat,
+            );
+          } else if (slot >= this.settings.fill) this.sim.vacant(seat);
+        }
+      }
+      this.round++;
+      this.running = true;
+      this.phase = "playing";
+      void this.lock();
+    } else return;
+    this.lastActivity = Date.now();
+    this.sync();
+  }
+  finished() {
+    this.lastActivity = Date.now();
+    this.phase = "results";
+    this.seats.clear();
+    for (const m of this.members.values()) delete m.seat;
+    void this.unlock();
+    this.sync();
+  }
+  async onLeave(c: Client, consented = false) {
+    const member = this.members.get(c.sessionId);
+    if (!member) return;
+    this.seats.delete(c);
+    if (!consented) {
+      member.online = false;
+      this.sync();
+      try {
+        const next = await this.allowReconnection(c, 30);
+        member.online = true;
+        if (this.running && member.seat) {
+          member.seat.queue = [];
+          member.seat.lastSeq = member.seat.ack = 0;
+          this.seats.set(next, member.seat);
+        }
+        this.sync();
+        return;
+      } catch {
+        /* Reservation expired. */
+      }
+    }
+    this.members.delete(member.id);
+    if (this.host === member.id)
+      this.host = this.members.keys().next().value ?? "";
+    if (this.running && member.seat) {
+      if (
+        this.sim.actors.filter((a) => a.team === member.team && !a.vacant)
+          .length <= this.settings.fill
+      )
+        this.sim.replace(member.seat, null);
+      else this.sim.vacant(member.seat);
+      if (!this.settings.fill && !this.team(member.team).length) {
+        this.running = false;
+        this.finished();
+        return;
+      }
+    }
+    this.sync();
+  }
+}
+const lan = process.argv.includes("--lan");
+const cloud = process.argv.includes("--cloud");
+const origin = process.env.GAME_ORIGIN;
+if (cloud && !origin) throw Error("Set GAME_ORIGIN to the frontend origin");
+const http = createServer(
+  cloud
+    ? (req, res) => {
+        res.writeHead(req.url === "/health" ? 200 : 404, {
+          "Cache-Control": "no-store",
+        });
+        res.end(req.url === "/health" ? "ok" : "");
+      }
+    : sirv("dist", { etag: true }),
+);
+const server = new Server({
+  transport: new WebSocketTransport({
+    server: http,
+    maxPayload: 2048,
+    perMessageDeflate: cloud
+      ? { zlibDeflateOptions: { level: 2 }, clientNoContextTakeover: true }
+      : false,
+    verifyClient: cloud ? ({ origin: source }) => source === origin : undefined,
+  }),
+  greet: false,
+});
+if (!cloud) server.define("hardpoint", Arena);
+server.define("squad", Squad);
+const port = cloud ? Number(process.env.PORT || 8080) : lan ? 2568 : 2567;
+await server.listen(
+  port,
+  cloud ? process.env.GAME_BIND || "0.0.0.0" : lan ? "0.0.0.0" : "127.0.0.1",
+);
+if (cloud) {
+  // Gate the matchmaker separately from WebSocket upgrades.
+  const handlers = http.listeners("request");
+  http.removeAllListeners("request");
+  http.on("request", (req, res) => {
+    if (req.url !== "/health") {
+      if (
+        req.headers.origin !== origin ||
+        !/^\/matchmake\/(create\/squad|(joinById|reconnect)\/[A-F0-9]{12})$/.test(
+          req.url ?? "",
+        )
+      ) {
+        res.writeHead(403).end();
+        return;
+      }
+      if (
+        req.method === "POST" &&
+        !(Number(req.headers["content-length"]) <= 2048)
+      ) {
+        res.writeHead(413).end();
+        return;
+      }
+    }
+    for (const handler of handlers) handler.call(http, req, res);
+  });
+  console.log("Black Ridge online on port " + port);
+} else console.log("Black Ridge local multiplayer on http://127.0.0.1:" + port);
+if (lan)
+  for (const net of Object.values(networkInterfaces()).flat()) {
+    if (net && !net.internal && net.family === "IPv4")
+      console.log("Network lobby: http://" + net.address + ":" + port);
+  }
