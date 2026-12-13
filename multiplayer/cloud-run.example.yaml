@@ -1,0 +1,27 @@
+apiVersion: serving.knative.dev/v1
+kind: Service
+metadata:
+  name: black-ridge
+  annotations:
+    run.googleapis.com/maxScale: "1"
+    run.googleapis.com/minScale: "0"
+spec:
+  template:
+    metadata:
+      annotations:
+        autoscaling.knative.dev/maxScale: "1"
+        autoscaling.knative.dev/minScale: "0"
+        run.googleapis.com/cpu-throttling: "true"
+    spec:
+      timeoutSeconds: 3600
+      containerConcurrency: 80
+      serviceAccountName: ridge-runtime@PROJECT_ID.iam.gserviceaccount.com
+      containers:
+        - image: europe-west1-docker.pkg.dev/PROJECT_ID/ridge/server:IMAGE_TAG
+          env:
+            - name: GAME_ORIGIN
+              value: https://your-game.example.com
+          resources:
+            limits:
+              cpu: "1"
+              memory: 512Mi
