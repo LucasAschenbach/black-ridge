@@ -1,0 +1,35 @@
+{
+  "name": "black-ridge",
+  "version": "1.0.0",
+  "description": "A browser FPS with solo bot matches and private 4v4 rooms in Sector 07.",
+  "main": "main.js",
+  "scripts": {
+    "test": "node --test combat.test.mjs movement.test.mjs bots.test.mjs match.test.mjs soundtrack.test.mjs && node check.mjs && node lobby.test.mjs && node hardpoint.test.mjs",
+    "simulate": "node tools/simulate.mjs",
+    "dev": "vite --host 127.0.0.1",
+    "build": "vite build",
+    "server": "node --experimental-strip-types multiplayer/server.ts",
+    "test:multiplayer": "node --test multiplayer/simulation.test.mjs && node multiplayer/transport.test.mjs && node multiplayer/browser.test.mjs",
+    "lan": "npm run build && npm run server -- --lan",
+    "test:private": "node multiplayer/private.test.mjs && node multiplayer/party.test.mjs",
+    "test:unit": "node --test combat.test.mjs movement.test.mjs bots.test.mjs match.test.mjs soundtrack.test.mjs multiplayer/simulation.test.mjs",
+    "verify": "npm run test:unit && npm run build"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "module",
+  "dependencies": {
+    "@colyseus/core": "^0.16.26",
+    "@colyseus/ws-transport": "^0.16.5",
+    "colyseus.js": "^0.16.22",
+    "sirv": "^3.0.2",
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "playwright": "^1.66.0",
+    "prettier": "^3.10.2",
+    "vite": "^6.4.6"
+  },
+  "private": true
+}

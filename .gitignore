@@ -1,0 +1,14 @@
+node_modules
+dist
+.DS_Store
+.env
+.env.*
+!.env.example
+.ruff_cache/
+__pycache__/
+*.log
+/sites/
+/previews/*
+!/previews/.gitkeep
+/Black-Ridge-*-preview.*
+/multiplayer/cloud-run.yaml
