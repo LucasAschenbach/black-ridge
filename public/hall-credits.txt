@@ -1,7 +1,10 @@
 Warehouse interior photo textures
 
-These downloaded 1K diffuse maps are licensed CC0 1.0 Universal. No attribution
+These 1K diffuse, OpenGL normal and roughness maps are licensed CC0 1.0 Universal. No attribution
 is required; the following credits are included for provenance.
+
+For each diffuse map, the matching _nor_gl_1k.jpg and _rough_1k.jpg
+files supply tangent-space normals and roughness.
 
 Concrete Floor
   File: assets/concrete_floor_diff_1k.jpg

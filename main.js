@@ -297,6 +297,7 @@ const wall = new T.MeshStandardMaterial({
 });
 // Rain streaks, grime at wall bases and dirt caught below overhangs.
 wall.onBeforeCompile = (shader) => {
+  shader.uniforms.oxide = { value: paint.map };
   shader.vertexShader =
     "varying vec3 facade;\n" +
     shader.vertexShader.replace(
@@ -304,17 +305,20 @@ wall.onBeforeCompile = (shader) => {
       "#include <begin_vertex>\nfacade=position;",
     );
   shader.fragmentShader =
-    "varying vec3 facade;\n" +
+    "varying vec3 facade; uniform sampler2D oxide;\n" +
     shader.fragmentShader.replace(
       "#include <map_fragment>",
       `
  #include <map_fragment>
  float height=facade.y;
  vec2 lane=vec2(facade.x+facade.z,height);
- float staining=texture2D(map,lane*vec2(.93,.054)).r;
+ // Reuse the red and green channels of the chipped gantry paint as
+ // masks. They have far more variation than the plain concrete albedo.
+ vec2 grime=texture2D(oxide,lane*vec2(.28,.115)).rg;
+ float staining=grime.g*1.7;
  float runoff=texture2D(map,lane*vec2(.19,.092)).r;
  // A worn band of waterproof paint and irregular mineral deposits.
- float wash=texture2D(map,lane*vec2(.31,.66)).g;
+ float wash=texture2D(oxide,lane*vec2(.37,.53)).r;
  float tide=height+(wash-.32)*.105;
  float wear=smoothstep(.07,.33,staining*.38+wash*.62);
  float station=step(5.9,facade.x)*step(-18.5,facade.z)*step(facade.z,6.);
@@ -325,7 +329,13 @@ wall.onBeforeCompile = (shader) => {
  float baseZone=1.-smoothstep(0.,1.45,height+runoff*.55);
  float streaks=1.-smoothstep(.02,.52,staining);
  diffuseColor.rgb*=mix(vec3(.46,.42,.35),vec3(1.2),clamp(runoff*1.7+.19,0.,1.));
- diffuseColor.rgb*=1.-.47*baseZone-.24*streaks-.18*exp(-abs(height-4.54)*4.);
+ float roofDrip=smoothstep(1.1,4.38,height+wash*.5);
+ float flake=1.-smoothstep(.025,.21,grime.g);
+ float damp=1.-smoothstep(.01,.58,height+.31*wash-.44*flake);
+ diffuseColor.rgb*=mix(vec3(.57,.45,.32),vec3(1.14,1.12,1.08),smoothstep(.03,.37,wash));
+ diffuseColor.rgb*=mix(vec3(1.),vec3(.48,.28,.16),roofDrip*flake*.83);
+ diffuseColor.rgb*=mix(vec3(1.),vec3(.24,.31,.17),damp);
+ diffuseColor.rgb*=1.-.29*baseZone-.18*streaks-.22*exp(-abs(height-4.36)*4.);
  `,
     );
 };
@@ -800,8 +810,12 @@ footprints(blocks);
 overgrowth(yard);
 markings(yard);
 combine(yard);
-for (const mesh of yard.children)
+for (const mesh of yard.children) {
   if (mesh.material.transparent) mesh.castShadow = false;
+  // Opaque architectural shells occlude the detailed yard and interiors.
+  if (mesh.material === wall) mesh.renderOrder = -2;
+  if (mesh.material === road) mesh.renderOrder = -1;
+}
 const reflect = puddles(world, renderer, road, reflections);
 const rubber = 0x12171b;
 let model;

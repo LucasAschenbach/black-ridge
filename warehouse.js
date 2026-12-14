@@ -10,6 +10,23 @@ function hallTexture(file, repeatX, repeatY) {
   return texture;
 }
 
+function cladding(name, color, rx, ry, metalness, strength) {
+  // Sharing the standard material program measured faster than a custom
+  // packed-channel decoder on the apron and hall camera paths.
+  const normalMap = hallTexture(name + "_nor_gl_1k.jpg", rx, ry);
+  const roughnessMap = hallTexture(name + "_rough_1k.jpg", rx, ry);
+  normalMap.colorSpace = roughnessMap.colorSpace = T.NoColorSpace;
+  normalMap.anisotropy = roughnessMap.anisotropy = 2;
+  return new T.MeshStandardMaterial({
+    color,
+    metalness,
+    normalMap,
+    roughnessMap,
+    normalScale: new T.Vector2(strength, strength),
+    map: hallTexture(name + "_diff_1k.jpg", rx, ry),
+  });
+}
+
 export function fitWarehouse(
   { yard, world, box, solid, wall, metal, sheet, stripe, rod, label },
   x,
@@ -28,17 +45,10 @@ export function fitWarehouse(
   const lamp = new T.MeshBasicMaterial({
     color: new T.Color(warm ? 0xffda9a : 0xacf0ff).multiplyScalar(2.8),
   });
-  const interiorSteel = new T.MeshStandardMaterial({
-    color: warm ? 0x9d7150 : 0x86a8b4,
-    map: hallTexture("corrugated_iron_02_diff_1k.jpg", 4, 1.4),
-    metalness: 0.26,
-    roughness: 0.68,
-  });
-  const concrete = new T.MeshStandardMaterial({
-    color: warm ? 0xb7a58f : 0x9daeb2,
-    map: hallTexture("concrete_floor_diff_1k.jpg", 4, 6),
-    roughness: 0.92,
-  });
+  const interiorSteel =
+    warm && cladding("corrugated_iron_02", 0x9d7150, 4, 1.4, 0.26, 0.86);
+  const concrete =
+    warm && cladding("concrete_floor", 0xb7a58f, 4, 4.33, 0, 1.05);
   const notice = placard(warm);
   const beam = (m, ...a) => box(yard, m, ...a);
   const lintel = (a, b, width, depth) =>
@@ -125,7 +135,7 @@ export function fitWarehouse(
   }
   // Corrugated inner lining on the blind wall, with a painted curb and
   // regularly spaced steel uprights that break up the large flat surface.
-  const blindWall = x - (side * (w - t)) / 2;
+  const blindWall = x - side * (w / 2 - t);
   if (warm) {
     beam(
       interiorSteel,
