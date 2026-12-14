@@ -1,3 +1,4 @@
+import { flintFinish } from "./patina.js";
 import { outfit } from "./outfitting.js";
 import { scenery } from "./district.js";
 import * as T from "three";
@@ -102,6 +103,7 @@ export async function loadAssets(renderer, onProgress) {
   const origin = prop.getObjectByName("MuzzleSocket"),
     port = prop.getObjectByName("EjectionPort");
   const art = models.get("breach").scene;
+  flintFinish(art);
   art.rotation.y = Math.PI;
   art.scale.setScalar(1.84);
   art.position.set(0, 0.003, 0.321);
