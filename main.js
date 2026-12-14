@@ -1,3 +1,6 @@
+import { interior } from "./interior.js";
+import { litter } from "./litter.js";
+import { transfer, tankFarm } from "./transfer.js";
 import { closingView } from "./finale.js";
 import { soundtrack } from "./soundtrack.js";
 import { privateLobby } from "./multiplayer/party.js";
@@ -807,9 +810,13 @@ for (const side of [-1, 1]) {
 refinery({ yard, box, rod, metal, gold, dark });
 turbine({ yard, box, solid, rod, surface, wall, metal, gold, label, blocks });
 footprints(blocks);
+transfer({ yard, box, rod, metal, dark, gold, surface });
+tankFarm({ yard, box, rod, metal, dark, gold, surface, label });
 overgrowth(yard);
 markings(yard);
 combine(yard);
+litter(world);
+interior(world);
 for (const mesh of yard.children) {
   if (mesh.material.transparent) mesh.castShadow = false;
   // Opaque architectural shells occlude the detailed yard and interiors.

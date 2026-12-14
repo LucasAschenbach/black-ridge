@@ -116,6 +116,27 @@ export function atmosphere(world) {
       plumes.push({ sprite, x, h, offset: i / 12 + Math.random() * 0.045 });
     }
   }
+  // Drifting condensate around the edge of the pipe rack and floor drains.
+  const vapour = [];
+  for (const [x, y, z, r] of [
+    [-5.9, 5.77, 7.63, 1.22],
+    [5.3, 5.81, 7.5, 1.9],
+    [-2.95, 0.07, 14, 0.69],
+    [2.95, 0.07, 0, 0.82],
+  ]) {
+    for (let i = 0; i < 10; i++) {
+      const puff = new T.Sprite(
+        new T.SpriteMaterial({
+          map: smoke,
+          color: y > 1 ? 0xffefd8 : 0xc9d4db,
+          depthWrite: false,
+          transparent: true,
+        }),
+      );
+      world.add(puff);
+      vapour.push({ puff, x, y, z, r, phase: i / 10 });
+    }
+  }
   const dust = new Float32Array(1350);
   for (let i = 0; i < dust.length; i += 3) {
     dust[i] = Math.random() * 40 - 20;
@@ -137,6 +158,22 @@ export function atmosphere(world) {
   );
   world.add(points);
   return (time) => {
+    for (const { puff, x, y, z, r, phase } of vapour) {
+      const t = (time * 0.29 + phase) % 1;
+      const size = r * (0.12 + 1.4 * t);
+      puff.position.set(
+        x - r * t * t * 1.45,
+        y + r * (y > 1 ? -1 : 1) * t * (1.3 - 0.5 * t),
+        z + Math.sin(phase * 31 + t * 4) * t * 0.35,
+      );
+      puff.scale.set(size * 1.48, size, 1);
+      puff.material.rotation = phase * 9 + t;
+      puff.material.opacity =
+        0.135 *
+        (1 - t) *
+        Math.min(1, t * 15) *
+        (0.69 + 0.31 * Math.sin(time * 2 + x));
+    }
     points.position.set(
       Math.sin(time * 0.36) * 1.7,
       0.22 * Math.cos(time * 0.85),
