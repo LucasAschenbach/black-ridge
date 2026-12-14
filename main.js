@@ -1,3 +1,5 @@
+import { workshop } from "./workshop.js";
+import { coverBox, tunedKit } from "./workshop-data.js";
 import { interior } from "./interior.js";
 import { litter } from "./litter.js";
 import { tankFarm } from "./transfer.js";
@@ -1046,9 +1048,27 @@ mesh(
   0,
 );
 
-const drawOverview = overview($("overview"), blocks);
-const field = makeField(open),
-  impacts = createImpacts(world);
+const routes = [
+  [-26, 1],
+  [-26, 10],
+  [-26, -10],
+  [-18, 18],
+  [-12, 10],
+  [-12, 3],
+  [-12, -4],
+  [-7, 3],
+  [14, 0],
+  [14, -7],
+  [14, -14],
+  [6.5, -7],
+  [23, -7],
+  [20, -7],
+  [21, 4],
+  [20, -14],
+];
+let drawOverview = overview($("overview"), blocks);
+let field = makeField(open);
+const impacts = createImpacts(world);
 let shots = 0,
   hits = 0,
   criticals = 0,
@@ -1166,7 +1186,7 @@ function equip(index) {
   lastShot = -Infinity;
   slot = index;
   weapon = slot ? operator.secondary : operator;
-  const id = kits.indexOf(weapon);
+  const id = kits.findIndex((k) => k.art === weapon.art);
   model = models[id];
   models.forEach((m) => m.show(m === model));
   model.reset();
@@ -1178,11 +1198,15 @@ function equip(index) {
 function resetLoadout() {
   sounds?.cancelReload();
   swapTime = 0;
-  equip(0);
+  equip(trial?.sidearm ? 1 : 0);
   ammo = weapon.mag;
-  reserve = weapon.mag * 5;
-  const backup = operator.secondary;
-  stowed = { item: backup, ammo: backup.mag, reserve: backup.mag * 2 };
+  reserve = weapon.mag * (slot ? 2 : 5);
+  const backup = slot ? operator : operator.secondary;
+  stowed = {
+    item: backup,
+    ammo: backup.mag,
+    reserve: backup.mag * (slot ? 5 : 2),
+  };
 }
 function switchSlot(next) {
   if (network) {
@@ -1242,18 +1266,120 @@ function redeploy() {
   model.deploy();
   sounds.reset();
 }
+let editor,
+  trial = null;
+const trialProps = group(props);
+const originalBlocks = blocks.length;
+const baseFog = world.fog.density;
+function addCover(parent, cover) {
+  if (!cover.length) return;
+  const boxes = cover.flatMap(({ x, z }) =>
+    [0, 0.67].flatMap((y) =>
+      [-1, 1].map((side) => [x, y, z + side * 0.335, 1.34, 0.67, 0.67, 0]),
+    ),
+  );
+  placeModels(parent, "wooden_crate_01", boxes);
+  parent.updateMatrixWorld(true);
+}
+function setLayout(map) {
+  const changed = blocks.length !== originalBlocks || map?.cover.length;
+  world.fog.density = trial ? (baseFog * trial.camera.fog) / 100 : baseFog;
+  if (!changed) return;
+  blocks.length = originalBlocks;
+  for (const child of trialProps.children) child.dispose();
+  trialProps.clear();
+  if (map?.cover.length) {
+    blocks.push(...map.cover.map(coverBox));
+    addCover(trialProps, map.cover);
+  }
+  field = makeField(open, true);
+  drawOverview = overview($("overview"), blocks);
+}
+function launchTrial(data, index, mode, sidearm) {
+  if (network || party?.playing || !$("party").hidden) return;
+  trial = { ...data, index, mode, sidearm };
+  setLayout(data.map);
+  $("testFlag").hidden = false;
+  $("editAgain").hidden = false;
+  ended = true;
+  $("play").click();
+}
+function preview(canvas, { camera: settings, map }, viewpoint) {
+  const cam = camera.clone();
+  const [x, z, heading] = [
+    [map.start.x, map.start.z, map.heading],
+    [-12, 7, 0],
+    [3, 2, 180],
+  ][viewpoint];
+  cam.position.set(x, 1.65, z);
+  cam.rotation.set(-0.025, (-heading * pi) / 180, 0, "YXZ");
+  cam.fov = settings.fov + settings.body * 0.07;
+  cam.updateProjectionMatrix();
+  const fog = world.fog.density;
+  world.fog.density = (baseFog * settings.fog) / 100;
+  const wasVisible = ring.visible;
+  const staging = group(world);
+  addCover(staging, map.cover);
+  trialProps.visible = false;
+  ring.visible = false;
+  world.updateMatrixWorld();
+  drawScene(
+    world,
+    cam,
+    0,
+    +$("quality").value > 1,
+    !!hallAt(x, z),
+    0,
+    0,
+    settings.body / 100,
+    settings,
+  );
+  staging.removeFromParent();
+  for (const child of staging.children) child.dispose();
+  trialProps.visible = true;
+  ring.visible = wasVisible;
+  world.fog.density = fog;
+  canvas.width = 1100;
+  canvas.height = Math.round(1100 / cam.aspect);
+  canvas
+    .getContext("2d")
+    .drawImage(renderer.domElement, 0, 0, canvas.width, canvas.height);
+  pausedFrame = false;
+}
 let lastCountdown = 0;
 function reset() {
   lastCountdown = 0;
-  operator = roster[options.operator];
+  const index = trial?.index ?? options.operator;
+  operator = roster[index];
+  if (trial) {
+    const secondary = kits.indexOf(operator.secondary);
+    operator = tunedKit(index, trial.weapons[index]);
+    operator.secondary = tunedKit(secondary, trial.weapons[secondary]);
+  }
   rules = difficulty[options.difficulty];
 
   motion.pace = operator.pace;
   $("badge").innerHTML =
-    $("operator").children[options.operator].querySelector("svg").outerHTML;
+    $("operator").children[index].querySelector("svg").outerHTML;
   $("callsign").innerHTML =
     operator.name + " <small>" + operator.role + "</small>";
-  match = options.mode ? hardpoint() : null;
+  match =
+    (trial?.mode ?? options.mode)
+      ? hardpoint(
+          trial
+            ? {
+                rotation: trial.map.zones.map((p, i) => ({
+                  ...p,
+                  name:
+                    zones[i].x === p.x && zones[i].z === p.z
+                      ? zones[i].name
+                      : "Zone " + (i + 1),
+                })),
+                period: trial.map.period,
+              }
+            : undefined,
+        )
+      : null;
   respawn = 0;
   ring.visible = !!match;
   $("teamHud").hidden = !match;
@@ -1264,7 +1390,8 @@ function reset() {
   for (const f of pool.slice(foes.length))
     f.root.visible = f.shadow.visible = false;
 
-  pos.set(0, 1.65, 19);
+  const start = trial?.map.start ?? { x: 0, z: 19 };
+  pos.set(start.x, 1.65, start.z);
   shots = hits = criticals = points = chain = queuedShot = recovery = 0;
   lastPoint = -9;
   mapTime = -1;
@@ -1272,7 +1399,7 @@ function reset() {
   $("summary").textContent = "";
   $("score").textContent = "";
   lastYaw = bank = 0;
-  motion.reset(0, 19);
+  motion.reset(start.x, start.z);
   sounds?.reset();
   hitTime = 0;
   impacts.reset();
@@ -1280,27 +1407,11 @@ function reset() {
   for (const { x, z } of foes)
     if (!open(x, z, 0.38) || !field.reachable(x, z))
       throw Error("Blocked spawn " + x + "," + z);
-  for (const [x, z] of [
-    [-26, 1],
-    [-26, 10],
-    [-26, -10],
-    [-18, 18],
-    [-12, 10],
-    [-12, 3],
-    [-12, -4],
-    [-7, 3],
-    [14, 0],
-    [14, -7],
-    [14, -14],
-    [6.5, -7],
-    [23, -7],
-    [20, -7],
-    [21, 4],
-    [20, -14],
-  ])
+  for (const [x, z] of routes)
     if (!field.reachable(x, z)) throw Error("Blocked route " + x + "," + z);
   room = false;
-  yaw = 0;
+  yaw = (-(trial?.map.heading ?? 0) * pi) / 180;
+  lastYaw = yaw;
   pitch = -0.025;
   hp = operator.hp;
   resetLoadout();
@@ -1378,16 +1489,19 @@ function finish(won, shot = null) {
     ).join(".");
   let best = 0,
     xp = result;
-  try {
-    xp += Number(localStorage.getItem("blackridge.xp")) || 0;
-    localStorage.setItem("blackridge.xp", String(xp));
-    best = Number(localStorage.getItem(bestKey)) || 0;
-    if (won && result > best) localStorage.setItem(bestKey, String(result));
-  } catch {}
+  if (!trial)
+    try {
+      xp += Number(localStorage.getItem("blackridge.xp")) || 0;
+      localStorage.setItem("blackridge.xp", String(xp));
+      best = Number(localStorage.getItem(bestKey)) || 0;
+      if (won && result > best) localStorage.setItem(bestKey, String(result));
+    } catch {}
   human.stats.points = points;
   $("summary").innerHTML =
     standings(actors, match, elapsed, shots, hits, criticals, true) +
-    `<div class="xp"><b>Rank ${1 + Math.floor(xp / 2000)}</b><progress value="${xp % 2000}" max="2000"></progress><span>${xp % 2000} / 2000 XP</span><strong>+${result} XP ${won && result > best ? " · Personal best" : ""}</strong></div>`;
+    (trial
+      ? `<div class="xp">Workshop playtest · No XP or records</div>`
+      : `<div class="xp"><b>Rank ${1 + Math.floor(xp / 2000)}</b><progress value="${xp % 2000}" max="2000"></progress><span>${xp % 2000} / 2000 XP</span><strong>+${result} XP ${won && result > best ? " · Personal best" : ""}</strong></div>`);
   $("start").classList.add("completed");
   pause();
   scoreAudio.end(won || hp > 0);
@@ -1442,6 +1556,12 @@ $("return").onclick = () => {
   network?.close();
   network = null;
   $("connection").hidden = true;
+  if (trial) {
+    trial = null;
+    setLayout(null);
+    $("testFlag").hidden = true;
+    $("editAgain").hidden = true;
+  }
   if (party?.playing) party.restore();
   $("return").textContent = "Back to lobby";
   inLobby = true;
@@ -1484,7 +1604,7 @@ $("play").onclick = () => {
     model.deploy();
     sounds.play(14, 0.45, 1.02);
   }
-  if (options.mode === 2 && !network) {
+  if (!trial && options.mode === 2 && !network) {
     $("connection").hidden = false;
     setLabel("connection", "Connecting…");
     network = new Connection(
@@ -1555,6 +1675,12 @@ window.addEventListener(
   { passive: false },
 );
 onkeydown = (e) => {
+  if (trial && !finale && !$("settings").open && e.code === "F2") {
+    e.preventDefault();
+    if (active) pause();
+    editor.show();
+    return;
+  }
   if (finale && ["Escape", "Space", "Enter"].includes(e.code)) {
     e.preventDefault();
     if (!e.repeat) endFinale();
@@ -2041,7 +2167,12 @@ function update(dt) {
     advanceSwap(dt);
     cool = Math.max(fire ? -0.024 : 0, cool - dt);
     if (elapsed - lastShot >= 0.225) burstCount = 0;
-    recovery *= Math.exp(-dt * (weapon.profile === profiles.assault ? 7 : 4.8));
+    recovery *= Math.exp(
+      -dt *
+        ((weapon.profile.base ?? weapon.profile) === profiles.assault
+          ? 7
+          : 4.8),
+    );
     hitTime -= dt;
     impacts.tick(dt);
 
@@ -2538,6 +2669,10 @@ function frame(now) {
   const wallDelta = (now - last) / 1000;
   const dt = Math.min(0.05, wallDelta);
   last = now;
+  if (editor?.render()) {
+    requestAnimationFrame(frame);
+    return;
+  }
   if (inLobby && !active) {
     portrait(
       party?.preview ?? options.operator,
@@ -2585,7 +2720,8 @@ function frame(now) {
   if (active && (!network || network.latest))
     scoreAudio.tick(elapsed, match, foes.length - score, options.limit);
   pausedFrame = !active && $("start").style.display === "block";
-  const bodycam = +$("bodycam").value;
+  const tuning = trial?.camera;
+  const bodycam = tuning ? tuning.body / 100 : +$("bodycam").value;
   const lens = bodycam * (1 - zoom);
   const strideRoll =
     Math.sin(motion.step) * motion.stride * (0.006 + 0.013 * motion.run);
@@ -2600,11 +2736,11 @@ function frame(now) {
   camera.rotation.set(
     pitch + recovery + kick * 0.19,
     yaw,
-    motion.roll + lens * (bank + strideRoll),
+    motion.roll + lens * (bank + strideRoll) * ((tuning?.sway ?? 100) / 100),
     "YXZ",
   );
   camera.fov =
-    T.MathUtils.lerp(+$("fov").value, weapon.fov, zoom) +
+    T.MathUtils.lerp(tuning?.fov ?? +$("fov").value, weapon.fov, zoom) +
     motion.fov * (1 - zoom) +
     lens * 7;
   camera.updateProjectionMatrix();
@@ -2643,9 +2779,12 @@ function frame(now) {
     now * 0.001,
     +$("quality").value > 1,
     room,
-    active ? +$("blur").value * (1 - 0.82 * zoom) : 0,
+    active
+      ? (tuning ? tuning.blur / 100 : +$("blur").value) * (1 - 0.82 * zoom)
+      : 0,
     dt,
     lens,
+    tuning,
   );
   cull.end();
   renderer.clearDepth();
@@ -2702,6 +2841,14 @@ Promise.all([
     refreshSun = cacheSun(renderer, sun, cast, pool);
     cull = createCulling(world, pool);
     world.matrixWorldAutoUpdate = cast.matrixWorldAutoUpdate = false;
+    editor = workshop({
+      blocks: blocks.slice(),
+      routes,
+      foes: pool,
+      options,
+      launch: launchTrial,
+      preview,
+    });
     $("boot").remove();
     $("play").disabled = false;
     party = privateLobby(

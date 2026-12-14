@@ -28,6 +28,8 @@ export function cinema(renderer) {
     reprojection: { value: new T.Matrix4() },
     shutter: { value: 0 },
     lens: { value: 0 },
+    exposureScale: { value: 1 },
+    grainScale: { value: 1 },
     depthMap: { value: target.depthTexture },
     pixel: { value: new T.Vector2() },
     clock: { value: 0 },
@@ -58,7 +60,7 @@ export function cinema(renderer) {
  uniform mat4 reprojection,eye;
  uniform highp sampler3D gridLight;
  uniform vec3 solar;
- uniform float shutter,lens;
+ uniform float shutter,lens,exposureScale,grainScale;
  vec3 cameraBlur(vec2 p,vec3 base){
    if(shutter<=0.)return base;
    float z=texture2D(depthMap,p).r;
@@ -186,10 +188,10 @@ export function cinema(renderer) {
  vec3 c=scene*occlusion(p)+clamp(detail,vec3(-.022),vec3(.048))*.46;
  c+=scatter(p)+shafts(p);
  c+=.11*clamp(soft-.62,vec3(0.),vec3(1.3))+.085*max(halo-.45,vec3(0.));
- c*=sensitivity;
+ c*=sensitivity*exposureScale;
  float luma=dot(c,vec3(.2126,.7152,.0722));
  // Local contrast at two spatial scales, retaining detail in backlit haze.
- float local=dot(halo,vec3(.2126,.7152,.0722))*sensitivity;
+ float local=dot(halo,vec3(.2126,.7152,.0722))*sensitivity*exposureScale;
  c*=exp2(.24*clamp(log2((luma+.044)/(local+.044)),-.98,1.2));
  c=mix(vec3(dot(c,vec3(.2126,.7152,.0722))),c,1.06);
  c*=mix(vec3(.79,1.,1.16),vec3(1.24,1.075,.91),smoothstep(.04,.63,luma));
@@ -203,7 +205,7 @@ export function cinema(renderer) {
  
  gl_FragColor=vec4(c,1.);
  #include <colorspace_fragment>
- gl_FragColor.rgb+=(rand(gl_FragCoord.xy+floor(clock*24.))-.5)*mix(.019,.006,smoothstep(.03,.6,luma));
+ gl_FragColor.rgb+=grainScale*(rand(gl_FragCoord.xy+floor(clock*24.))-.5)*mix(.019,.006,smoothstep(.03,.6,luma));
  }`,
   });
   scene.add(new T.Mesh(new T.PlaneGeometry(2, 2), material));
@@ -260,7 +262,7 @@ export function cinema(renderer) {
   const previous = new T.Matrix4(),
     inverse = new T.Matrix4();
   let tracking = false;
-  return (world, view, time, high, room, blur, dt, lens = 0) => {
+  return (world, view, time, high, room, blur, dt, lens = 0, tuning) => {
     view.updateMatrixWorld();
     inverse.multiplyMatrices(view.matrixWorld, view.projectionMatrixInverse);
     uniforms.reprojection.value.multiplyMatrices(previous, inverse);
@@ -278,6 +280,8 @@ export function cinema(renderer) {
     target.setSize(size.x, size.y);
     uniforms.pixel.value.set(1 / size.x, 1 / size.y);
     uniforms.lens.value = lens;
+    uniforms.exposureScale.value = 2 ** (tuning?.ev ?? 0);
+    uniforms.grainScale.value = (tuning?.grain ?? 100) / 100;
     uniforms.clock.value = time;
     uniforms.eye.value.copy(view.matrixWorld);
     view.getWorldDirection(direction);

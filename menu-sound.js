@@ -85,12 +85,16 @@ export function buttonCue(button) {
     return;
   if (button.closest("#operator, #partyOperators")) return "operator";
   if (
-    button.matches("#return,#leaveRoom") ||
+    button.matches("#return,#leaveRoom,#workClose") ||
     button.textContent === "Return to room"
   )
     return "back";
   if (button.matches("#play,#launch,#joinRoom")) return "deploy";
-  if (button.matches("#soloTab,#privateLobby,#options,#hostMode,#joinMode"))
+  if (
+    button.matches(
+      "#soloTab,#privateLobby,#editTab,#editAgain,#options,#hostMode,#joinMode",
+    )
+  )
     return "open";
   return "select";
 }

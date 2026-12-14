@@ -100,6 +100,7 @@
         </div>
         <div id="timer"></div>
         <div id="connection" hidden></div>
+        <div id="testFlag" hidden>Workshop &nbsp; / &nbsp; F2 to edit</div>
       </div>
       <div id="finale" hidden>
         <strong></strong>
@@ -112,7 +113,9 @@
           <nav id="matchTabs" aria-label="Play mode">
             <button id="soloTab" aria-pressed="true" aria-controls="soloPanel">Solo</button>
             <button id="privateLobby" aria-pressed="false" aria-controls="party" hidden>Multiplayer</button>
+            <button id="editTab" aria-haspopup="dialog">Workshop</button>
           </nav>
+          <button hidden id="editAgain">Workshop · F2</button>
           <button id="musicSwitch" aria-label="Lobby music" aria-pressed="false" title="Play lobby music"><i></i><i></i><i></i><i></i></button>
           <button id="options" aria-label="Settings">
             <svg aria-hidden="true" viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-width="1.9">

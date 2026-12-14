@@ -31,6 +31,14 @@ The first point opens under the crane. A minute later it moves into Freight Hall
 
 The clock keeps running when you press Escape in multiplayer. Return to the room after a round to change the rules or play again with the same link.
 
+### Workshop
+
+Open **Workshop** in the solo lobby. Select a loadout and change a slider or enter an exact value. The damage chart compares the draft with the original. **Map** lets you place your starting point, move five Hardpoint zones and add up to 24 crates. **Camera** previews the view from three locations. Select High quality in Settings to see exposure, grain and motion blur.
+
+Select **Playtest** for a fresh solo round. **F2** pauses a test and reopens the editor. Close it to resume the unchanged round or select **Playtest** again to restart with edits. Tests use the lobby difficulty and award no XP or personal records. **Back to lobby** restores the standard game.
+
+Your draft saves in this browser. Use **Export** to keep a JSON preset and **Import** to load one. **Undo** reverses changes, including imports and resets, during the current session. Multiplayer always uses the server rules.
+
 <details>
 <summary><strong>Operator selection</strong> · Rook, Flux, Vale and Flint</summary>
 
