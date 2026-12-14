@@ -183,18 +183,21 @@ export function cinema(renderer) {
  vec3 detail=scene-textureLod(frame,p,1.).rgb;
  vec3 soft=textureLod(frame,p,2.6).rgb;
  vec3 halo=textureLod(frame,p,4.7).rgb;
- vec3 c=scene*occlusion(p)+clamp(detail,vec3(-.022),vec3(.032))*.24;
+ vec3 c=scene*occlusion(p)+clamp(detail,vec3(-.022),vec3(.048))*.46;
  c+=scatter(p)+shafts(p);
  c+=.11*clamp(soft-.62,vec3(0.),vec3(1.3))+.085*max(halo-.45,vec3(0.));
  c*=sensitivity;
  float luma=dot(c,vec3(.2126,.7152,.0722));
- c=mix(vec3(luma),c,.94);
- c*=mix(vec3(.93,1.,1.075),vec3(1.13,1.05,.97),smoothstep(.04,.63,luma));
- c=max(vec3(0.),c*1.09-.005);
+ // Local contrast at two spatial scales, retaining detail in backlit haze.
+ float local=dot(halo,vec3(.2126,.7152,.0722))*sensitivity;
+ c*=exp2(.24*clamp(log2((luma+.044)/(local+.044)),-.98,1.2));
+ c=mix(vec3(dot(c,vec3(.2126,.7152,.0722))),c,1.06);
+ c*=mix(vec3(.79,1.,1.16),vec3(1.24,1.075,.91),smoothstep(.04,.63,luma));
+ c=max(vec3(0.),c*1.26-.011);
  c=(c*(2.15*c+.55))/(c*(1.98*c+1.06)+.44);
  // Ease bright colors toward neutral near sensor saturation.
  c=mix(c,vec3(dot(c,vec3(.2126,.7152,.0722))),.32*smoothstep(.75,3.,luma));
- c+=vec3(.002,.003,.004);
+ c+=vec3(.0016,.0026,.0034);
  c*=1.-lens*.61*smoothstep(.28,1.,radius);
  c=mix(c,vec3(dot(c,vec3(.21,.72,.07))),.09*lens);
  

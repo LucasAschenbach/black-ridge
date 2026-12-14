@@ -1,3 +1,4 @@
+import { scuffedPaint } from "./patina.js";
 import { sunlight } from "./daylight.js";
 import * as T from "three";
 const V = T.Vector3,
@@ -176,6 +177,7 @@ export function buildView(hands, { rig, optics }, sidearm = false) {
     o.frustumCulled = false;
     o.castShadow = o.receiveShadow = true;
     const m = o.material;
+    scuffedPaint(m);
     if (m.map) m.map.anisotropy = 8;
     if (m.normalMap) m.normalMap.anisotropy = 4;
     if (m.name === "arms") {
