@@ -7,7 +7,8 @@ const index = (x, z) => Math.round(x * 2 + 66) + width * Math.round(z * 2 + 48);
 const X = (i) => ((i % width) - 66) / 2,
   Z = (i) => (Math.floor(i / width) - 48) / 2;
 const directions = [1, -1, width, -width];
-export function makeField(open) {
+export function makeField(open, rebuild = false) {
+  if (rebuild) grids.delete(open);
   let grid = grids.get(open);
   if (!grid) {
     const free = new Uint8Array(count);

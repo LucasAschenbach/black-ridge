@@ -23,9 +23,9 @@ export const profiles = {
 // Burst length is measured in shots. A deliberate pause resets the pattern
 // even when the trigger was held across a frame boundary.
 export function burstSpread(p, count) {
-  if (p === profiles.assault)
+  if ((p.base ?? p) === profiles.assault)
     return Math.min(0.021, Math.max(0, count - 2) * 0.0042);
-  if (p === profiles.runner)
+  if ((p.base ?? p) === profiles.runner)
     return Math.min(0.036, Math.max(0, count - 3) * 0.0045);
   return 0;
 }
@@ -43,7 +43,7 @@ export function advanceFocus(value, dt, zoom, motion) {
 export function spread(p, zoom, motion, recovery, count = 0) {
   const focus = zoom * zoom;
   const movement =
-    motion.stride * (p === profiles.runner ? 0.14 : 0.43) +
+    motion.stride * ((p.base ?? p) === profiles.runner ? 0.14 : 0.43) +
     motion.skid +
     (motion.height > 0.03 ? 1 : 0);
   const stance = 1 - 0.16 * motion.crouch - 0.2 * motion.proneWeight;
@@ -51,12 +51,12 @@ export function spread(p, zoom, motion, recovery, count = 0) {
     (p.hip * (1 - focus) + p.aimed * focus) * stance +
     p.hip * movement * (1 - 0.79 * focus) +
     recovery * (0.48 - 0.35 * focus) +
-    burstSpread(p, count) * stance
+    burstSpread(p, count) * (p.burst ?? 1) * stance
   );
 }
 export function hitValue(kit, distance, critical, focus = 0) {
   const p = kit.profile;
-  if (p === profiles.scout && focus >= 1) return 100;
+  if ((p.base ?? p) === profiles.scout && focus >= 1) return 100;
   const t = Math.max(0, Math.min(1, (distance - p.near) / (p.far - p.near)));
   return Math.round(
     kit.damage * (1 - t * (1 - p.floor)) * (critical ? p.critical : 1),

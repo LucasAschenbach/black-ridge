@@ -25,17 +25,22 @@ export function spawn(team, slot, round = 0) {
   const [x, z] = starts[team][(slot + round) % 4];
   return { x, z };
 }
-export function hardpoint({ duration = 300, limit = 150 } = {}) {
+export function hardpoint({
+  duration = 300,
+  limit = 150,
+  rotation = zones,
+  period = 60,
+} = {}) {
   const game = {
     duration,
     limit,
     seconds: 0,
     index: 0,
-    zone: zones[0],
+    zone: rotation[0],
     radius: 3.25,
     scores: [0, 0],
     owner: -1,
-    remaining: 60,
+    remaining: period,
     finished: false,
     changed: true,
   };
@@ -66,9 +71,9 @@ export function hardpoint({ duration = 300, limit = 150 } = {}) {
         game.seconds >= duration - 1e-7 ||
         Math.max(...game.scores) >= limit - 1e-7;
       if (!game.finished && game.remaining < 1e-7) {
-        game.index = (game.index + 1) % zones.length;
-        game.zone = zones[game.index];
-        game.remaining = 60;
+        game.index = (game.index + 1) % rotation.length;
+        game.zone = rotation[game.index];
+        game.remaining = period;
         game.owner = -1;
         game.changed = true;
       }
