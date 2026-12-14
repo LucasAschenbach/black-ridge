@@ -19,6 +19,9 @@ export function cinema(renderer) {
     size = new T.Vector2();
   const uniforms = {
     frame: { value: target.texture },
+    metering: { value: null },
+    previousMeter: { value: null },
+    blend: { value: 1 },
     gridLight: { value: lightGrid },
     eye: { value: new T.Matrix4() },
     solar: { value: sunlight },
@@ -37,10 +40,17 @@ export function cinema(renderer) {
     depthTest: false,
     depthWrite: false,
     vertexShader: `
+ uniform sampler2D metering,previousMeter;
+ uniform float blend;
+ varying float sensitivity;
  varying vec2 coord;
- void main(){coord=uv;gl_Position=vec4(position.xy,0.,1.);}`,
+ void main(){
+ float ev=mix(texture2D(previousMeter,vec2(.5)).r,texture2D(metering,vec2(.5)).r,blend);
+ sensitivity=exp2(ev*2.-1.);
+ coord=uv;gl_Position=vec4(position.xy,0.,1.);}`,
     fragmentShader: `
  varying vec2 coord;
+ varying float sensitivity;
  uniform sampler2D frame,depthMap;
  uniform vec2 pixel;
  uniform float clock,focal,backlight;
@@ -169,33 +179,79 @@ export function cinema(renderer) {
    base.b=texture2D(frame,p-fringe).b;
  }
  vec3 scene=cameraBlur(p,base);
- vec3 glow=vec3(0.),blur=vec3(0.);
- vec2 d=vec2(1.,0.);
- for(int i=0;i<8;i++){
- vec3 s=texture2D(frame,p+d*pixel*(6.+float(i)*2.)).rgb;
- glow+=clamp(s-.62,vec3(0.),vec3(.63));
- blur+=texture2D(frame,p+d*pixel*1.2).rgb;
- d=mat2(.7071,.7071,-.7071,.7071)*d;
- }
- vec3 c=scene*occlusion(p)+glow*.025+clamp(scene-blur*.125,vec3(-.025),vec3(.04))*.27;
- vec3 halo=textureLod(frame,p,3.).rgb*.36+textureLod(frame,p,4.).rgb*.38+textureLod(frame,p,5.).rgb*.26;
- c+=scatter(p)+shafts(p)+.114*max(halo-.43,vec3(0.));
- 
+ // Mip-filtered diffusion avoids a sixteen-tap spiral and its star pattern.
+ vec3 detail=scene-textureLod(frame,p,1.).rgb;
+ vec3 soft=textureLod(frame,p,2.6).rgb;
+ vec3 halo=textureLod(frame,p,4.7).rgb;
+ vec3 c=scene*occlusion(p)+clamp(detail,vec3(-.022),vec3(.032))*.24;
+ c+=scatter(p)+shafts(p);
+ c+=.11*clamp(soft-.62,vec3(0.),vec3(1.3))+.085*max(halo-.45,vec3(0.));
+ c*=sensitivity;
  float luma=dot(c,vec3(.2126,.7152,.0722));
- c=mix(vec3(luma),c,.89);
+ c=mix(vec3(luma),c,.94);
  c*=mix(vec3(.93,1.,1.075),vec3(1.13,1.05,.97),smoothstep(.04,.63,luma));
- c=max(vec3(0.),c*1.08-.006);
+ c=max(vec3(0.),c*1.09-.005);
  c=(c*(2.15*c+.55))/(c*(1.98*c+1.06)+.44);
+ // Ease bright colors toward neutral near sensor saturation.
+ c=mix(c,vec3(dot(c,vec3(.2126,.7152,.0722))),.32*smoothstep(.75,3.,luma));
  c+=vec3(.002,.003,.004);
  c*=1.-lens*.61*smoothstep(.28,1.,radius);
  c=mix(c,vec3(dot(c,vec3(.21,.72,.07))),.09*lens);
  
  gl_FragColor=vec4(c,1.);
  #include <colorspace_fragment>
- gl_FragColor.rgb+=(rand(gl_FragCoord.xy+floor(clock*24.))-.5)*.017;
+ gl_FragColor.rgb+=(rand(gl_FragCoord.xy+floor(clock*24.))-.5)*mix(.019,.006,smoothstep(.03,.6,luma));
  }`,
   });
   scene.add(new T.Mesh(new T.PlaneGeometry(2, 2), material));
+  // Center-weighted log metering using the HDR mip chain already built for
+  // bloom. Keep both exposure history and adaptation on the GPU (one pixel).
+  const meterBuffers = [0, 1].map(
+    () =>
+      new T.WebGLRenderTarget(1, 1, {
+        depthBuffer: false,
+        minFilter: T.NearestFilter,
+        magFilter: T.NearestFilter,
+        type: target.texture.type,
+      }),
+  );
+  const meter = new T.Scene();
+  const meterParams = {
+    imageHDR: uniforms.frame,
+    history: { value: null },
+    delta: { value: 0 },
+    level: { value: 6 },
+  };
+  const meterMaterial = new T.ShaderMaterial({
+    uniforms: meterParams,
+    depthTest: false,
+    depthWrite: false,
+    vertexShader: "void main(){gl_Position=vec4(position.xy,0.,1.);}",
+    fragmentShader: `
+    uniform sampler2D imageHDR, history;
+    uniform float delta, level;
+    void main(){
+      float logSum=0.;
+      for(int i=-1;i<=1;i++) for(int j=-1;j<=1;j++){
+        vec2 sampleAt=vec2(.5,.49)+vec2(float(i)*.22,float(j)*.21);
+        vec3 hdr=textureLod(imageHDR,sampleAt,level).rgb;
+        float lum=clamp(dot(hdr,vec3(.2126,.7152,.0722)),.014,1.1);
+        logSum+=log2(lum)*float((i==0?2:1)*(j==0?2:1));
+      }
+      float goal=clamp((log2(.11)-logSum/16.)*.34,-.43,.66);
+      float previous=texture2D(history,vec2(.5)).r*2.-1.;
+      float rate=goal<previous?4.8:1.85;
+      float ev=delta<0.?goal:mix(previous,goal,1.-exp(-delta*rate));
+      gl_FragColor=vec4(.5+.5*ev,0.,0.,1.);
+    }`,
+  });
+  meter.add(new T.Mesh(scene.children[0].geometry, meterMaterial));
+  // Meter at 12 Hz, interpolate the two most recent exposures at display
+  // rate. This avoids a render-target switch on most frames.
+  const period = 1 / 12;
+  let sinceMeter = 0,
+    meterIndex = 0,
+    adapted = false;
   const projected = new T.Vector3(),
     direction = new T.Vector3();
   const previous = new T.Matrix4(),
@@ -210,6 +266,7 @@ export function cinema(renderer) {
     previous.multiplyMatrices(view.projectionMatrix, view.matrixWorldInverse);
     tracking = high && blur > 0;
     if (!high) {
+      adapted = false;
       renderer.clear();
       renderer.render(world, view);
       return;
@@ -240,6 +297,22 @@ export function cinema(renderer) {
     renderer.setRenderTarget(target);
     renderer.clear();
     renderer.render(world, view);
+    sinceMeter += Math.min(dt, 0.1);
+    if (!adapted || sinceMeter >= period) {
+      const previousTexture = meterBuffers[meterIndex].texture;
+      meterParams.history.value = previousTexture;
+      meterIndex ^= 1;
+      meterParams.level.value = Math.max(0, Math.log2(size.y) - 3);
+      meterParams.delta.value = adapted ? period : -1;
+      renderer.setRenderTarget(meterBuffers[meterIndex]);
+      renderer.render(meter, camera);
+      const current = meterBuffers[meterIndex].texture;
+      uniforms.metering.value = current;
+      uniforms.previousMeter.value = adapted ? previousTexture : current;
+      sinceMeter = adapted ? sinceMeter % period : 0;
+      adapted = true;
+    }
+    uniforms.blend.value = sinceMeter / period;
     renderer.setRenderTarget(null);
     renderer.clear();
     renderer.render(scene, camera);

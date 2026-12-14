@@ -56,7 +56,7 @@ try {
  };
  window.profile=(flags,only,n,quality,place)=>{
   $("quality").value=quality;resize();
-  pos.set(...place);renderer.info.autoReset=false;
+  pos.set(...place);sounds ??= {pulse:0};renderer.info.autoReset=false;
   inLobby=active=false;$("start").style.display="none";$("inGame").hidden=false;
   window.hudOnly=only;$("hudCurve").checked=!!(flags&1);$("hudSway").checked=!!(flags&2);
   const gl=renderer.getContext(),buf=new Uint8Array(4);
