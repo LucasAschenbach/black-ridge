@@ -116,11 +116,9 @@ export function atmosphere(world) {
       plumes.push({ sprite, x, h, offset: i / 12 + Math.random() * 0.045 });
     }
   }
-  // Drifting condensate around the edge of the pipe rack and floor drains.
+  // Drifting condensate around the floor drains.
   const vapour = [];
   for (const [x, y, z, r] of [
-    [-5.9, 5.77, 7.63, 1.22],
-    [5.3, 5.81, 7.5, 1.9],
     [-2.95, 0.07, 14, 0.69],
     [2.95, 0.07, 0, 0.82],
   ]) {
@@ -128,7 +126,7 @@ export function atmosphere(world) {
       const puff = new T.Sprite(
         new T.SpriteMaterial({
           map: smoke,
-          color: y > 1 ? 0xffefd8 : 0xc9d4db,
+          color: 0xc9d4db,
           depthWrite: false,
           transparent: true,
         }),
@@ -163,7 +161,7 @@ export function atmosphere(world) {
       const size = r * (0.12 + 1.4 * t);
       puff.position.set(
         x - r * t * t * 1.45,
-        y + r * (y > 1 ? -1 : 1) * t * (1.3 - 0.5 * t),
+        y + r * t * (1.3 - 0.5 * t),
         z + Math.sin(phase * 31 + t * 4) * t * 0.35,
       );
       puff.scale.set(size * 1.48, size, 1);
