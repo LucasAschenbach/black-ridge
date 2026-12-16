@@ -39,28 +39,47 @@ export function closingView(camera, world, open, shot) {
   } else shot = null;
   let tracer;
   if (shot) {
-    tracer = new T.Group();
-    const length = clamp(distance * 0.024, 0.085, 0.31);
-    for (const [r, color, opacity] of [
-      [0.005, 0xfff9cc, 1],
-      [0.012, 0xffad40, 0.33],
-      [0.022, 0xff7226, 0.095],
-    ]) {
-      const streak = new T.Mesh(
-        new T.ConeGeometry(r, length, 10),
-        new T.MeshBasicMaterial({
-          color,
-          opacity,
-          transparent: true,
-          depthWrite: false,
-          toneMapped: false,
-          blending: T.AdditiveBlending,
-        }),
-      );
-      streak.rotation.x = -Math.PI / 2;
-      streak.position.z = -length / 2;
-      tracer.add(streak);
-    }
+    // Expand the projected segment in view space. A soft longitudinal
+    // falloff avoids exposing a polygonal end cap on the close pass.
+    tracer = new T.Mesh(
+      new T.PlaneGeometry(1, 1),
+      new T.ShaderMaterial({
+        transparent: true,
+        depthWrite: false,
+        blending: T.AdditiveBlending,
+        uniforms: {
+          span: { value: clamp(distance * 0.019, 0.07, 0.23) },
+          fade: { value: 1 },
+        },
+        vertexShader: `
+          uniform float span;
+          varying vec2 v;
+          void main(){
+            vec3 front=modelViewMatrix[3].xyz;
+            vec3 tail=front-modelViewMatrix[2].xyz*span;
+            vec2 delta=front.xy/max(.01,-front.z)-tail.xy/max(.01,-tail.z);
+            vec2 tangent=normalize(delta+vec2(.000001,0.));
+            vec2 normal=vec2(-tangent.y,tangent.x);
+            v=uv;
+            vec3 p=mix(tail,front,v.x);
+            float width=min(.011,.009*abs(p.z));
+            p.xy+=width*((2.*v.y-1.)*normal+(2.*v.x-1.)*tangent);
+            gl_Position=projectionMatrix*vec4(p,1.);
+          }`,
+        fragmentShader: `
+          uniform float fade;
+          varying vec2 v;
+          void main(){
+            float y=(v.y-.5)*2.;
+            float along=smoothstep(0.,.83,v.x)*(1.-smoothstep(.82,1.,v.x));
+            float core=exp(-65.*y*y);
+            float haze=exp(-6.*y*y);
+            gl_FragColor=vec4(vec3(2.4,1.55,.67)*core+vec3(.63,.19,.035)*haze,along*fade);
+            #include <colorspace_fragment>
+          }`,
+      }),
+    );
+    tracer.frustumCulled = false;
     tracer.quaternion.setFromUnitVectors(new T.Vector3(0, 0, 1), direction);
     world.add(tracer);
   }
@@ -98,7 +117,9 @@ export function closingView(camera, world, open, shot) {
           end,
           (along + gap * lead) / distance,
         );
-        tracer.visible = u < 0.63;
+        tracer.material.uniforms.fade.value =
+          smooth(u, 0, 0.035) * (1 - smooth(u, 0.49, 0.62));
+        tracer.visible = u < 0.62;
         tracer.scale.setScalar(shot.incoming ? 0.65 : 1);
         if (shot.target && u >= 0.63) {
           const fallTime = time - Math.max(prev, duration * 0.63);
@@ -115,10 +136,8 @@ export function closingView(camera, world, open, shot) {
     dispose() {
       if (!tracer) return;
       world.remove(tracer);
-      for (const mesh of tracer.children) {
-        mesh.geometry.dispose();
-        mesh.material.dispose();
-      }
+      tracer.geometry.dispose();
+      tracer.material.dispose();
     },
   };
 }

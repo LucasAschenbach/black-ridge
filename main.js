@@ -1,3 +1,4 @@
+import { actorFlash } from "./flash.js";
 import { interior } from "./interior.js";
 import { litter } from "./litter.js";
 import { tankFarm } from "./transfer.js";
@@ -891,16 +892,7 @@ function soldier(x, z) {
   });
   body.add(prop);
 
-  const spark = oval(
-    body,
-    new T.MeshBasicMaterial({ color: 0xffce61 }),
-    0,
-    0.05,
-    0.49,
-    0.12,
-    0.12,
-    0.2,
-  );
+  const spark = actorFlash(body, prop);
   foes.push({ root, body, animate, spark, prop, x, z, idx: foes.length });
 }
 function populate() {
@@ -1130,6 +1122,11 @@ const ring = new T.Mesh(
 ring.rotation.x = -pi / 2;
 ring.visible = false;
 world.add(ring);
+function flashOrigin(f) {
+  return f.prop
+    .getObjectByName("MuzzleSocket")
+    .getWorldPosition(new T.Vector3());
+}
 function remoteKit(f, art) {
   if (f.prop.name === "Gun_" + art) return;
   const rig = viewAssets(art).rig;
@@ -1144,6 +1141,7 @@ function remoteKit(f, art) {
   });
   f.prop.removeFromParent();
   f.prop = mesh;
+  f.spark.attach(mesh);
   f.body.add(mesh);
 }
 function deployBot(f) {
@@ -1165,8 +1163,7 @@ function deployBot(f) {
   if (!match) f.yaw = Math.atan2(-f.x, 19 - f.z);
   f.root.rotation.set(0, f.yaw, 0);
   f.root.visible = f.body.visible = true;
-  f.spark.raycast = () => {};
-  f.spark.visible = false;
+  f.spark.clear();
   f.animate(0, false);
 }
 // The active counters stay in the simulation. Only the stowed slot needs a snapshot.
@@ -1895,7 +1892,7 @@ function onlineUpdate(dt) {
     sounds.cancelReload();
     sounds.reset();
     model.deploy();
-    for (const f of foes) f.spark.visible = false;
+    for (const f of foes) f.spark.clear();
   }
   const player = net.player;
   elapsed = frame.game.seconds;
@@ -1986,18 +1983,15 @@ function onlineUpdate(dt) {
     lookup[remote.idx] = f;
     f.vacant = remote.vacant;
     if (f.vacant) {
+      f.spark.clear();
       f.hp = 0;
       f.team = 1;
-      f.root.visible =
-        f.shadow.visible =
-        f.body.visible =
-        f.spark.visible =
-        f.spotted =
-          false;
+      f.root.visible = f.shadow.visible = f.body.visible = f.spotted = false;
       continue;
     }
     const resetPose = f.netLife !== remote.life;
     if (resetPose) {
+      f.spark.clear();
       f.netLife = remote.life;
       f.animate(0, false);
       f.stagger = 0;
@@ -2010,7 +2004,7 @@ function onlineUpdate(dt) {
     f.death = remote.death;
     f.root.visible = remote.death < 2.9;
     f.body.visible = remote.hp > 0 || remote.death < 0.18;
-    f.spark.visible = false;
+    f.spark.tick(dt);
     const dx = resetPose ? 0 : v.x - p.x,
       dz = resetPose ? 0 : v.z - p.z;
     p.set(v.x, v.y, v.z);
@@ -2069,7 +2063,7 @@ function onlineUpdate(dt) {
       const centre = (actor, height) =>
         actor ? actor.p.clone().add(new T.Vector3(0, height, 0)) : pos.clone();
       closingHit = {
-        start: centre(from, 1.4),
+        start: from ? flashOrigin(from) : pos.clone(),
         end: centre(target, event.critical ? 1.57 : 1.16),
         target,
         incoming: !target,
@@ -2077,7 +2071,7 @@ function onlineUpdate(dt) {
     }
     if (event.kind === "shot") {
       if (from) {
-        from.spark.visible = true;
+        from.spark.trigger();
         from.revealedUntil = elapsed + 1.15;
         sounds.other(from.distance, from.clear, from.idx, from.pan);
       }
@@ -2248,7 +2242,7 @@ function update(dt) {
   pos.eye = pos.y;
   for (const f of foes) {
     const p = f.root.position;
-    f.spark.visible = false;
+    f.spark.tick(dt);
 
     if (dt <= 0) continue;
     if (f.hp <= 0) {
@@ -2325,7 +2319,7 @@ function update(dt) {
       elapsed < f.revealedUntil ||
       (hp > 0 && seen && -x * Math.sin(yaw) - z * Math.cos(yaw) < -d * 0.72);
     if (action) {
-      f.spark.visible = true;
+      f.spark.trigger();
       f.body.position.z -= 0.045;
       sounds.other(
         d,
@@ -2353,7 +2347,7 @@ function update(dt) {
           hp = 0;
           if (!match) {
             finish(false, {
-              start: f.p.clone().add(new T.Vector3(0, 1.4, 0)),
+              start: flashOrigin(f),
               end: pos.clone(),
               incoming: true,
             });
@@ -2703,7 +2697,10 @@ function frame(now) {
   }
   if (active) update(dt);
   if (finale) {
-    const progress = finale.step(Math.min(0.16, Math.max(0.001, wallDelta)));
+    const replayDelta = Math.min(0.16, Math.max(0.001, wallDelta));
+    // The normal actor update is suspended in this camera.
+    for (const f of foes) f.spark.tick(replayDelta * 0.22);
+    const progress = finale.step(replayDelta);
     const lens = finale.lens;
     $("finale").style.setProperty("--progress", progress);
     world.updateMatrixWorld();
