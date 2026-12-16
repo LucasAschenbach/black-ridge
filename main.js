@@ -1,5 +1,3 @@
-import { workshop } from "./workshop.js";
-import { coverBox, tunedKit } from "./workshop-data.js";
 import { interior } from "./interior.js";
 import { litter } from "./litter.js";
 import { tankFarm } from "./transfer.js";
@@ -1266,6 +1264,10 @@ function redeploy() {
   model.deploy();
   sounds.reset();
 }
+const localTools =
+  import.meta.env.DEV &&
+  (import.meta.env.VITE_EDITOR ?? "true") === "true" &&
+  ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
 let editor,
   trial = null;
 const trialProps = group(props);
@@ -1289,72 +1291,62 @@ function setLayout(map) {
   for (const child of trialProps.children) child.dispose();
   trialProps.clear();
   if (map?.cover.length) {
-    blocks.push(...map.cover.map(coverBox));
+    blocks.push(...map.cover.map(editor.coverBox));
     addCover(trialProps, map.cover);
   }
   field = makeField(open, true);
   drawOverview = overview($("overview"), blocks);
 }
-function launchTrial(data, index, mode, sidearm) {
-  if (network || party?.playing || !$("party").hidden) return;
-  trial = { ...data, index, mode, sidearm };
-  setLayout(data.map);
-  $("testFlag").hidden = false;
-  $("editAgain").hidden = false;
-  ended = true;
-  $("play").click();
+// The side panel owns input while open. Draw the actual world and HUD, with
+// simulation time stopped, so editing never moves the player or advances a round.
+function editTrial() {
+  if (active) pause();
+  $("start").style.display = "none";
+  pausedFrame = false;
+  editor.show(kits.findIndex((k) => k.art === weapon.art));
 }
-function preview(canvas, { camera: settings, map }, viewpoint) {
-  const cam = camera.clone();
-  const [x, z, heading] = [
-    [map.start.x, map.start.z, map.heading],
-    [-12, 7, 0],
-    [3, 2, 180],
-  ][viewpoint];
-  cam.position.set(x, 1.65, z);
-  cam.rotation.set(-0.025, (-heading * pi) / 180, 0, "YXZ");
-  cam.fov = settings.fov + settings.body * 0.07;
-  cam.updateProjectionMatrix();
-  const fog = world.fog.density;
-  world.fog.density = (baseFog * settings.fog) / 100;
-  const wasVisible = ring.visible;
-  const staging = group(world);
-  addCover(staging, map.cover);
-  trialProps.visible = false;
-  ring.visible = false;
-  world.updateMatrixWorld();
-  drawScene(
-    world,
-    cam,
-    0,
-    +$("quality").value > 1,
-    !!hallAt(x, z),
-    0,
-    0,
-    settings.body / 100,
-    settings,
-  );
-  staging.removeFromParent();
-  for (const child of staging.children) child.dispose();
-  trialProps.visible = true;
-  ring.visible = wasVisible;
-  world.fog.density = fog;
-  canvas.width = 1100;
-  canvas.height = Math.round(1100 / cam.aspect);
-  canvas
-    .getContext("2d")
-    .drawImage(renderer.domElement, 0, 0, canvas.width, canvas.height);
+function launchTrial(data, editing = false) {
+  trial = data;
+  setLayout(data.map);
+  editor.flag.hidden = false;
+  ended = true;
+  if (editing) {
+    reset();
+    inLobby = false;
+    $("start").classList.remove("lobby");
+    $("inGame").hidden = false;
+    editTrial();
+  } else $("play").click();
+}
+function tuneTrial(data) {
+  if (!trial) return;
+  const change = trial.index !== data.index || slot !== Number(data.sidearm);
+  trial.camera = data.camera;
+  trial.weapons = data.weapons;
+  trial.index = data.index;
+  trial.sidearm = data.sidearm;
+  world.fog.density = (baseFog * trial.camera.fog) / 100;
+  const fraction = hp / operator.hp;
+  setOperator();
+  if (change) {
+    hp = respawn ? 0 : Math.max(1, Math.round(fraction * operator.hp));
+    loading = zoom = kick = cool = recovery = 0;
+    resetLoadout();
+    model.deploy();
+  } else {
+    weapon = slot ? operator.secondary : operator;
+    stowed.item = slot ? operator : operator.secondary;
+  }
   pausedFrame = false;
 }
 let lastCountdown = 0;
-function reset() {
-  lastCountdown = 0;
+function setOperator() {
   const index = trial?.index ?? options.operator;
   operator = roster[index];
   if (trial) {
     const secondary = kits.indexOf(operator.secondary);
-    operator = tunedKit(index, trial.weapons[index]);
-    operator.secondary = tunedKit(secondary, trial.weapons[secondary]);
+    operator = editor.tunedKit(index, trial.weapons[index]);
+    operator.secondary = editor.tunedKit(secondary, trial.weapons[secondary]);
   }
   rules = difficulty[options.difficulty];
 
@@ -1363,6 +1355,10 @@ function reset() {
     $("operator").children[index].querySelector("svg").outerHTML;
   $("callsign").innerHTML =
     operator.name + " <small>" + operator.role + "</small>";
+}
+function reset() {
+  lastCountdown = 0;
+  setOperator();
   match =
     (trial?.mode ?? options.mode)
       ? hardpoint(
@@ -1383,7 +1379,7 @@ function reset() {
   respawn = 0;
   ring.visible = !!match;
   $("teamHud").hidden = !match;
-  foes = pool.slice(0, match ? 7 : options.size);
+  foes = pool.slice(0, trial?.range ? pool.length : match ? 7 : options.size);
   actors = [human, ...foes];
   $("progression").innerHTML = "<span></span>".repeat(foes.length);
 
@@ -1500,7 +1496,7 @@ function finish(won, shot = null) {
   $("summary").innerHTML =
     standings(actors, match, elapsed, shots, hits, criticals, true) +
     (trial
-      ? `<div class="xp">Workshop playtest · No XP or records</div>`
+      ? `<div class="xp">Playtest · No XP or records</div>`
       : `<div class="xp"><b>Rank ${1 + Math.floor(xp / 2000)}</b><progress value="${xp % 2000}" max="2000"></progress><span>${xp % 2000} / 2000 XP</span><strong>+${result} XP ${won && result > best ? " · Personal best" : ""}</strong></div>`);
   $("start").classList.add("completed");
   pause();
@@ -1559,8 +1555,7 @@ $("return").onclick = () => {
   if (trial) {
     trial = null;
     setLayout(null);
-    $("testFlag").hidden = true;
-    $("editAgain").hidden = true;
+    editor.flag.hidden = true;
   }
   if (party?.playing) party.restore();
   $("return").textContent = "Back to lobby";
@@ -1675,10 +1670,22 @@ window.addEventListener(
   { passive: false },
 );
 onkeydown = (e) => {
-  if (trial && !finale && !$("settings").open && e.code === "F2") {
+  if (
+    localTools &&
+    editor &&
+    !network &&
+    !party?.playing &&
+    $("party").hidden &&
+    !$("settings").open &&
+    !finale &&
+    e.code === "F2" &&
+    (inLobby || trial)
+  ) {
     e.preventDefault();
-    if (active) pause();
-    editor.show();
+    if (e.repeat) return;
+    if (editor.open) editor.resume();
+    else if (inLobby || ended) editor.enter(options.operator);
+    else editTrial();
     return;
   }
   if (finale && ["Escape", "Space", "Enter"].includes(e.code)) {
@@ -1820,6 +1827,7 @@ function shoot() {
 }
 function confirmHit(f, amount, critical, point) {
   f.hp -= damage(human, f, amount, elapsed);
+  if (trial?.range) editor.report(amount, pos.distanceTo(point), f.hp);
   actorReaction(f, true);
   const kind = critical ? "critical" : f.hp <= 0 ? "kill" : "hit";
   // Preserve the stronger confirmation through the next rapid body hit.
@@ -1835,7 +1843,7 @@ function confirmHit(f, amount, critical, point) {
   if (f.hp <= 0) tone(critical ? 780 : 510, 0.13, 0.06);
   f.stagger = 0.17;
   if (f.hp <= 0) {
-    reserve += Math.ceil(weapon.mag / 2);
+    if (!trial?.range) reserve += Math.ceil(weapon.mag / 2);
     score++;
     feedback = 1.05;
     if (critical) criticals++;
@@ -1856,7 +1864,7 @@ function confirmHit(f, amount, critical, point) {
             ? "Point breaker"
             : "",
     );
-    if (!match && score === foes.length)
+    if (!trial?.range && !match && score === foes.length)
       finish(true, { start: pos.clone(), end: point.clone(), target: f });
   }
 }
@@ -2114,7 +2122,7 @@ function onlineUpdate(dt) {
 function update(dt) {
   if (network) return onlineUpdate(dt);
   elapsed += dt;
-  if (!match && options.limit && elapsed >= options.limit) {
+  if (!trial?.range && !match && options.limit && elapsed >= options.limit) {
     finish(false);
     $("start").querySelector("h1").textContent = "Time expired";
     if (finale)
@@ -2182,7 +2190,7 @@ function update(dt) {
     if (elapsed - lastHit > 4) hp = Math.min(operator.hp, hp + 18 * dt);
     if (loading && (loading -= dt) <= 0) {
       let q = Math.min(reserve, weapon.mag - ammo);
-      reserve -= q;
+      if (!trial?.range) reserve -= q;
       ammo += q;
       loading = 0;
       tone(2400, 0.13, 0.25, true);
@@ -2248,10 +2256,15 @@ function update(dt) {
       f.body.visible = f.death < 0.18;
       if (f.death < 2.2) f.animate(dt, 0, 0, 0, true);
       f.root.visible = f.death < 6;
-      if (match && f.death >= 3) {
+      if ((match && f.death >= 3) || (trial?.range && f.death >= 1.5)) {
         f.lives++;
         deployBot(f);
       }
+      continue;
+    }
+    if (trial?.range) {
+      f.stagger = Math.max(0, f.stagger - dt);
+      f.animate(dt, 0, 0, f.stagger, false);
       continue;
     }
     const previousX = p.x,
@@ -2428,7 +2441,7 @@ function hud(now) {
     "timer",
     match
       ? clockText(Math.ceil(Math.max(0, match.duration - match.seconds)))
-      : options.limit
+      : !trial?.range && options.limit
         ? clockText(Math.max(0, Math.ceil(options.limit - elapsed)))
         : clockText(elapsed),
   );
@@ -2467,13 +2480,17 @@ function hud(now) {
     "count",
     match
       ? match.scores.map((_, i) => match.score(i)).join(" / ")
-      : score + " / " + foes.length,
+      : trial?.range
+        ? String(score)
+        : score + " / " + foes.length,
   );
   setLabel("hp", Math.ceil(hp));
   $("bar").style.transform = "scaleX(" + hp / operator.hp + ")";
   $("damage").style.opacity = Math.max(
     blood * blood,
-    hp <= 0 ? 0.92 : danger(hp / operator.hp) * (0.74 + 0.4 * sounds.pulse),
+    hp <= 0
+      ? 0.92
+      : danger(hp / operator.hp) * (0.74 + 0.4 * (sounds?.pulse ?? 0)),
   );
   $("threat").style.opacity = Math.min(1, blood * 1.7);
   $("threat").style.transform =
@@ -2669,10 +2686,6 @@ function frame(now) {
   const wallDelta = (now - last) / 1000;
   const dt = Math.min(0.05, wallDelta);
   last = now;
-  if (editor?.render()) {
-    requestAnimationFrame(frame);
-    return;
-  }
   if (inLobby && !active) {
     portrait(
       party?.preview ?? options.operator,
@@ -2717,7 +2730,7 @@ function frame(now) {
       lastCountdown = count;
     }
   }
-  if (active && (!network || network.latest))
+  if (active && !trial?.range && (!network || network.latest))
     scoreAudio.tick(elapsed, match, foes.length - score, options.limit);
   pausedFrame = !active && $("start").style.display === "block";
   const tuning = trial?.camera;
@@ -2812,6 +2825,7 @@ function frame(now) {
     score,
     match,
     count: foes.length,
+    range: trial?.range ? foes.filter((f) => f.hp > 0).length : null,
     hp,
     points,
     curved: $("hudCurve").checked,
@@ -2828,8 +2842,9 @@ Promise.all([
   skyReady,
   yardDetail(props, renderer),
   loadLighting(),
+  localTools ? import("./workshop.js") : null,
 ])
-  .then(() => {
+  .then(([, , , , devModule]) => {
     models = kits.map((op) => buildView(hands, viewAssets(op.art), op.sidearm));
     populate();
     addShadows();
@@ -2841,14 +2856,20 @@ Promise.all([
     refreshSun = cacheSun(renderer, sun, cast, pool);
     cull = createCulling(world, pool);
     world.matrixWorldAutoUpdate = cast.matrixWorldAutoUpdate = false;
-    editor = workshop({
-      blocks: blocks.slice(),
-      routes,
-      foes: pool,
-      options,
-      launch: launchTrial,
-      preview,
-    });
+    if (localTools)
+      editor = devModule.workshop({
+        blocks: blocks.slice(),
+        routes,
+        foes: pool,
+        options,
+        launch: launchTrial,
+        tune: tuneTrial,
+        resume: () => $("play").click(),
+        leave: () => {
+          pause();
+          $("return").click();
+        },
+      });
     $("boot").remove();
     $("play").disabled = false;
     party = privateLobby(

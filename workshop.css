@@ -1,397 +1,279 @@
-#start.multi #editTab,
-#start.lobby #editAgain,
-#editAgain[hidden] {
+#start:not(.lobby) #localRange,
+#start.multi #localRange {
   display: none;
 }
-#start #editAgain {
-  color: #ffb56c;
-  border: 1px solid #f99444;
-  background: #151a1e;
-  padding: 9px 14px;
-  font:
-    18px Ridge,
-    Arial;
-  letter-spacing: 1px;
-  text-transform: uppercase;
+#start #localRange {
+  background: #0a1016b0;
+  color: #ffb77f;
+  border: 1px solid #ff96466b;
+  font: 16px Ridge;
+  white-space: nowrap;
+  padding: 8px 13px;
+  letter-spacing: 0.07em;
+}
+#start #localRange:hover {
+  background: #ff822b32;
+}
+#testFlag {
+  position: absolute;
+  right: 2%;
+  top: 2%;
+  color: #ffcb95;
+  font: 15px Ridge;
+  pointer-events: none;
 }
 #workshop {
-  color: #f4f6f5;
-  background:
-    radial-gradient(ellipse at 18% 0, #26323b, transparent 63%), #0b1014;
-  border: 0;
-  width: 100%;
-  height: 100%;
-  max-width: none;
+  position: fixed;
+  inset: 0 0 0 auto;
+  width: min(386px, 47vw);
+  min-width: min(355px, 100vw);
+  height: 100dvh;
   max-height: none;
+  max-width: none;
+  overflow: hidden;
+  border: 0;
+  border-left: 1px solid #acbcc244;
+  background: rgb(10 16 22 / 76%);
+  backdrop-filter: blur(4px);
+  color-scheme: dark;
   padding: 0;
   margin: 0;
   font:
-    18px Ridge,
-    Arial;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
+    13px/1.35 system-ui,
+    sans-serif;
+  color: #f6f7f9;
+  user-select: text;
 }
 #workshop::backdrop {
-  background: #090c10;
+  background: transparent;
+  backdrop-filter: none;
 }
 .workShell {
-  width: min(1500px, 95vw);
-  margin: auto;
-  min-height: 100%;
-  padding: 3vh 0;
-  display: flex;
-  flex-direction: column;
-  gap: 2.4vh;
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  height: 100%;
 }
-#workshop :is(header, footer, nav, footer > div, .workKits, .workStats) {
+#workshop :is(header, nav, footer > div, .workStats) {
   display: flex;
   align-items: center;
-  gap: 10px;
-}
-#workshop :is(header, footer) {
-  justify-content: space-between;
-  flex-wrap: wrap;
+  gap: 6px;
 }
 #workshop header {
-  border-bottom: 1px solid #ffffff42;
-  padding-bottom: 2vh;
-}
-#workshop h2,
-#workshop h3 {
-  font:
-    clamp(28px, 3vw, 52px) "Black Ridge Vector",
-    Arial;
-  margin: 3px 0;
-  letter-spacing: 0.025em;
-}
-#workshop h3 {
-  font-size: clamp(21px, 1.7vw, 29px);
-  margin-bottom: 10px;
+  justify-content: space-between;
+  padding: 12px 14px;
 }
 #workshop small {
-  display: block;
-  color: #ffa454;
-  font-size: 15px;
-  letter-spacing: 0.13em;
+  color: #c7d1da;
+  font-size: 11px;
 }
-#workshop button,
-#workshop select {
+#workshop h2 {
   font:
-    18px Ridge,
-    Arial;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: #eef4f7;
-  background: #ffffff09;
-  border: 1px solid #bbcdd14a;
+    600 16px system-ui,
+    sans-serif;
+  margin: 0;
+  text-transform: none;
+}
+#workshop :is(button, select) {
+  background: #0c12185c;
+  color: #f4f6f8;
+  border: 1px solid #ffffff40;
+  margin: 0;
+  padding: 6px 8px;
+  letter-spacing: normal;
+  font:
+    500 13px system-ui,
+    sans-serif;
+  text-transform: none;
+  width: auto;
   cursor: pointer;
-  padding: 10px 16px;
-  transition: background 0.15s;
+  border-radius: 4px;
+}
+#workshop :is(button:hover, button:focus-visible) {
+  background: #ffffff25;
+}
+#workshop :is(button[aria-pressed="true"], .pending) {
+  border-color: #efa160;
+  background: #56371fc9;
+  color: #ffcb96;
+}
+#workshop button:disabled {
+  opacity: 0.4;
+}
+#workshop nav {
+  padding: 0 14px 10px;
+  border-bottom: 1px solid #ffffff2b;
+}
+#workshop :is(nav, footer > div) > * {
+  flex: 1;
+}
+#workshop section {
+  min-height: 0;
+  overflow: auto;
+  padding: 10px 14px;
+  scrollbar-width: thin;
+  scrollbar-color: #73818b #0c1319;
+}
+#workshop p,
+#workNote {
+  font: 13px/1.4 Arial;
+  color: #d7dfe6;
+  letter-spacing: 0;
+  text-transform: none;
+  margin: 3px 0 9px;
+}
+#workshop .workKits,
+.workTools {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 5px;
+}
+#workshop .workKits button {
+  padding: 5px 2px;
+}
+#workshop .workKits small {
+  margin-left: 2px;
+}
+#workshop details {
+  border-bottom: 1px solid #ffffff2b;
+  margin-bottom: 10px;
+}
+#workshop summary {
+  padding: 10px 0;
+  color: #ffc086;
+  cursor: pointer;
+}
+#curve svg {
+  display: block;
+  width: 100%;
+}
+.workStats div {
+  background: #ffffff0b;
+  padding: 6px;
+  flex: 1;
+  color: #cfd9df;
+  margin: 7px 0;
+}
+.workStats strong {
+  color: white;
+  float: right;
+}
+#workshop .workRow {
+  display: grid;
+  grid-template-columns: 112px 1fr 80px;
+  gap: 9px;
+  align-items: center;
+  min-height: 34px;
+  border-top: 1px solid #ffffff17;
+  font-size: 13px;
+}
+#workshop input {
+  margin: 0;
+  min-width: 0;
+}
+#workshop input[type="range"] {
+  appearance: none;
+  background: linear-gradient(
+    to right,
+    #ff9d58 var(--amount),
+    #425260 var(--amount)
+  );
+  height: 4px;
+  cursor: pointer;
+}
+#workshop input::-webkit-slider-thumb {
+  appearance: none;
+  background: white;
+  width: 5px;
+  height: 15px;
+}
+#workshop output {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  color: #ffb06f;
+  font: 13px monospace;
+}
+#workshop input[type="number"] {
+  background: #04090f80;
+  border: 1px solid #ffffff25;
+  color: inherit;
+  font: inherit;
+  text-align: right;
+  appearance: textfield;
+  padding: 4px;
+}
+#workshop input::-webkit-inner-spin-button {
+  appearance: none;
+}
+#workshop #plan {
+  width: 100%;
+  display: block;
+  cursor: crosshair;
+  margin-bottom: 10px;
+}
+#workshop .workTools {
+  grid-template-columns: repeat(4, 1fr);
+}
+#workshop .workTools button {
+  font-size: 12px;
+  padding: 7px 1px;
+}
+#workshop footer {
+  padding: 10px 14px 14px;
+  border-top: 1px solid #ffffff35;
+  background: #060b104d;
+}
+#workshop footer button {
+  white-space: nowrap;
+  padding: 6px 3px;
+  font-size: 12px;
+}
+#workshop select {
+  float: none;
+  flex: 2;
 }
 #workshop option {
   background: #141c21;
 }
-#workshop button:hover,
-#workshop button:focus-visible {
-  background: #ffffff1f;
-}
-#workshop button[aria-pressed="true"] {
-  background: linear-gradient(0deg, #f18b3233, transparent);
-  border-color: #ff9847;
-  box-shadow: inset 0 -2px #fa9038;
-}
-#workshop button:disabled {
-  opacity: 0.35;
-}
-#workshop section {
-  display: grid;
-  grid-template-columns: 1.25fr 1fr;
-  gap: 2vw;
-  flex: 1;
-  align-items: center;
-}
-#workshop article,
-#workshop aside {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-}
-#workshop aside {
-  padding: 2.2vw;
-  background: #070b0e77;
-  border-top: 2px solid #d6e2e9;
-}
-#workshop p,
-#workNote {
-  font: 14px/1.5 Arial;
-  color: #b4c3ca;
-  text-transform: none;
-  letter-spacing: normal;
-  margin: 0 0 14px;
-}
-#workshop #workNote {
-  margin: 0;
-  max-width: 32ch;
-}
-#workshop #workNote.bad {
-  color: #ffa16e;
-}
-#workshop .workRow {
-  display: grid;
-  align-items: center;
-  grid-template-columns: minmax(110px, 1fr) 1.2fr 74px;
-  gap: 12px;
-  min-height: clamp(33px, 4.8vh, 56px);
-  border-top: 1px solid #ffffff19;
-}
-#workshop output {
-  text-align: right;
-  color: #ffb06a;
-  font: 14px monospace;
-  letter-spacing: 0;
-}
-#workshop input[type="range"] {
-  appearance: none;
-  width: 100%;
-  height: 5px;
-  cursor: pointer;
-  background: linear-gradient(
-    to right,
-    #ff9144 var(--amount),
-    #364047 var(--amount)
-  );
-}
-#workshop input::-webkit-slider-thumb {
-  appearance: none;
-  background: #fff;
-  width: 6px;
-  height: 17px;
-}
-#workshop #testEdit {
-  color: #1b1108;
-  background: linear-gradient(#ffb657, #ff7f28);
-  border-color: #ffc485;
-  font:
-    21px "Black Ridge Vector",
-    Arial;
-  padding: 12px 25px;
-  box-shadow: 0 3px 24px #ff751f36;
-}
-#workshop #testEdit:hover {
-  filter: brightness(1.15);
-}
-#workshop .workKits {
-  margin: 15px 0 3vh;
-  gap: 4px;
-  flex-wrap: wrap;
-}
-#workshop .workKits button {
-  flex: 1;
-  padding: 12px 6px;
-  white-space: nowrap;
-  font-size: 22px;
-}
-#workshop .workKits small {
-  font-size: 13px;
-  color: #ced3d5;
-  margin-top: 6px;
-}
-#workshop .workStats {
-  margin: 15px 0;
-}
-.workStats div {
-  flex: 1;
-  padding: 9px 16px;
-  background: #ffffff08;
-  color: #c2cdd3;
-}
-.workStats strong {
-  display: block;
-  color: white;
-  font:
-    28px Ridge,
-    Arial;
-}
-#workshop svg {
-  width: 100%;
-  display: block;
-}
-#workshop canvas {
-  display: block;
-  margin: 12px auto;
-  width: 100%;
-  border: 1px solid #85909965;
-}
-#workshop #plan {
-  width: min(100%, 73vh);
-  cursor: crosshair;
-}
-.workTools {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 5px;
-  margin: 10px 0;
-}
-#workshop footer {
-  padding-top: 2vh;
-  border-top: 1px solid #ffffff32;
-}
-@media (max-width: 960px) {
-  #workshop section {
-    grid-template-columns: 1fr;
-  }
-  #workshop button,
-  #workshop select {
-    padding: 8px;
-    font-size: 16px;
-  }
-  #workshop header {
-    gap: 12px;
-  }
-  #workshop article {
-    max-width: 660px;
-    margin: auto;
-    width: 100%;
-  }
-  #workshop #workNote {
-    order: 3;
-  }
-}
 #workshop [hidden] {
   display: none;
 }
-#workshop :is(label, button, input, select) {
-  margin: 0;
-}
-#workshop button {
-  width: auto;
-}
-#workshop .workRow {
-  font-size: 17px;
-}
-#workshop .workKits svg {
-  max-width: 86px;
-  margin: 2px auto 10px;
-  color: #a9b6bf;
-}
-#workshop .workKits [aria-pressed="true"] svg {
-  color: #ffb368;
-}
-#workshop header nav {
-  gap: 3px;
-}
-#workshop header nav button {
-  min-width: 103px;
-}
 #workshop #workNote {
-  max-width: 26ch;
+  margin: 8px 0;
+  display: block;
 }
-#workshop select {
-  float: none;
+#workshop #workNote.bad {
+  color: #ffa477;
 }
-#workshop #plan {
-  width: min(100%, 74vh);
-  border: 0;
-  outline: 1px solid #85909965;
+#workshop #testEdit {
+  background: #e9a362;
+  color: #111820;
+  border-color: transparent;
+  font-weight: 650;
 }
-#workshop .workTools button {
-  padding: 10px 6px;
+#workshop #testEdit:hover {
+  background: #ffbd82;
 }
-#workshop .workRow input[type="number"] {
-  background: #ffffff08;
-  color: #ffc07e;
-  font: 14px monospace;
-  border: 1px solid #ffffff26;
-  padding: 5px 2px;
-  text-align: right;
-  appearance: textfield;
+#workshop #workMode {
+  min-width: 0;
 }
-#workshop input[type="number"]::-webkit-inner-spin-button {
-  appearance: none;
+#workshop input[type="range"] {
+  height: 16px;
+  background-size: 100% 4px;
+  background-repeat: no-repeat;
+  background-position: center;
 }
-#workshop .workRow output {
-  display: flex;
-  align-items: center;
-  gap: 3px;
+#workshop input::-webkit-slider-thumb {
+  width: 10px;
+  height: 14px;
+  border-radius: 2px;
 }
-#workshop .workRow output input {
-  min-width: 38px;
-}
-#workshop .workRow {
-  grid-template-columns: minmax(102px, 1fr) 1.2fr 86px;
-}
-@media (min-width: 961px) {
-  #workshop .workShell {
-    height: 100%;
-    min-height: 600px;
-    padding: 2.4vh 0;
+@media (max-height: 740px) {
+  #workshop .workRow {
+    min-height: 30px;
   }
-  #workshop section {
-    min-height: 0;
+  #workshop header,
+  #workshop footer {
+    padding-block: 7px;
   }
-  #workshop article,
-  #workshop aside {
-    max-height: 100%;
-    overflow: auto;
-    justify-content: safe center;
-  }
-  #workshop .workKits {
-    margin: 10px 0 2vh;
-  }
-  #workshop #curve svg {
-    max-height: 24vh;
-  }
-  #workshop #plan {
-    width: min(100%, 78vh);
-    flex-shrink: 0;
-  }
-  #workshop #finder {
-    max-height: 52vh;
-    object-fit: contain;
-  }
-  #workshop footer > div {
-    gap: 6px;
-  }
-  #workshop footer button {
-    padding: 10px;
-  }
-}
-@media (max-height: 760px) {
-  #workshop .workShell {
-    gap: 1.6vh;
-    padding: 1.8vh 0;
-  }
-  #workshop aside {
-    padding: 14px 20px;
-  }
-  #workshop .workKits button {
-    padding: 7px;
-  }
-  #workshop .workStats {
-    margin: 8px 0;
-  }
-  #workshop p {
-    margin-bottom: 8px;
-  }
-}
-#testFlag {
-  position: absolute;
-  top: 3.5%;
-  right: 3%;
-  color: #ffc287;
-  letter-spacing: 1.5px;
-  font:
-    16px Ridge,
-    Arial;
-  pointer-events: none;
-}
-#workshop .workRow input[type="range"] {
-  margin: 0;
-}
-#workshop .workRow output input {
-  margin: 0;
-}
-#workshop footer > div {
-  flex-wrap: wrap;
 }

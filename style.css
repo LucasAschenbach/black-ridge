@@ -84,10 +84,7 @@ strong,
 h1 {
   font-size: clamp(24px, 2.4vw, 46px);
   font-weight: 950;
-  letter-spacing: -1px;
   display: inline-block;
-  transform: scaleX(0.79);
-  transform-origin: left;
   margin: 4px 0;
 }
 .objective {
@@ -628,10 +625,7 @@ button:focus-visible {
 #start h1,
 #identity {
   font: 1000 clamp(48px, 6vw, 108px)/1 Arial;
-  letter-spacing: -0.06em;
   white-space: nowrap;
-  transform: scaleX(0.81);
-  transform-origin: left;
   margin: 7px 0 0;
 }
 #kicker,
@@ -1595,7 +1589,10 @@ h3:after {
   clip-path: none;
   text-align: left;
   color: #fff;
-  font: clamp(15px, min(2.45vh, 4.6vw), 21px)/1.2 "Black Ridge Vector", Ridge, sans-serif;
+  font:
+    clamp(15px, min(2.45vh, 4.6vw), 21px)/1.2 "Black Ridge Vector",
+    Ridge,
+    sans-serif;
   letter-spacing: 0.015em;
   padding: clamp(14px, 2.2vh, 25px) 60px clamp(14px, 2.2vh, 25px) 19px;
   border: 1px solid #ff9b4e;
@@ -2169,8 +2166,10 @@ h3:after {
   pointer-events: none;
 }
 
+#start #matchTabs {
+  margin-right: auto;
+}
 #start #musicSwitch {
-  margin-left: auto;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -2267,11 +2266,17 @@ h3:after {
   height: auto;
   min-height: 50px;
   padding-inline: 24px;
-  font: 13px/1.2 "Black Ridge Vector", Ridge, sans-serif;
+  font:
+    13px/1.2 "Black Ridge Vector",
+    Ridge,
+    sans-serif;
   letter-spacing: 0.015em;
 }
 #hud #party :is(#copyLink, #leaveRoom) {
-  font: 11px/1.2 "Black Ridge Vector", Ridge, sans-serif;
+  font:
+    11px/1.2 "Black Ridge Vector",
+    Ridge,
+    sans-serif;
   letter-spacing: 0;
 }
 #hud #start :is(#return, #options, #copyLink, #leaveRoom) {
@@ -2337,8 +2342,10 @@ h3:after {
   display: flex;
   align-items: center;
   gap: 10px;
-  font: 700 14px Ridge;
-  letter-spacing: 0.14em;
+  font:
+    700 15px Ridge,
+    sans-serif;
+  letter-spacing: 0.12em;
   text-transform: uppercase;
   color: #f4f6f8;
   margin: 18px 0 11px;
@@ -2353,7 +2360,10 @@ h3:after {
   background: #ffffff50;
 }
 #settings .settingsGrid label {
-  font: 500 17px/1.2 Ridge;
+  font:
+    400 17px/1.2 "Ridge Standings",
+    Ridge,
+    sans-serif;
   letter-spacing: 0.02em;
   color: #e0e6eb;
   margin: 0 0 9px;
@@ -2370,7 +2380,10 @@ h3:after {
   gap: 8px;
 }
 #settings output {
-  font: 700 16px Ridge;
+  font:
+    400 16px "Ridge Standings",
+    Ridge,
+    sans-serif;
   font-variant-numeric: tabular-nums;
   color: #ffaf65;
 }
@@ -2384,7 +2397,10 @@ h3:after {
   margin: 0;
   min-width: 124px;
   padding: 7px 28px 7px 11px;
-  font: 600 16px Ridge;
+  font:
+    400 16px "Ridge Standings",
+    Ridge,
+    sans-serif;
   color: #fff;
   cursor: pointer;
   background:
@@ -2397,6 +2413,7 @@ h3:after {
   border-left: 2px solid var(--accent);
 }
 #settings option {
+  font: inherit;
   background: #181e24;
 }
 #settings :is(select, .hudSwitch input):is(:hover, :focus-visible) {
@@ -2423,7 +2440,10 @@ h3:after {
   color: #17130f;
   border: 1px solid transparent;
   box-shadow: none;
-  font: 13px/20px "Black Ridge Vector", Ridge, sans-serif;
+  font:
+    13px/20px "Black Ridge Vector",
+    Ridge,
+    sans-serif;
   letter-spacing: 0.035em;
 }
 #settings .settingsActions button:is(:hover, :focus-visible) {
@@ -2527,7 +2547,10 @@ h3:after {
   line-height: 1.5;
 }
 #skipFinale {
-  font: 12px/1.25 "Black Ridge Vector", Ridge, sans-serif;
+  font:
+    12px/1.25 "Black Ridge Vector",
+    Ridge,
+    sans-serif;
   letter-spacing: 0.025em;
   color: #fff;
   background: none;

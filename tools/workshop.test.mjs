@@ -24,7 +24,8 @@ try {
         body:
           (await response.text()) +
           `
-window.testState=()=>({active,trial:!!trial,mode:!!match,weapon:weapon.weapon,damage:weapon.damage,cover:blocks.length-originalBlocks,x:pos.x,z:pos.z,angle:yaw,fov:camera.fov,zone:match?.zone,clear:open(1,15,.3),fog:world.fog.density});
+window.dropTargets=()=>foes.forEach(f=>confirmHit(f,300,false,f.p));
+window.testState=()=>({active,hp,score,elapsed,targets:foes.map(f=>[f.p.x,f.p.z,f.hp,f.lives]),range:trial?.range,trial:!!trial,mode:!!match,weapon:weapon.weapon,damage:weapon.damage,cover:blocks.length-originalBlocks,x:pos.x,z:pos.z,angle:yaw,fov:camera.fov,zone:match?.zone,clear:open(1,15,.3),fog:world.fog.density});
 `,
       });
     },
@@ -37,7 +38,8 @@ window.testState=()=>({active,trial:!!trial,mode:!!match,weapon:weapon.weapon,da
   };
   const state = () => p.evaluate(() => window.testState());
   await snap(0);
-  await p.click("#editTab");
+  await p.keyboard.press("F2");
+  await p.waitForSelector("#workshop[open]");
   await snap(1);
   await p.locator('[aria-label="Base damage value"]').fill("46");
   await p.keyboard.press("Enter");
@@ -50,6 +52,26 @@ window.testState=()=>({active,trial:!!trial,mode:!!match,weapon:weapon.weapon,da
   await p.waitForFunction(
     () => document.querySelector('[aria-label="Base damage"]').value === "46",
   );
+  assert.equal((await state()).damage, 46);
+  await p.click("#testEdit");
+  const started = await state();
+  assert.equal(started.range, true);
+  await p.waitForFunction(() => window.testState().elapsed > 0.5);
+  assert.deepEqual((await state()).targets, started.targets);
+  await p.evaluate(() => window.dropTargets());
+  await p.waitForFunction(() =>
+    window.testState().targets.every((t) => t[3] === 1),
+  );
+  const loop = await state();
+  assert.equal(loop.score, started.targets.length);
+  assert.equal(loop.hp, started.hp);
+  assert.ok(loop.active);
+  assert.deepEqual(
+    loop.targets.map((t) => t.slice(0, 3)),
+    started.targets.map((t) => t.slice(0, 3)),
+  );
+  await p.keyboard.press("F2");
+  await p.waitForSelector("#workshop[open]");
   await p.click('[data-page="1"]');
   const grid = await p.locator("#plan").boundingBox();
   const place = async (x, z) => {
@@ -68,7 +90,12 @@ window.testState=()=>({active,trial:!!trial,mode:!!match,weapon:weapon.weapon,da
   await p.click('[data-page="2"]');
   await p.locator('[aria-label="Vertical FOV"]').fill("80");
   await snap(3);
-  await p.click("#testEdit");
+  const before = await state();
+  assert.equal(before.score, loop.score);
+  assert.equal(before.z, 19);
+  assert.ok(before.fov >= 80);
+  await p.selectOption("#workMode", "2");
+  await p.click("#restartEdit");
   console.log(await state(), await p.textContent("#workNote"));
   await snap(4);
   const test = await state();
@@ -85,7 +112,7 @@ window.testState=()=>({active,trial:!!trial,mode:!!match,weapon:weapon.weapon,da
   await p.click("#resetEdit");
   await p.click('[data-page="0"]');
   await p.click('[data-kit="5"]');
-  await p.click("#testEdit");
+  await p.click("#restartEdit");
   assert.equal((await state()).weapon, "Onyx–8");
   assert.equal((await state()).cover, 0);
   await p.keyboard.press("Escape");

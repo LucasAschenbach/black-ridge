@@ -1,8 +1,8 @@
-import { weaponProfile } from "./interface.js";
 import "./workshop.css";
 import { kits, roster } from "./loadouts.js";
 import { hitValue } from "./combat.js";
 import {
+  coverBox,
   defaults,
   validate,
   weaponFields,
@@ -15,7 +15,16 @@ const key = "blackridge.workshop.v1";
 const $ = (id) => document.getElementById(id);
 const select = (id, labels) =>
   `<select id="${id}" aria-label="${id}">${labels.map((s, i) => `<option value="${i}">${s}</option>`).join("")}</select>`;
-export function workshop({ blocks, routes, foes, options, launch, preview }) {
+export function workshop({
+  blocks,
+  routes,
+  foes,
+  options,
+  launch,
+  tune,
+  resume,
+  leave,
+}) {
   const initial = () =>
     defaults({
       fov: +$("fov").value,
@@ -27,27 +36,64 @@ export function workshop({ blocks, routes, foes, options, launch, preview }) {
     tab = 0,
     kit = options.operator,
     tool = 0,
-    history = [],
-    view = 0,
-    dirty = false;
+    history = [];
   const dialog = document.createElement("dialog");
   dialog.id = "workshop";
   dialog.setAttribute("aria-labelledby", "workTitle");
   dialog.innerHTML = `<div class="workShell">
- <header><div><small>BLACK RIDGE &nbsp; / &nbsp; SECTOR 07</small><h2 id="workTitle">Workshop</h2></div>
+ <header><h2 id="workTitle">Live tuning</h2>
+ <button id="exitTools">Lobby</button></header>
  <nav>${["Weapons", "Map", "Camera"].map((name, i) => `<button data-page="${i}">${name}</button>`).join("")}</nav>
- <button id="workClose">Close &nbsp; ×</button></header>
  <section><article id="workView"></article><aside id="workFields"></aside></section>
  <footer><div><button id="undoEdit">Undo</button><button id="resetEdit">Reset tab</button><button id="exportEdit">Export</button><button id="importEdit">Import</button><input type="file" id="workFile" accept=".json" hidden></div>
  <div id="workNote" role="status"></div>
- <div>${select("workMode", ["Elimination", "Hardpoint"])}<button id="testEdit">Playtest &nbsp; ›</button></div></footer></div>`;
+ <div>${select("workMode", ["Range", "Elimination", "Hardpoint"])}<button id="restartEdit">Restart</button><button id="testEdit">Playtest</button></div></footer></div>`;
   document.body.append(dialog);
+  const flag = document.createElement("div");
+  flag.hidden = true;
+  flag.id = "testFlag";
+  flag.textContent = "Local test   /   F2 to tune";
+  $("inGame").append(flag);
+  const shortcut = document.createElement("button");
+  shortcut.id = "localRange";
+  shortcut.textContent = "F2  ·  Range";
+  shortcut.onclick = () => enter(options.operator);
+  $("musicSwitch").before(shortcut);
+  let appliedMap = "",
+    appliedMode = "0",
+    owner = options.operator;
+  function config() {
+    const index =
+      kit < roster.length
+        ? kit
+        : roster[owner].secondary === kits[kit]
+          ? owner
+          : roster.findIndex((k) => k.secondary === kits[kit]);
+    return {
+      ...structuredClone(draft),
+      index,
+      sidearm: !!kits[kit].sidearm,
+      range: $("workMode").value === "0",
+      mode: Number($("workMode").value === "2"),
+    };
+  }
+  function status() {
+    const pending =
+      appliedMap !== JSON.stringify(draft.map) ||
+      appliedMode !== $("workMode").value;
+    $("restartEdit").classList.toggle("pending", pending);
+    note(
+      pending
+        ? "Restart to apply map or mode edits"
+        : "Changes live · F2 to resume",
+    );
+  }
+  $("workMode").onchange = status;
   const note = (s, bad = false) => {
     $("workNote").textContent = s;
     $("workNote").classList.toggle("bad", bad);
   };
-  const tip = "Solo only · F2 to edit during a test";
-  note(tip);
+
   try {
     const saved = localStorage.getItem(key);
     if (saved) draft = parse(JSON.parse(saved));
@@ -55,10 +101,11 @@ export function workshop({ blocks, routes, foes, options, launch, preview }) {
     note("Draft unavailable · " + e.message, true);
   }
   function save() {
+    tune(config());
     $("undoEdit").disabled = !history.length;
     try {
       localStorage.setItem(key, JSON.stringify(draft));
-      note("Saved locally · F2 to edit during a test");
+      status();
     } catch {
       note("Session only · export to keep changes", true);
     }
@@ -77,23 +124,24 @@ export function workshop({ blocks, routes, foes, options, launch, preview }) {
     $("resetEdit").textContent = tab ? "Reset tab" : "Reset weapon";
     const spec = [weaponFields, mapFields, cameraFields][tab],
       v = current();
-    const title = ["Weapon tuning", "Sector layout", "Camera rig"][tab];
+    dialog.dataset.tab = tab;
     const help = [
       "Spread is the radius as a percentage of distance. Movement and sustained fire add dispersion.",
       "Choose a marker, then click open ground. Crates block movement and shots. Each test starts at the triangle. Numbered zones apply to Hardpoint.",
       "Body camera widens the view by up to 7°. Roll and blur appear in motion. Exposure, blur and grain require High quality.",
     ][tab];
-    panel.innerHTML = `<h3>${title}</h3><p>${help}</p>`;
+    panel.innerHTML = `<p>${help}</p>`;
     if (tab === 0) {
-      content.innerHTML = `<small>01 &nbsp; / &nbsp; LOADOUT</small><div class="workKits">${kits.map((k, i) => `<button data-kit="${i}" aria-pressed="${i === kit}">${weaponProfile(i)}${k.weapon}<small>${k.name || "Sidearm"}</small></button>`).join("")}</div><div id="curve"></div>`;
+      content.innerHTML = `<div class="workKits">${kits.map((k, i) => `<button data-kit="${i}" aria-pressed="${i === kit}">${k.weapon} <small>${k.name || "Sidearm"}</small></button>`).join("")}</div><details><summary>Damage curve</summary><div id="curve"></div></details>`;
       for (const b of content.querySelectorAll("button"))
         b.onclick = () => {
           kit = +b.dataset.kit;
+          tune(config());
           draw();
         };
     } else if (tab === 1) {
       content.innerHTML =
-        '<small>02 &nbsp; / &nbsp; SECTOR 07 &nbsp; • &nbsp; NORTH ↑</small><canvas id="plan" width="960" height="768" aria-label="Placement grid"></canvas>';
+        '<canvas id="plan" width="960" height="768" aria-label="Placement grid"></canvas>';
       panel.insertAdjacentHTML(
         "beforeend",
         '<div class="workTools">' +
@@ -117,7 +165,7 @@ export function workshop({ blocks, routes, foes, options, launch, preview }) {
       for (const b of panel.querySelectorAll("button"))
         b.onclick = () => {
           tool = +b.dataset.tool;
-          if (tool > 0 && tool <= 5) $("workMode").value = "1";
+
           draw();
         };
       const point = (e) => {
@@ -154,12 +202,7 @@ export function workshop({ blocks, routes, foes, options, launch, preview }) {
         }
       };
     } else {
-      content.innerHTML = `<small>03 &nbsp; / &nbsp; LIVE PREVIEW</small><canvas id="finder"></canvas><div>${select("workViewpoint", ["Start point", "Freight Hall", "South wall"])}</div>`;
-      $("workViewpoint").value = view;
-      $("workViewpoint").onchange = (e) => {
-        view = +e.target.value;
-        dirty = true;
-      };
+      content.innerHTML = "";
     }
     for (const [id, [name, min, max, step, unit]] of Object.entries(spec)) {
       if (tab === 0 && id === "burst" && kit > 1) continue;
@@ -205,10 +248,7 @@ export function workshop({ blocks, routes, foes, options, launch, preview }) {
     paint();
   }
   function paint(cursor) {
-    if (tab === 2) {
-      dirty = true;
-      return;
-    }
+    if (tab === 2) return;
     if (tab === 1) {
       const c = $("plan").getContext("2d"),
         m = draft.map;
@@ -266,14 +306,14 @@ export function workshop({ blocks, routes, foes, options, launch, preview }) {
         .map((a) => a.join(","))
         .join(" ");
     $("curve").innerHTML =
-      `<h3>Damage by distance</h3><svg viewBox="-4 0 510 186" role="img" aria-label="Damage falloff">
+      `<svg viewBox="-4 0 510 186" role="img" aria-label="Damage falloff">
   ${[16, 51, 86, 121, 156].map((y) => `<path d="M0 ${y}h500" stroke="#ffffff22"/>`).join("")}
   <polyline points="${line(kits[kit])}" fill="none" stroke="#adb9bf" stroke-width="2" stroke-dasharray="5 4"/>
   <polyline points="${line(w)}" fill="none" stroke="#ff923b" stroke-width="3"/>
   ${[0, 0.25, 0.5, 0.75, 1].map((x) => `<text x="${x * 500}" y="178" text-anchor="${x === 1 ? "end" : x ? "middle" : "start"}" fill="#aebac0" font-size="12">${+(x * end).toFixed(1)} m</text>`).join("")}</svg>
   <small>Orange · Draft &nbsp; / &nbsp; Dashed · Default</small>
   <div class="workStats">${[5, 20, 50].map((d) => `<div>${d} m <strong>${hitValue(w, d, false)}</strong></div>`).join("")}</div>
-  <p>${p.pellets > 1 ? "Per pellet · " + p.pellets + " pellets per shot" : w.scoped ? "Body damage before full focus. Full focus deals 100." : "Body damage per hit."} ${w.sidearm ? "Equipped at the start of the test." : ""}</p>`;
+  <p>${p.pellets > 1 ? "Per pellet · " + p.pellets + " pellets per shot" : w.scoped ? "Body damage before full focus. Full focus deals 100." : "Body damage per hit."} ${w.sidearm ? "Sidearm equipped." : ""}</p>`;
   }
   dialog.querySelectorAll("[data-page]").forEach(
     (b) =>
@@ -323,43 +363,69 @@ export function workshop({ blocks, routes, foes, options, launch, preview }) {
       note("Import failed · " + e.message, true);
     }
   };
-  $("testEdit").onclick = () => {
+  function play() {
+    if (!dialog.open) return;
+    document.activeElement?.blur();
+    dialog.close();
+    resume();
+  }
+  function start(editing) {
     try {
-      const data = parse(draft);
-      const index =
-        kit < roster.length
-          ? kit
-          : roster[options.operator].secondary === kits[kit]
-            ? options.operator
-            : roster.findIndex((k) => k.secondary === kits[kit]);
+      draft = parse(draft);
+      const data = config();
+      owner = data.index;
+      flag.textContent = data.range
+        ? "Range   /   F2 to tune"
+        : "Local test   /   F2 to tune";
+      appliedMode = $("workMode").value;
+      appliedMap = JSON.stringify(data.map);
+      status();
       dialog.close();
-      launch(data, index, +$("workMode").value, !!kits[kit].sidearm);
+      launch(data, editing);
     } catch (e) {
       note(e.message, true);
     }
-  };
-  $("workClose").onclick = () => dialog.close();
-  let first = true;
-  function show() {
-    if (dialog.open) return;
-    if (first) {
-      kit = options.operator;
-      $("workMode").value = options.mode === 1 ? "1" : "0";
-      first = false;
-    }
-    draw();
-    dialog.showModal();
   }
-  $("editTab").onclick = $("editAgain").onclick = show;
+  function enter(index) {
+    kit = owner = index;
+    tab = 0;
+    $("workMode").value = "0";
+    start(true);
+  }
+  $("restartEdit").onclick = () => start(false);
+  $("testEdit").onclick = play;
+  $("exitTools").onclick = () => {
+    dialog.close();
+    leave();
+  };
+  dialog.oncancel = (e) => {
+    e.preventDefault();
+    play();
+  };
   return {
-    show,
-    render() {
-      if (!dialog.open || tab !== 2) return false;
-      if (dirty) {
-        preview($("finder"), draft, view);
-        dirty = false;
-      }
-      return true;
+    enter,
+    flag,
+    coverBox,
+    tunedKit,
+    resume: play,
+    report(amount, distance, hp) {
+      flag.textContent =
+        distance.toFixed(1) +
+        " m   /   " +
+        amount +
+        " dmg   /   " +
+        Math.max(0, hp) +
+        " HP   ·   F2";
+    },
+    get open() {
+      return dialog.open;
+    },
+    show(index) {
+      kit = index;
+      draw();
+      status();
+      dialog.showModal();
+      dialog.querySelector("section").scrollTop = 0;
     },
   };
 }

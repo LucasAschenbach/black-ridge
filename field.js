@@ -13,6 +13,7 @@ export function fieldDisplay(
     hp,
     score,
     count,
+    range: activeTargets,
     match,
     points,
     el,
@@ -40,11 +41,18 @@ export function fieldDisplay(
   c.shadowColor = "#000b";
   c.shadowBlur = 3;
   c.lineJoin = "round";
+  const range = import.meta.env.DEV ? activeTargets : null;
   // Map and opposing progress tracks share the same left edge.
   corners(24, 8, 141, 141, 5, "#e8faff60");
   glow(79, 180, 148, 66, "#07151e8a");
   type(
-    match?.tdm ? "TEAM DM" : match ? "HARDPOINT" : "ELIMINATION",
+    range != null
+      ? "RANGE"
+      : match?.tdm
+        ? "TEAM DM"
+        : match
+          ? "HARDPOINT"
+          : "ELIMINATION",
     30,
     166,
     14,
@@ -53,17 +61,22 @@ export function fieldDisplay(
     1.8,
   );
   type(el("timer").textContent, 167, 166, 16, cyan, "right");
-  const remaining = count - score;
+  const remaining = range ?? count - score;
   for (const [n, y, color, label] of [
-    [match ? match.score(0) : score, 189, cyan, match ? "ALLIES" : "CLEARED"],
+    [
+      match ? match.score(0) : score,
+      189,
+      cyan,
+      range != null ? "ELIMINATIONS" : match ? "ALLIES" : "CLEARED",
+    ],
     [
       match ? match.score(1) : remaining,
       200,
       red,
-      match ? "ENEMY" : "HOSTILES",
+      range != null ? "TARGETS" : match ? "ENEMY" : "HOSTILES",
     ],
   ]) {
-    const fill = (131 * n) / (match ? match.limit : count);
+    const fill = Math.min(131, (131 * n) / (match ? match.limit : count));
     bar(30, y, 131, 5, "#0a14186a");
     c.save();
     c.shadowColor = color;
