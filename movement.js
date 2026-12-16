@@ -104,9 +104,14 @@ export class Motion {
   advance(dt, keys, yaw, aim, firing, loading, eye, sounds) {
     right.set(1, 0, 0).applyAxisAngle(up, yaw);
     forward.set(0, 0, -1).applyAxisAngle(up, yaw);
-    const x = +!!keys.KeyD - !!keys.KeyA,
-      z = +!!keys.KeyW - !!keys.KeyS;
-    wish.copy(right).multiplyScalar(x).addScaledVector(forward, z).normalize();
+    const analog = keys.stickX || keys.stickZ;
+    const x = analog ? keys.stickX : +!!keys.KeyD - !!keys.KeyA,
+      z = analog ? keys.stickZ : +!!keys.KeyW - !!keys.KeyS;
+    wish
+      .copy(right)
+      .multiplyScalar(x)
+      .addScaledVector(forward, z)
+      .clampLength(0, 1);
     const low = !this.prone && crouching(keys),
       peek = +!!keys.KeyE - !!keys.KeyQ;
     const sprint =

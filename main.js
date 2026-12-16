@@ -1,3 +1,4 @@
+import { controller } from "./gamepad.js";
 import { library } from "./recording/library.js";
 import { body, decision } from "./recording/schema.js";
 import { actorFlash } from "./flash.js";
@@ -2853,10 +2854,33 @@ function drawTape(zone) {
 let last = performance.now(),
   bank = 0,
   lastYaw = 0;
+const pollController = controller({
+  key(code, down) {
+    const event = { code, repeat: false, preventDefault() {} };
+    if (down) window.onkeydown(event);
+    else window.onkeyup(event);
+  },
+  trigger(code, down) {
+    const event = { button: code === "aim" ? 2 : 0 };
+    if (down) window.onmousedown(event);
+    else window.onmouseup(event);
+  },
+  look(movementX, movementY) {
+    window.onmousemove({ movementX, movementY });
+  },
+  move(x, z) {
+    keys.stickX = x;
+    keys.stickZ = z;
+  },
+  swap: () => switchSlot(1 - slot),
+  pause,
+  skip: endFinale,
+});
 function frame(now) {
   const wallDelta = (now - last) / 1000;
   const dt = Math.min(0.05, wallDelta);
   last = now;
+  pollController(dt, now, active, finale);
   if (inLobby && !active) {
     portrait(
       party?.preview ?? options.operator,

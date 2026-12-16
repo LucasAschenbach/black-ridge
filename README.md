@@ -62,6 +62,22 @@ The panel saves drafts in this browser. Use **Export** and **Import** for JSON p
 | <kbd>Space</kbd> | Jump or vault | <kbd>Tab</kbd> | Hold for map and standings |
 | <kbd>Q</kbd> / <kbd>E</kbd> | Lean left / right | <kbd>Esc</kbd> | Pause or release mouse |
 
+### Controller
+
+Press a button on a standard Xbox or PlayStation controller while the game tab is focused. Navigate with the D-pad, confirm with A / Cross, and deploy or pause with Menu / Options.
+
+| Control | Action |
+| --- | --- |
+| Left stick / right stick | Move / look |
+| L3 / R3 | Sprint / toggle prone |
+| A / Cross · B / Circle | Jump or vault · crouch or slide |
+| X / Square · Y / Triangle | Reload · swap slots |
+| LT / L2 · RT / R2 | Aim · fire |
+| LB / L1 · RB / R1 | Lean left · lean right |
+| View / Share | Hold for map and standings |
+
+Solo movement uses analog speed. Multiplayer uses eight directions. The sensitivity sliders also adjust stick look.
+
 <a name="quick-start"></a>
 <h2><img src="docs/images/quick-start.svg" height="20" alt="Quick start"></h2>
 
