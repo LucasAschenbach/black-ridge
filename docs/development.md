@@ -69,3 +69,5 @@ Use `BENCH=1 RUNS=3 node tools/profile.mjs` to measure scripted turns on the apr
 Run `node tools/rendering.test.mjs` to check restoration of the sun depth buffer and instanced props. Static level geometry and the sun must stay fixed after the lobby capture. Put moving shadow casters under the actor scene and include their bounds in the shadow restoration pass. Only stationary instance batches belong in the visibility cache.
 
 `node tools/audio.test.mjs` renders isolated effects in a stereo offline context and checks levels, decoding and panning. `node tools/sound-preview.mjs` uses FFmpeg to export a scripted sound walk to `previews/footsteps.m4a`.
+
+See [Gameplay recordings](recordings.md) for consent, replay, export, local collection and the Parquet schema.
