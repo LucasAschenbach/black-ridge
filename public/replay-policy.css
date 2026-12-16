@@ -1,0 +1,9 @@
+@font-face{font-family:Vector;src:url(/fonts/black-ridge-vector.woff2) format("woff2");font-display:swap}
+body{background:#101820;color:#d1dce2;max-width:680px;margin:5vh auto;padding:24px;font:17px/1.6 system-ui;border-top:3px solid #ff943f}
+nav{display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px}
+a{color:#ffb16d;overflow-wrap:anywhere}
+nav a:first-child{font:18px/1.6 Vector,sans-serif;text-decoration:none;text-transform:uppercase}
+h1,h2{line-height:1.2;color:white;margin:1.5em 0 .5em}
+h1{font-size:clamp(30px,6vw,44px)}
+h2{font-size:22px}
+footer{border-top:1px solid #ffffff40;padding-top:20px;margin-top:36px}

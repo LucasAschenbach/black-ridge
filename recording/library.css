@@ -1,0 +1,320 @@
+#recordings p,
+#recordings label,
+#recList {
+  font:
+    400 16px/1.35 "Ridge Standings",
+    Ridge,
+    sans-serif;
+  color: #b6c6d0;
+  text-transform: none;
+  letter-spacing: normal;
+}
+#recordings label {
+  margin: 10px 0;
+  color: white;
+}
+#recordings input[type="checkbox"] {
+  display: inline-block;
+  vertical-align: middle;
+  width: 18px;
+  height: 18px;
+  margin: 0 8px 0 0;
+}
+#settings #recordings button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  width: auto;
+  min-height: 32px;
+  margin: 0;
+  padding: 5px 9px;
+  font:
+    400 16px/1.2 "Ridge Standings",
+    Ridge,
+    sans-serif;
+  text-transform: none;
+  letter-spacing: 0.015em;
+  color: #c7d4da;
+  border: 0;
+  box-shadow: none;
+  background: transparent;
+}
+#settings #recordings :is(.replayInspect, #recCopy, #recPlay) {
+  color: #ffb36b;
+}
+#settings #recordings button::before {
+  content: "";
+  display: inline-block;
+  background: currentColor;
+  width: 14px;
+  height: 14px;
+  mask: var(--glyph) center/contain no-repeat;
+}
+#recordings #recStatus {
+  color: #ffbd53;
+  margin: 20px 0 8px;
+}
+#recList > div {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 8px 0;
+  border-top: 1px solid #ffffff20;
+  flex-wrap: wrap;
+}
+#recList > div > span {
+  flex: 1;
+  min-width: 180px;
+}
+#recMap {
+  width: 100%;
+  max-height: 35vh;
+  object-fit: contain;
+}
+#recInfo {
+  margin-left: 10px;
+  font-size: 13px;
+}
+#settings #recordings [hidden] {
+  display: none;
+}
+
+#settings[open] form {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+#settings[open] {
+  overflow: hidden;
+}
+#settings[open] {
+  display: flex;
+  flex-direction: column;
+}
+#settings .settingsGrid,
+#settings #recordings {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding-right: 6px;
+}
+#settings .settingsActions {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+}
+#settings .settingsActions a {
+  margin-right: auto;
+}
+#settings [hidden],
+#replayNotice[hidden],
+#replayNotice [hidden] {
+  display: none;
+}
+#settings .settingsTabs {
+  display: flex;
+  gap: 22px;
+  border-bottom: 1px solid #ffffff30;
+  margin-bottom: 16px;
+}
+#settings .settingsTabs button {
+  margin: 0;
+  padding: 8px 2px 12px;
+  background: none;
+  color: #a9b8c1;
+  border: 0;
+  width: auto;
+  font:
+    700 17px/1.25 Ridge,
+    sans-serif;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+#settings .settingsTabs button[aria-pressed="true"] {
+  box-shadow: inset 0 -3px var(--accent);
+  color: white;
+}
+#settings .settingsTabs button:hover {
+  color: var(--accent);
+}
+#settings #recordings label {
+  margin: 10px 0 4px;
+}
+#settings #recordings p {
+  margin: 3px 0 13px 26px;
+}
+#replayNotice {
+  position: fixed;
+  bottom: 11vh;
+  right: 4vw;
+  z-index: 12;
+  box-sizing: border-box;
+  width: min(340px, 92vw);
+  max-height: 84vh;
+  overflow-y: auto;
+  background: #11191f;
+  border: 1px solid #ffffff25;
+  border-left: 3px solid #ff943f;
+  padding: 16px 18px;
+  color: #e7edf0;
+  box-shadow: 0 10px 32px #0007;
+  font:
+    400 16px/1.35 "Ridge Standings",
+    Ridge,
+    sans-serif;
+}
+#replayNotice strong {
+  display: block;
+  font:
+    400 20px/1.35 "Ridge Standings",
+    Ridge,
+    sans-serif;
+}
+#replayNotice p {
+  margin: 6px 0 12px;
+  color: #becad1;
+  overflow-wrap: anywhere;
+}
+#replayNotice div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 10px;
+}
+#settings #recordings a {
+  color: #ffbd53;
+}
+#replayNotice button {
+  letter-spacing: 0.05em;
+  background: #253540;
+  color: white;
+  border: 1px solid #ffffff38;
+  padding: 8px 12px;
+  font:
+    500 14px Ridge,
+    sans-serif;
+}
+#replayNotice button:hover {
+  border-color: #ff943f;
+}
+@media (max-width: 820px) {
+  #replayNotice {
+    bottom: auto;
+    top: 12vh;
+  }
+}
+
+#settings #recordings label {
+  font-size: 17px;
+}
+#settings #recordings .recLimitRow,
+.recSummary,
+.replayLinks {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+#settings #recordings .recLimitRow,
+.recSummary {
+  justify-content: space-between;
+}
+#settings #recordings .recLimitRow {
+  margin: 14px 0;
+}
+#settings #recordings #recStatus {
+  margin: 0;
+}
+.recSummary {
+  padding: 12px 0;
+  gap: 8px;
+}
+.replayLinks {
+  margin: 10px 0 14px;
+}
+#settings #recordings .replayLinks a {
+  display: inline;
+  margin: 0;
+  font:
+    400 16px "Ridge Standings",
+    Ridge,
+    sans-serif;
+  text-underline-offset: 3px;
+  letter-spacing: normal;
+}
+#recList > div:has(#recPreview) {
+  padding: 10px;
+  background: #1b2731;
+  border-left: 2px solid var(--accent);
+}
+#recPreview {
+  flex: 0 0 100%;
+  min-width: 0;
+}
+#recList #recPreview label {
+  margin: 4px 0 10px;
+}
+#recMap {
+  display: block;
+  background: #0c151a;
+}
+#recInfo {
+  font-size: 15px;
+}
+#recList button[aria-expanded="true"] {
+  color: #ffbd53;
+}
+#recList button:disabled,
+#recCopy:disabled {
+  opacity: 0.65;
+}
+
+#recordings .replayInspect {
+  --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linejoin='round' stroke-linecap='round'%3E%3Cpath d='M3 6h18v13H3z M9 10l5 3-5 3z'/%3E%3C/svg%3E");
+}
+
+#recordings .replayInspect[aria-expanded="true"] {
+  --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linejoin='round' stroke-linecap='round'%3E%3Cpath d='M5 15l7-7 7 7'/%3E%3C/svg%3E");
+}
+
+#recordings .replayExport {
+  --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linejoin='round' stroke-linecap='round'%3E%3Cpath d='M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5'/%3E%3C/svg%3E");
+}
+
+#recordings .replayDelete {
+  --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linejoin='round' stroke-linecap='round'%3E%3Cpath d='M3 6h18M9 6V3h6v3m-10 0 1 15h12l1-15M10 10v7m4-7v7'/%3E%3C/svg%3E");
+}
+
+#recordings #recCopy {
+  --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linejoin='round' stroke-linecap='round'%3E%3Cpath d='M12 16V3M6 9l6-6 6 6M4 16v5h16v-5'/%3E%3C/svg%3E");
+}
+
+#recordings #recPlay {
+  --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linejoin='round' stroke-linecap='round'%3E%3Cpath d='M6 3l14 9-14 9z'/%3E%3C/svg%3E");
+}
+
+#recordings #recPlay.playing {
+  --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linejoin='round' stroke-linecap='round'%3E%3Cpath d='M8 4v16M16 4v16'/%3E%3C/svg%3E");
+}
+
+#settings #recordings button:enabled:is(:hover, :focus-visible) {
+  background: #ffffff12;
+  color: white;
+}
+#settings #recordings .replayDelete:is(:hover, :focus-visible) {
+  color: #ff9684;
+}
+
+#recShareLabel summary {
+  cursor: pointer;
+  color: #ffb36b;
+  font: 16px "Ridge Standings", Ridge, sans-serif;
+  text-transform: none;
+  letter-spacing: normal;
+}
+#recShareLabel[open] label {
+  display: block;
+}

@@ -3,7 +3,13 @@
   <head>
     <meta charset="utf-8" />
     <link rel="icon" href="/ridge-mark.svg" />
-    <link rel="preload" href="/fonts/black-ridge-vector.woff2" as="font" type="font/woff2" crossorigin />
+    <link
+      rel="preload"
+      href="/fonts/black-ridge-vector.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin
+    />
     <link
       rel="preload"
       href="/fonts/ridge-medium.ttf"
@@ -41,7 +47,19 @@
               stroke-width="1.15"
               d="M0 250h242m16 0h242M250 0v242m0 16v242M228 246v8m44-8v8m-66-8v8m88-8v8m-49 18h10m-10 22h10m-10 22h10"
             />
-            <circle id="focusArc" cx="250" cy="250" r="10" pathLength="1" stroke-dasharray="1" stroke-dashoffset="1" transform="rotate(-90 250 250)" fill="none" stroke="#ffbe65" stroke-width="1.4" />
+            <circle
+              id="focusArc"
+              cx="250"
+              cy="250"
+              r="10"
+              pathLength="1"
+              stroke-dasharray="1"
+              stroke-dashoffset="1"
+              transform="rotate(-90 250 250)"
+              fill="none"
+              stroke="#ffbe65"
+              stroke-width="1.4"
+            />
             <circle cx="250" cy="250" r="2" fill="#ff5940" />
           </svg>
         </div>
@@ -110,14 +128,41 @@
         <header>
           <div class="brand"><i></i> Black Ridge</div>
           <nav id="matchTabs" aria-label="Play mode">
-            <button id="soloTab" aria-pressed="true" aria-controls="soloPanel">Solo</button>
-            <button id="privateLobby" aria-pressed="false" aria-controls="party" hidden>Multiplayer</button>
+            <button id="soloTab" aria-pressed="true" aria-controls="soloPanel">
+              Solo
+            </button>
+            <button
+              id="privateLobby"
+              aria-pressed="false"
+              aria-controls="party"
+              hidden
+            >
+              Multiplayer
+            </button>
           </nav>
-          <button id="musicSwitch" aria-label="Lobby music" aria-pressed="false" title="Play lobby music"><i></i><i></i><i></i><i></i></button>
+          <button
+            id="musicSwitch"
+            aria-label="Lobby music"
+            aria-pressed="false"
+            title="Play lobby music"
+          >
+            <i></i><i></i><i></i><i></i>
+          </button>
           <button id="options" aria-label="Settings">
-            <svg aria-hidden="true" viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-width="1.9">
-              <path d="M10 2h4l.6 2.7 2.4 1.4 2.7-.8 2 3.4-2.1 2v2.6l2.1 2-2 3.4-2.7-.8-2.4 1.4L14 22h-4l-.6-2.7L7 17.9l-2.7.8-2-3.4 2.1-2v-2.6l-2.1-2 2-3.4 2.7.8 2.4-1.4Z"/>
-              <circle cx="12" cy="12" r="3.4"/>
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 24 24"
+              width="21"
+              height="21"
+              fill="none"
+              stroke="currentColor"
+              stroke-linejoin="round"
+              stroke-width="1.9"
+            >
+              <path
+                d="M10 2h4l.6 2.7 2.4 1.4 2.7-.8 2 3.4-2.1 2v2.6l2.1 2-2 3.4-2.7-.8-2.4 1.4L14 22h-4l-.6-2.7L7 17.9l-2.7.8-2-3.4 2.1-2v-2.6l-2.1-2 2-3.4 2.7.8 2.4-1.4Z"
+              />
+              <circle cx="12" cy="12" r="3.4" />
             </svg>
             Settings
           </button>
@@ -168,7 +213,25 @@
       <form method="dialog">
         <div class="tag"><i></i> BLACK RIDGE</div>
         <h2 id="settingsTitle">Settings</h2>
-        <div class="settingsGrid">
+        <nav class="settingsTabs" aria-label="Settings section">
+          <button
+            type="button"
+            id="generalTab"
+            aria-controls="generalPanel"
+            aria-pressed="true"
+          >
+            Game
+          </button>
+          <button
+            type="button"
+            id="recOpen"
+            aria-controls="recordings"
+            aria-pressed="false"
+          >
+            Replays
+          </button>
+        </nav>
+        <div id="generalPanel" class="settingsGrid">
           <section>
             <h3>Controls</h3>
             <label
@@ -242,14 +305,74 @@
             >
           </section>
         </div>
+        <section id="recordings" aria-label="Replays" hidden>
+          <div id="recBody">
+            <label
+              ><input type="checkbox" id="recEnable" />Allow replays · Solo &amp; Multiplayer</label>
+            <label class="recLimitRow">Local limit
+              <select id="recLimit" aria-describedby="recRetention">
+                <option id="recZero" value="0">Don’t keep</option>
+                <option value="64" selected>64 MiB</option>
+                <option value="256">256 MiB</option>
+                <option value="1024">1 GiB</option>
+              </select>
+            </label>
+            <p id="recRetention"></p>
+            <p id="recPersonal" hidden>Only your own multiplayer activity is saved.
+              <button type="button" id="recMerge" hidden>Allow shared replays</button>
+            </p>
+            <details id="recShareLabel" hidden>
+              <summary id="recDestination"></summary>
+              <label><input type="checkbox" id="recShare" />Upload replays for bot training</label>
+              <p>Shared multiplayer uploads require everyone's permission.</p>
+            </details>
+            <nav class="replayLinks" aria-label="Replay policies">
+              <a href="/replay-privacy.html" target="_blank" rel="noopener"
+                >Privacy</a
+              >
+              <a href="/replay-terms.html" target="_blank" rel="noopener"
+                >Terms</a
+              >
+            </nav>
+            <div class="recSummary">
+              <p id="recStatus" role="status"></p>
+              <button type="button" id="recCopy" hidden>
+                Upload saved solo replays
+              </button>
+            </div>
+            <div id="recPreview" hidden>
+              <label
+                ><input type="checkbox" id="recVisible" />Show only the player
+                and estimated visible actors</label
+              >
+              <canvas id="recMap" width="500" height="392"></canvas
+              ><input
+                id="recSeek"
+                aria-label="Replay frame"
+                type="range"
+                min="0"
+              /><button type="button" id="recPlay">Play</button
+              ><span id="recInfo"></span>
+            </div>
+            <div id="recList"></div>
+          </div>
+        </section>
         <div class="settingsActions">
-          <button>Done</button
-          ><a href="/credits.html" target="_blank" rel="noopener"
+          <button>Done</button>
+          <a href="/credits.html" target="_blank" rel="noopener"
             >Asset credits</a
           >
         </div>
       </form>
     </dialog>
+    <aside id="replayNotice" hidden aria-label="Gameplay recording">
+      <strong>Gameplay replays</strong>
+      <p id="replayMessage">
+        Replays are saved in this browser. You can turn recording off in
+        Settings → Replays.
+      </p>
+      <div><button id="noticeDone" type="button">Got it</button></div>
+    </aside>
     <div id="boot">
       <i></i>
       <div class="tag">Sector 07 &nbsp; / &nbsp; Solo operation</div>

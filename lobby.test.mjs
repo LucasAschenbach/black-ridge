@@ -139,7 +139,7 @@ try {
   await p.check("#hudSway");
   await p.uncheck("#hudCurve");
   await p.selectOption("#bodycam", "1");
-  await p.click("#settings button");
+  await p.click("#settings .settingsActions button");
   await p.reload();
   await p.waitForSelector("#play:enabled");
   assert.equal(await p.textContent("#identity"), "Vale");
@@ -161,7 +161,7 @@ try {
     await p.click("#options");
     await p.setChecked("#hudCurve", curve);
     await p.setChecked("#hudSway", sway);
-    await p.click("#settings button");
+    await p.click("#settings .settingsActions button");
     await p.click("#play");
     await p.waitForSelector("#life:visible");
     assert.equal(await p.isChecked("#hudCurve"), curve);

@@ -13,7 +13,8 @@
     "lan": "npm run build && npm run server -- --lan",
     "test:workshop": "node tools/workshop.test.mjs",
     "test:private": "node multiplayer/private.test.mjs && node multiplayer/party.test.mjs",
-    "test:unit": "node --test workshop.test.mjs combat.test.mjs movement.test.mjs bots.test.mjs match.test.mjs soundtrack.test.mjs multiplayer/simulation.test.mjs",
+    "test:unit": "node --test workshop.test.mjs combat.test.mjs movement.test.mjs bots.test.mjs match.test.mjs soundtrack.test.mjs multiplayer/simulation.test.mjs recording/recording.test.mjs",
+    "test:recording": "node recording/pipeline.test.mjs && node recording/browser.test.mjs",
     "verify": "npm run test:unit && npm run build"
   },
   "keywords": [],

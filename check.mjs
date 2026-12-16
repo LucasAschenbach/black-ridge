@@ -189,7 +189,7 @@ try {
   await page.locator("#ads").fill("62");
   await page.locator("#fov").fill("74");
   await page.locator("#sens").fill("110");
-  await page.click("#settings button");
+  await page.click("#settings .settingsActions button");
   assert.equal(
     await page.evaluate(() => localStorage.getItem("blackridge.vol")),
     "45",

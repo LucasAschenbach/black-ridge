@@ -24,7 +24,7 @@ const files = [
   "kestrel.ogg",
   "onyx.ogg",
 ];
-export function foley(ctx, master) {
+export function foley(ctx, master, cue) {
   const buffers = [];
   const bus = ctx.createGain();
   bus.connect(master);
@@ -392,6 +392,12 @@ export function foley(ctx, master) {
       thump(0.145, 124, volume * 0.64, 0.15);
     },
     other(distance, clear, id, pan) {
+      cue?.(
+        "audibleShot",
+        id,
+        pan,
+        Math.min(0.56, 6 / (distance + 6)) * (clear ? 1 : 0.55),
+      );
       play(
         distance > 16 ? 9 : 10,
         Math.min(0.56, 6 / (distance + 6)) * (clear ? 1 : 0.55),
@@ -433,6 +439,12 @@ export function foley(ctx, master) {
     },
     step(quiet, point, run = 0, landing = false) {
       const pan = (step++ % 2 ? 1 : -1) * random(0.075, 0.15);
+      cue?.(
+        landing ? "land" : "step",
+        null,
+        pan,
+        landing ? 0.58 : quiet ? 0.17 : 0.43 + run * 0.08,
+      );
       contact(
         point,
         pan,
@@ -523,6 +535,7 @@ export function foley(ctx, master) {
       const run = Math.min(1, Math.max(0, (speed - 2) / 2));
       if (run > 0.52 && distance < 10 && Math.random() < 0.18)
         reaction(id, distance, pan, clear, false, true);
+      cue?.("footfall", id, pan, gain);
       contact(point, pan, gain, run, false, clear);
       noiseBurst({
         duration: 0.12,

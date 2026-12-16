@@ -1,3 +1,5 @@
+import { library } from "./recording/library.js";
+import { body, decision } from "./recording/schema.js";
 import { actorFlash } from "./flash.js";
 import { interior } from "./interior.js";
 import { litter } from "./litter.js";
@@ -72,6 +74,119 @@ try {
   }
 } catch {}
 const options = lobby();
+const {
+  rec,
+  config: recordConfig,
+  showNotice,
+} = library(() => network?.consent());
+function consent() {
+  return {
+    allow: recordConfig.enabled && recordConfig.online,
+    share: !!recordConfig.uploadURL,
+  };
+}
+function sceneMap() {
+  return { blocks, zones };
+}
+function readRecording() {
+  const own = {
+    hp,
+    slot,
+    ammo,
+    reserve,
+    loading,
+    cool,
+    zoom,
+    swap: swapTime,
+    respawn,
+  };
+  let visible = 0,
+    spotted = 0;
+  const visibleActors = [];
+  const projection = new T.Matrix4().multiplyMatrices(
+    camera.projectionMatrix,
+    camera.matrixWorldInverse,
+  );
+  const point = new V();
+  for (const f of foes) {
+    if (rec.personal) break;
+    if (f.vacant || f.hp <= 0) continue;
+    const bit = 1 << (network ? f.recordId : f.idx);
+    if (f.spotted) spotted |= bit;
+    point.set(f.p.x, f.p.eye ?? 1.43, f.p.z).applyMatrix4(projection);
+    if (
+      Math.abs(point.x) <= 1 &&
+      Math.abs(point.y) <= 1 &&
+      Math.abs(point.z) <= 1 &&
+      clearPath(f.p, pos, blocks)
+    ) {
+      visible |= bit;
+      visibleActors.push({
+        id: network ? f.recordId : f.idx,
+        x: f.p.x,
+        z: f.p.z,
+        eye: f.p.eye,
+        yaw: f.yaw,
+        screenX: point.x,
+        screenY: point.y,
+      });
+    }
+  }
+  const view = {
+    x: pos.x,
+    z: pos.z,
+    eye: pos.y,
+    yaw: camera.rotation.y,
+    pitch: camera.rotation.x,
+    roll: camera.rotation.z,
+    fov: camera.fov,
+    aspect: camera.aspect,
+    visible,
+    spotted,
+    points,
+    blood,
+    hitTime,
+    viewTick: network?.displayTick,
+    sensitivity: +$("sens").value,
+    ads: +$("ads").value,
+    team: network?.latest?.actors[network.latest.id]?.team ?? 0,
+    scoreboard: +!!keys.Tab,
+  };
+  const rows = network
+    ? []
+    : [
+        {
+          id: -1,
+          human: 1,
+          team: 0,
+          operator: options.operator,
+          life: recordLife,
+          x: motion.body.x,
+          z: motion.body.z,
+          y: motion.height,
+          eye: pos.y,
+          yaw: yaw + pi,
+          pitch,
+          ...body(motion),
+          ...own,
+        },
+        ...foes.map((f) => ({
+          id: f.idx,
+          human: 0,
+          team: f.team,
+          life: f.lives,
+          hp: f.hp,
+          x: f.p.x,
+          z: f.p.z,
+          y: f.p.y,
+          eye: f.p.eye,
+          yaw: f.yaw,
+          lean: f.lean,
+          ...(f.hp > 0 ? f.recordPlan : null),
+        })),
+      ];
+  return { actors: rows, game: match, view, motion, own, visibleActors };
+}
 const scoreAudio = soundtrack();
 let inLobby = true,
   portrait,
@@ -1147,6 +1262,7 @@ function remoteKit(f, art) {
 }
 function deployBot(f) {
   f.vacant = false;
+  f.recordPlan = null;
   remoteKit(f, "scarl");
   f.netLife = null;
   f.root.scale.setScalar(1);
@@ -1239,10 +1355,12 @@ function advanceSwap(dt) {
     sounds.play(14, 0.36, 1.12);
   }
 }
+let recordLife = 0;
 function redeploy() {
   const { x, z } = spawn(0, 0, human.stats.deaths);
   pos.set(x, 1.65, z);
   motion.reset(x, z);
+  recordLife++;
   hp = operator.hp;
   resetLoadout();
   yaw = lastYaw = Math.atan2(x, z);
@@ -1354,7 +1472,7 @@ function setOperator() {
   $("callsign").innerHTML =
     operator.name + " <small>" + operator.role + "</small>";
 }
-function reset() {
+function reset(boot = false) {
   lastCountdown = 0;
   setOperator();
   match =
@@ -1418,6 +1536,25 @@ function reset() {
     deployBot(f);
   }
   resetStats(actors, operator.name);
+  recordLife = 0;
+  if (!boot && !trial && options.mode !== 2)
+    rec.start(
+      {
+        online: false,
+        mode: match ? "hardpoint" : "elimination",
+        self: -1,
+        hz: "variable",
+        worldHz: 20,
+        operator: options.operator,
+        difficulty: options.difficulty,
+        limit: match?.limit ?? options.limit,
+        duration: match?.duration ?? options.limit,
+        sensitivity: +$("sens").value,
+        ads: +$("ads").value,
+        profiles: foes.map((f) => ({ id: f.idx, ...f.brain.personality })),
+      },
+      sceneMap(),
+    );
 }
 function tone(freq, duration, volume, noise = false) {
   if (!audio) return;
@@ -1468,6 +1605,8 @@ function endFinale() {
 }
 $("skipFinale").onclick = endFinale;
 function finish(won, shot = null) {
+  if (rec.active && !rec.online) rec.sample(elapsed, readRecording, true);
+  rec.stop(won ? "win" : "loss");
   ended = true;
 
   const result = match
@@ -1526,6 +1665,7 @@ function finish(won, shot = null) {
   }
 }
 function pause() {
+  rec.pause();
   pausedFrame = false;
   if (document.pointerLockElement) document.exitPointerLock();
   audio?.suspend();
@@ -1547,6 +1687,7 @@ function pause() {
 }
 $("return").onclick = () => {
   endFinale();
+  rec.stop("leave");
   network?.close();
   network = null;
   $("connection").hidden = true;
@@ -1580,6 +1721,7 @@ $("play").onclick = () => {
   if (network) network.events.length = 0;
   scoreAudio.play(ended || inLobby);
   if (ended || inLobby) reset();
+  else rec.event("resume");
   inLobby = false;
   $("start").classList.remove("lobby");
   $("inGame").hidden = false;
@@ -1589,7 +1731,18 @@ $("play").onclick = () => {
     master = audio.createGain();
     master.gain.value = +$("vol").value / 100;
     master.connect(audio.destination);
-    sounds = foley(audio, master);
+    sounds = foley(audio, master, (kind, id, pan, gain) => {
+      if (rec.active)
+        rec.event(
+          kind,
+          id == null
+            ? (network?.latest?.id ?? -1)
+            : network
+              ? foes[id]?.recordId
+              : id,
+          { pan, gain },
+        );
+    });
   }
   if (!elapsed) {
     sounds.reset();
@@ -1611,6 +1764,12 @@ $("play").onclick = () => {
           "Local server offline · Run npm run server and retry";
       },
       party?.playing ? party.bridge() : null,
+      {
+        consent,
+        frame: (f) => rec.snapshot(f, sceneMap()),
+        input: (i) =>
+          rec.input(keys, i.yaw, i.pitch, aim, fire, slot, 1 / 60, i),
+      },
     );
   }
   active = true;
@@ -1626,6 +1785,7 @@ onblur = () => {
 };
 onmousemove = (e) => {
   if (active && !respawn && !keys.Tab) {
+    rec.mouse(e.movementX, e.movementY);
     model.look(e.movementX, e.movementY);
     yaw -=
       e.movementX *
@@ -1645,6 +1805,8 @@ onmousemove = (e) => {
 };
 oncontextmenu = (e) => e.preventDefault();
 onmousedown = (e) => {
+  if (active && !respawn && !keys.Tab && [0, 2].includes(e.button))
+    rec.edge(e.button ? "aim" : "fire", true);
   if (active && !respawn && !keys.Tab) {
     if (!e.button) {
       fire = true;
@@ -1655,6 +1817,8 @@ onmousedown = (e) => {
   }
 };
 onmouseup = (e) => {
+  if (active && [0, 2].includes(e.button))
+    rec.edge(e.button ? "aim" : "fire", false);
   if (!e.button) fire = false;
   if (e.button === 2) aim = false;
 };
@@ -1699,6 +1863,7 @@ onkeydown = (e) => {
   }
   if (!e.repeat && (e.code === "Digit1" || e.code === "Digit2"))
     switchSlot(e.code === "Digit1" ? 0 : 1);
+  if (!e.repeat) rec.edge(e.code, true);
   keys[e.code] = true;
   if (!respawn && !e.repeat) {
     if (network) network.key(e.code);
@@ -1728,7 +1893,10 @@ onkeydown = (e) => {
     } else reset();
   }
 };
-onkeyup = (e) => (keys[e.code] = false);
+onkeyup = (e) => {
+  if (active) rec.edge(e.code, false);
+  keys[e.code] = false;
+};
 function reload() {
   if (
     !swapTime &&
@@ -1753,6 +1921,7 @@ function shoot() {
     reload();
     return;
   }
+  rec.event("shot", -1);
   ammo--;
   shots++;
   for (const f of foes)
@@ -1982,6 +2151,7 @@ function onlineUpdate(dt) {
       v = sample[remote.idx],
       p = f.p;
     lookup[remote.idx] = f;
+    f.recordId = remote.idx;
     f.vacant = remote.vacant;
     if (f.vacant) {
       f.spark.clear();
@@ -2116,6 +2286,7 @@ function onlineUpdate(dt) {
 
 function update(dt) {
   if (network) return onlineUpdate(dt);
+  rec.input(keys, yaw, pitch, aim, fire, slot, dt);
   elapsed += dt;
   if (!trial?.range && !match && options.limit && elapsed >= options.limit) {
     finish(false);
@@ -2274,6 +2445,7 @@ function update(dt) {
       dt,
       rules,
     );
+    if (rec.active) f.recordPlan = decision(plan);
     f.root.rotation.y = f.yaw;
     const lateral = plan.vx * Math.cos(f.yaw) - plan.vz * Math.sin(f.yaw);
     f.lean = T.MathUtils.damp(
@@ -2316,6 +2488,7 @@ function update(dt) {
       p,
       Math.hypot(vx, vz),
     );
+    if (action) rec.event("shot", f.idx);
     if (action) f.revealedUntil = elapsed + 1.15;
     f.spotted =
       !f.team ||
@@ -2809,6 +2982,8 @@ function frame(now) {
     $("scope").classList.toggle("ready", scopeFocus >= 1);
   }
   if (!scoped && !respawn) renderer.render(hands, view);
+  if (active && (!network || network.latest))
+    rec.sample(elapsed, readRecording);
   drawVisor({
     radiance,
     mapTime,
@@ -2850,7 +3025,7 @@ Promise.all([
     populate();
     addShadows();
     applyLighting(world);
-    reset();
+    reset(true);
     cast.visible = false;
     portrait = showcase(renderer, world, camera);
     cast.visible = true;
@@ -2872,6 +3047,7 @@ Promise.all([
         },
       });
     $("boot").remove();
+    showNotice();
     $("play").disabled = false;
     party = privateLobby(
       options,
