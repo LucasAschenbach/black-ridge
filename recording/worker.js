@@ -5,6 +5,7 @@ import {
   download,
   remove,
   markUploaded,
+  shouldUpload,
   list,
   trim,
   finishInterrupted,
@@ -62,10 +63,10 @@ async function upload() {
   let failed = false;
   try {
     for (const row of (await list()).reverse()) {
-      if (!row.share || !row.end || row.endpoint !== uploadURL) continue;
+      if (!shouldUpload(row, uploadURL)) continue;
       const destination = uploadURL;
       try {
-        const body = await download(row.id);
+        const body = await download(row.id, destination);
         if (!body || !uploadURL || destination !== uploadURL) continue;
         controller = new AbortController();
         const timer = setTimeout(() => controller.abort(), 60000);

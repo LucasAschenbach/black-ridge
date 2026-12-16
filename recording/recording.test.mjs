@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { archive, compress, unpack } from "./codec.js";
-import { canCopy, evictionPlan } from "./storage.js";
+import { shouldUpload, evictionPlan } from "./storage.js";
 import { MatchCapture } from "./server.js";
 import { Simulation } from "../multiplayer/simulation.js";
 import { mkdtemp, readFile, readdir } from "node:fs/promises";
@@ -63,10 +63,17 @@ test("server capture requires every human, stops on revocation and excludes priv
   assert(!tick());
 });
 
-test("manual archive copies require completed solo recordings and skip prior receipts", () => {
+test("automatic uploads respect receipts, destination and multiplayer consent", () => {
   const endpoint = "https://game.example/recordings";
   const solo = { online: false, end: "leave", share: false };
-  assert(canCopy(solo, endpoint));
+  assert(shouldUpload(solo, endpoint));
+  assert(!shouldUpload(solo, ""));
+  assert(
+    shouldUpload(
+      { ...solo, online: true, session: "team", share: true, endpoint },
+      endpoint,
+    ),
+  );
   for (const change of [
     { online: true },
     { online: undefined },
@@ -75,8 +82,11 @@ test("manual archive copies require completed solo recordings and skip prior rec
     { share: true },
     { end: undefined },
     { copiedTo: endpoint },
+    { copiedTo: "another-archive" },
+    { endpoint: "another-archive" },
+    { personal: true, share: true, endpoint },
   ])
-    assert.equal(canCopy({ ...solo, ...change }, endpoint), false);
+    assert.equal(shouldUpload({ ...solo, ...change }, endpoint), false);
 });
 
 test("eviction is oldest-first, atomic and protects all active sessions", () => {

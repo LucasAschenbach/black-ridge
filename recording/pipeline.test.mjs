@@ -61,7 +61,7 @@ try {
   assert.equal(uploads, 2);
   rejectNext = true;
   const checks = await p.evaluate(async () => {
-    const { save, list, download, trim, queueSolo } =
+    const { save, list, download, trim } =
       await import("/recording/storage.js");
     const { compress, unpack } = await import("/recording/codec.js");
     const chunk = await compress({ inputs: [{ us: 2, dx: 1 }] }),
@@ -88,7 +88,6 @@ try {
     const gone = !(await download("old"));
     const kept = (await unpack(await download("middle"))).streams.inputs[0].dx;
     const endpoint = location.origin + "/synthetic-uploads";
-    await queueSolo(first, endpoint);
     const uploader = new Worker("/recording/worker.js", { type: "module" });
     const cycle = (key) =>
       new Promise((resolve, reject) => {
@@ -152,7 +151,7 @@ try {
   });
   assert.deepEqual(recovered, ["open", "interrupted"]);
   console.log(
-    "Rotation, shared map retention, manual queue, failure isolation and trimming passed.",
+    "Rotation, shared map retention, automatic backlog, failure isolation and trimming passed.",
   );
   console.log(
     "Recovered partial checkpoint, refused over-budget write, retried failed receipt and removed acknowledged copy.",

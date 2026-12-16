@@ -1,5 +1,5 @@
 import { createRecorder } from "./recorder.js";
-import { list, remove, download, canCopy, queueSolo } from "./storage.js";
+import { list, remove, download, shouldUpload } from "./storage.js";
 import { unpack } from "./codec.js";
 import "./library.css";
 
@@ -31,7 +31,6 @@ export function library(onChange) {
     enabled: prefs.enabled ?? true,
     online: !prefs.underage && (prefs.online ?? true),
     underage: prefs.underage === true,
-
     uploadURL: "",
   };
   if (
@@ -40,16 +39,7 @@ export function library(onChange) {
   )
     config.uploadURL = endpoint;
   const player = $("recPreview");
-  const destination =
-    allowed &&
-    new URL(endpoint).hostname ===
-      "ridge-replay-uploader-6ykl3d6lbq-ew.a.run.app"
-      ? "the Black Ridge Drive archive"
-      : allowed
-        ? new URL(endpoint).host
-        : "";
-  let queuing = false,
-    generation = 0;
+  let generation = 0;
   let note = "",
     timer,
     focused;
@@ -73,7 +63,7 @@ export function library(onChange) {
     // A previous local-only choice survives upgrades and retention changes.
     const sharing = config.enabled ? !!config.uploadURL : canUpload();
     $("recDescription").textContent = sharing
-      ? "Record solo and multiplayer matches. Eligible replays upload to help train better bots."
+      ? "Record solo and multiplayer matches. Saved and new eligible replays upload automatically to help train bots."
       : "Save your solo and multiplayer replays in this browser.";
     if (!config.online)
       $("recDescription").textContent +=
@@ -178,43 +168,11 @@ export function library(onChange) {
       $("recSeek").oninput =
         null;
   }
-  async function uploadSaved(rows) {
-    if (
-      queuing ||
-      !config.uploadURL ||
-      !rows.length ||
-      !confirm(
-        `Upload ${rows.length} saved solo replays to ${destination} for bot training? ${config.limit === 0 ? "Local copies are deleted after confirmation." : "Local copies are kept."}`,
-      )
-    )
-      return;
-    queuing = true;
-    $("recCopy").disabled = true;
-    try {
-      await queueSolo(
-        rows.map((r) => r.id),
-        endpoint,
-      );
-      note = "";
-      rec.update();
-    } catch {
-      note = "Could not queue saved replays.";
-    } finally {
-      queuing = false;
-      await refresh();
-    }
-  }
   async function refresh() {
     const version = ++generation;
     try {
       const rows = await list();
       if (version !== generation) return;
-      const eligible = config.uploadURL
-        ? rows.filter((r) => canCopy(r, endpoint))
-        : [];
-      $("recCopy").hidden = !eligible.length;
-      $("recCopy").disabled = queuing;
-      $("recCopy").onclick = () => uploadSaved(eligible);
       if (focused && !rows.some((r) => r.id === focused)) closePreview();
       const mb = rows.reduce((n, r) => n + r.bytes, 0) / 1048576;
       status.textContent =
@@ -236,7 +194,7 @@ export function library(onChange) {
           r.end || "checkpoint",
           ...(allowed && r.copiedTo === endpoint
             ? ["Uploaded"]
-            : r.share && r.end
+            : shouldUpload(r, config.uploadURL)
               ? ["Upload queued"]
               : []),
         ].join(" · ");

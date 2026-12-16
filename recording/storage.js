@@ -124,34 +124,20 @@ export function markUploaded(id, endpoint) {
     const request = m.get(id);
     request.onsuccess = () => {
       const row = request.result;
-      if (row?.share && row.endpoint === endpoint)
+      if (row && shouldUpload(row, endpoint))
         m.put({ ...row, share: false, copiedTo: endpoint }, id);
     };
   });
 }
-export function canCopy(row, endpoint) {
-  return (
-    row.online === false &&
-    !row.personal &&
-    !row.session &&
-    !row.share &&
-    !!row.end &&
-    row.copiedTo !== endpoint
-  );
+// Completed solo recordings can join the backlog. Multiplayer requires the
+// original match's unanimous consent, bound to its destination.
+export function shouldUpload(row, endpoint) {
+  if (!endpoint || !row.end || row.personal || row.copiedTo) return false;
+  if (row.endpoint && row.endpoint !== endpoint) return false;
+  if (row.share) return row.endpoint === endpoint;
+  return row.online === false && !row.session;
 }
-export function queueSolo(ids, endpoint) {
-  return use(true, (m) => {
-    for (const id of ids) {
-      const request = m.get(id);
-      request.onsuccess = () => {
-        const row = request.result;
-        if (row && canCopy(row, endpoint))
-          m.put({ ...row, share: true, endpoint }, id);
-      };
-    }
-  });
-}
-export function download(id) {
+export function download(id, uploadTo = null) {
   return use(false, (m, c, maps) => {
     const meta = m.get(id),
       chunks = c.getAll(range(id));
@@ -159,6 +145,17 @@ export function download(id) {
     meta.onsuccess = () => {
       if (meta.result) map = maps.get(meta.result.mapHash);
     };
-    return () => map?.result && archive(meta.result, map.result, chunks.result);
+    return () => {
+      if (!map?.result) return;
+      const row = meta.result;
+      // Recheck the latest receipt before preparing a transfer. Keep ordinary
+      // exports and the stored original unchanged until the server confirms.
+      if (uploadTo && !shouldUpload(row, uploadTo)) return;
+      return archive(
+        uploadTo ? { ...row, share: true, endpoint: uploadTo } : row,
+        map.result,
+        chunks.result,
+      );
+    };
   });
 }

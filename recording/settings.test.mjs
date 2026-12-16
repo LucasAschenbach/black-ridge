@@ -14,6 +14,13 @@ try {
   let uploads = 0;
   await context.route("**/recordings/*.brg", async (route) => {
     const id = route.request().url().split("/").pop().split(".")[0];
+    const bytes = route.request().postDataBuffer();
+    const { meta } = JSON.parse(
+      bytes.toString("utf8", 4, 4 + bytes.readUInt32LE(0)),
+    );
+    assert.equal(meta.id, id);
+    assert.equal(meta.share, true);
+    assert(!meta.personal && meta.end);
     uploads++;
     await route.fulfill({
       headers: { "Access-Control-Allow-Origin": "*" },
@@ -84,14 +91,11 @@ try {
   assert(await p.isDisabled("#recLimit"));
   assert.match(await p.innerText("#recDescription"), /upload/);
   await p.check("#recEnable");
-  await p.waitForSelector("#recCopy");
+  assert.equal(await p.locator("#recCopy").count(), 0);
   await p
     .locator("#settings")
     .screenshot({ path: "/tmp/rotation-replays.png" });
-  p.once("dialog", (d) => d.accept());
-  await p.click("#recCopy");
   await p.waitForSelector("#recList :text('Uploaded')");
-  assert(await p.isHidden("#recCopy"));
   assert.equal(uploads, 1);
   assert.equal(await p.locator('#recLimit option[value="0"]').count(), 0);
   await p.uncheck("#recLocal");
