@@ -37,7 +37,7 @@ try {
     await p.innerText("#replayMessage"),
     /server.*Settings\s→\sReplays/,
   );
-  assert(await p.isChecked("#recShare"));
+  assert(await p.isChecked("#recEnable"));
   await p
     .locator("#replayNotice")
     .screenshot({ path: "/tmp/rotation-notice.png" });
@@ -49,10 +49,22 @@ try {
     .locator("#settings")
     .screenshot({ path: "/tmp/rotation-general.png" });
   await p.click("#recOpen");
-  assert(await p.isChecked("#recShare"));
+  assert(await p.isChecked("#recEnable"));
   assert.equal(await p.inputValue("#recLimit"), "64");
-  await p.click("#recDestination");
-  await p.uncheck("#recShare");
+  assert.equal(
+    await p.locator("#recordings input[type=checkbox]:visible").count(),
+    1,
+  );
+  assert.match(await p.innerText("#recDescription"), /upload/);
+  await p.evaluate(() =>
+    localStorage.setItem(
+      "ridge.recording.v1",
+      JSON.stringify({ enabled: true, online: true, uploadURL: "" }),
+    ),
+  );
+  await open();
+  await replaySettings();
+  await p.selectOption("#recLimit", "256");
   assert(await p.isDisabled("#recZero"));
   await p.click(".settingsActions button");
   async function match() {
@@ -68,8 +80,10 @@ try {
   await match();
   await p.waitForSelector("#recList > div");
   assert.equal(uploads, 0);
-  if (!(await p.isVisible("#recShare"))) await p.click("#recDestination");
-  await p.check("#recShare");
+  await p.uncheck("#recEnable");
+  assert(await p.isDisabled("#recLimit"));
+  assert.match(await p.innerText("#recDescription"), /upload/);
+  await p.check("#recEnable");
   await p.waitForSelector("#recCopy");
   await p
     .locator("#settings")
@@ -95,16 +109,15 @@ try {
   await tab.waitForSelector("#play:enabled", { timeout: 90000 });
   await tab.click("#options");
   await tab.click("#recOpen");
-  assert(await tab.isChecked("#recShare"));
+  assert(await tab.isChecked("#recEnable"));
   assert.equal(await tab.inputValue("#recLimit"), "0");
-  await tab.click("#recDestination");
-  await tab.uncheck("#recShare");
-  await p.waitForFunction(() => !document.querySelector("#recShare").checked);
+  await tab.uncheck("#recEnable");
+  await p.waitForFunction(() => !document.querySelector("#recEnable").checked);
   await tab.close();
   await open();
   assert(!(await p.isVisible("#replayNotice")));
   await replaySettings();
-  assert(!(await p.isChecked("#recShare")));
+  assert(!(await p.isChecked("#recEnable")));
   const legacy = await browser.newPage();
   const endpoint = await p.evaluate(() =>
     Object.keys(localStorage)
@@ -118,7 +131,7 @@ try {
   );
   await legacy.goto(base);
   await legacy.waitForSelector("#play:enabled", { timeout: 90000 });
-  assert(!(await legacy.isChecked("#recShare")));
+  assert(await legacy.isDisabled("#recZero"));
   assert(await legacy.isHidden("#replayNotice"));
   await legacy.close();
   const gpc = await browser.newPage();
@@ -127,7 +140,7 @@ try {
   );
   await gpc.goto(base);
   await gpc.waitForSelector("#play:enabled", { timeout: 90000 });
-  assert(!(await gpc.isChecked("#recShare")));
+  assert(await gpc.isDisabled("#recZero"));
   assert.match(await gpc.innerText("#replayMessage"), /this browser/);
   await gpc.close();
   const minor = await browser.newPage();
@@ -146,8 +159,7 @@ try {
   await minor.waitForSelector("#play:enabled", { timeout: 90000 });
   await minor.click("#options");
   await minor.click("#recOpen");
-  assert(await minor.isHidden("#recShare"));
-  assert(await minor.isHidden("#recMerge"));
+  assert.match(await minor.innerText("#recDescription"), /this browser/);
   assert(await minor.isDisabled("#recZero"));
   console.log(
     "Compact prompt, previous restrictions, cross-tab opt-out and both confirmed upload paths passed.",

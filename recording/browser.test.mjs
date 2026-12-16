@@ -17,6 +17,9 @@ try {
     if (m.type() === "error") console.error(m.text());
   });
   const hosted = process.env.GAME_URL;
+  await p.addInitScript(() =>
+    Object.defineProperty(navigator, "globalPrivacyControl", { value: true }),
+  );
   if (process.env.TEST_ONLINE && process.env.TEST_ONLINE !== "shared")
     await p.addInitScript(() =>
       localStorage.setItem(
@@ -30,7 +33,9 @@ try {
   await p.waitForSelector("#play:enabled", {
     timeout: hosted ? 210000 : 60000,
   });
-  assert(await p.isVisible("#replayNotice"));
+  const notice =
+    !process.env.TEST_ONLINE || process.env.TEST_ONLINE === "shared";
+  assert.equal(await p.isVisible("#replayNotice"), notice);
   for (const path of ["/replay-privacy.html", "/replay-terms.html"]) {
     assert.equal(await p.locator(`#recordings a[href="${path}"]`).count(), 1);
     const response = await p.request.get(new URL(path, p.url()).href);
@@ -39,14 +44,7 @@ try {
   assert(await p.isChecked("#recEnable"));
   assert.equal(await p.locator("#recOnline").count(), 0);
   assert.equal(await p.locator("#settings #recOpen").count(), 1);
-  await p.click("#noticeDone");
-  if (await p.isChecked("#recShare")) {
-    await p.click("#options");
-    await p.click("#recOpen");
-    await p.click("#recDestination");
-    await p.uncheck("#recShare");
-    await p.click(".settingsActions button");
-  }
+  if (notice) await p.click("#noticeDone");
   for (const [width, height] of [
     [1280, 800],
     [900, 610],
@@ -75,7 +73,7 @@ try {
     await p.click("#options");
     await p.click("#recOpen");
     if (process.env.TEST_ONLINE !== "shared")
-      assert(await p.isVisible("#recPersonal"));
+      assert.match(await p.innerText("#recDescription"), /your perspective/);
     await p.click(".settingsActions button");
     if (hosted) {
       await p.click("#privateLobby");

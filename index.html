@@ -307,25 +307,18 @@
         </div>
         <section id="recordings" aria-label="Replays" hidden>
           <div id="recBody">
-            <label
-              ><input type="checkbox" id="recEnable" />Allow replays · Solo &amp; Multiplayer</label>
-            <label class="recLimitRow">Local limit
-              <select id="recLimit" aria-describedby="recRetention">
-                <option id="recZero" value="0">Don’t keep</option>
+            <label>
+              <input type="checkbox" id="recEnable" aria-describedby="recDescription" />Allow replays
+            </label>
+            <p id="recDescription"></p>
+            <label class="recLimitRow">Keep locally
+              <select id="recLimit">
+                <option id="recZero" value="0">Until upload</option>
                 <option value="64" selected>64 MiB</option>
                 <option value="256">256 MiB</option>
                 <option value="1024">1 GiB</option>
               </select>
             </label>
-            <p id="recRetention"></p>
-            <p id="recPersonal" hidden>Only your own multiplayer activity is saved.
-              <button type="button" id="recMerge" hidden>Allow shared replays</button>
-            </p>
-            <details id="recShareLabel" hidden>
-              <summary id="recDestination"></summary>
-              <label><input type="checkbox" id="recShare" />Upload replays for bot training</label>
-              <p>Shared multiplayer uploads require everyone's permission.</p>
-            </details>
             <nav class="replayLinks" aria-label="Replay policies">
               <a href="/replay-privacy.html" target="_blank" rel="noopener"
                 >Privacy</a
@@ -368,8 +361,7 @@
     <aside id="replayNotice" hidden aria-label="Gameplay recording">
       <strong>Gameplay replays</strong>
       <p id="replayMessage">
-        Replays are saved in this browser. You can turn recording off in
-        Settings → Replays.
+        Review your matches in this browser under Settings → Replays.
       </p>
       <div><button id="noticeDone" type="button">Got it</button></div>
     </aside>

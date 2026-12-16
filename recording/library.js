@@ -25,19 +25,20 @@ export function library(onChange) {
       saved === null &&
       !localStorage.getItem("ridge.replayNotice.v2." + target);
   } catch {}
-  const defaultUpload = firstUse && !navigator.globalPrivacyControl;
+  const canUpload = () =>
+    allowed && !config.underage && !navigator.globalPrivacyControl;
   const config = {
     enabled: prefs.enabled ?? true,
     online: !prefs.underage && (prefs.online ?? true),
     underage: prefs.underage === true,
     limit: [0, 64, 256, 1024].includes(prefs.limit) ? prefs.limit : 64,
-    uploadURL:
-      allowed &&
-      !prefs.underage &&
-      (defaultUpload || (prefs.uploadURL === endpoint && prefs.enabled))
-        ? endpoint
-        : "",
+    uploadURL: "",
   };
+  if (
+    canUpload() &&
+    (firstUse || (prefs.enabled && prefs.uploadURL === endpoint))
+  )
+    config.uploadURL = endpoint;
   const player = $("recPreview");
   const destination =
     allowed &&
@@ -57,40 +58,30 @@ export function library(onChange) {
     if (dialog.open) refresh();
   });
   $("recEnable").checked = config.enabled;
-  $("recShare").checked = !!config.uploadURL;
   $("recLimit").value = config.limit;
   function apply(trimLimit = false) {
     config.enabled = $("recEnable").checked;
     if (config.underage) config.online = false;
-    $("recPersonal").hidden = !config.enabled || config.online;
-    $("recMerge").hidden = config.underage;
-    $("recShareLabel").hidden = !allowed || config.underage || !config.enabled;
-    config.uploadURL =
-      config.enabled && !config.underage && allowed && $("recShare").checked
-        ? endpoint
-        : "";
-    $("recDestination").textContent = config.uploadURL
-      ? "Bot training uploads on"
-      : "Local only";
-    $("recZero").hidden = $("recZero").disabled = !config.uploadURL;
-    if (!config.uploadURL && $("recLimit").value === "0")
-      $("recLimit").value = "64";
+    if (!config.enabled || !canUpload()) config.uploadURL = "";
+    // A previous local-only choice survives upgrades and retention changes.
+    const sharing = config.enabled ? !!config.uploadURL : canUpload();
+    $("recDescription").textContent = sharing
+      ? "Record solo and multiplayer matches. Eligible replays upload to help train better bots."
+      : "Save your solo and multiplayer replays in this browser.";
+    if (!config.online)
+      $("recDescription").textContent +=
+        " Multiplayer saves just your perspective.";
+    $("recLimit").disabled = !config.enabled;
+    $("recZero").hidden = $("recZero").disabled = !sharing;
+    if (!sharing && $("recLimit").value === "0") $("recLimit").value = "64";
     config.limit = +$("recLimit").value;
-    $("recRetention").textContent = !config.limit
-      ? "Local copies are removed after upload confirmation. Unsent replays use up to 64 MiB."
-      : "Oldest replays are replaced first. " +
-        (config.uploadURL ? "Uploaded copies stay playable here." : "");
     rec.update(trimLimit);
   }
   apply();
-  // Preserve previous multiplayer opt-outs until explicitly changed.
-  $("recMerge").onclick = () => {
-    if (config.underage) return;
-    config.online = true;
-    savePreferences();
-  };
   $("recordings").onchange = (e) => {
     if (e.target.closest("#recPreview")) return;
+    if (e.target === $("recEnable") && e.target.checked && canUpload())
+      config.uploadURL = endpoint;
     savePreferences(e.target === $("recLimit"));
   };
   function savePreferences(trimLimit = false) {
@@ -115,7 +106,8 @@ export function library(onChange) {
     config.underage = next.underage === true;
     $("recEnable").checked = next.enabled === true;
     config.online = next.online === true;
-    $("recShare").checked = !!allowed && next.uploadURL === endpoint;
+    config.uploadURL =
+      canUpload() && next.uploadURL === endpoint ? endpoint : "";
     if ([0, 64, 256, 1024].includes(next.limit))
       $("recLimit").value = next.limit;
     $("replayNotice").hidden = true;
@@ -142,7 +134,7 @@ export function library(onChange) {
     } catch {}
     if (config.uploadURL) {
       $("replayMessage").textContent =
-        "We store replays on our server to improve the game and train bots. Turn uploads off in Settings\u00a0→\u00a0Replays.";
+        "Eligible replays upload to our server to help train better bots. Manage replays in Settings\u00a0→\u00a0Replays.";
     }
     popup.hidden = false;
   }

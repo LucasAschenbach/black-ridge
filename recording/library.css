@@ -307,14 +307,3 @@
 #settings #recordings .replayDelete:is(:hover, :focus-visible) {
   color: #ff9684;
 }
-
-#recShareLabel summary {
-  cursor: pointer;
-  color: #ffb36b;
-  font: 16px "Ridge Standings", Ridge, sans-serif;
-  text-transform: none;
-  letter-spacing: normal;
-}
-#recShareLabel[open] label {
-  display: block;
-}
