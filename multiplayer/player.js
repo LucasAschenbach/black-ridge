@@ -4,7 +4,7 @@ import { roster } from "../loadouts.js";
 import { advanceFocus, profiles, spread } from "../combat.js";
 
 export const step = 1 / 60;
-const actions = [
+export const actions = [
   "KeyW",
   "KeyS",
   "KeyA",

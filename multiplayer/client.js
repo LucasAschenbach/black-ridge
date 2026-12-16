@@ -7,7 +7,8 @@ const shortcuts = {
   ShiftRight: "ShiftLeft",
 };
 export class Connection {
-  constructor(operator, open, motion, disconnected, privateRoom) {
+  constructor(operator, open, motion, disconnected, privateRoom, recording) {
+    this.recording = recording;
     this.player = new Player(operator, open, motion);
     this.frames = [];
     this.pending = [];
@@ -31,10 +32,12 @@ export class Connection {
     this.room = room;
     if (!privateRoom) monitor(room, (metrics) => (this.metrics = metrics));
     room.onLeave(() => this.fail());
+    this.consent();
     room.onMessage("frame", (f) => {
       if (this.closed) return;
       this.seq = Math.max(this.seq, f.ack);
       this.latest = f;
+      this.recording?.frame(f);
       const now = performance.now();
       // Reserve one snapshot interval plus a bounded margin for arrival jitter.
       if (this.received != null) {
@@ -53,6 +56,10 @@ export class Connection {
     if (this.closed) return;
     this.close();
     this.disconnected();
+  }
+  consent() {
+    if (this.recording && this.room && !this.closed)
+      this.room.send("record", { ...this.recording.consent() });
   }
   close() {
     this.closed = true;
@@ -104,6 +111,7 @@ export class Connection {
       };
       this.release();
       this.pending.push(i);
+      this.recording?.input(i);
       this.room.send("input", i);
       const before = this.player.loading,
         swap = this.player.swap;

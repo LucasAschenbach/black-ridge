@@ -1,3 +1,4 @@
+import { MatchCapture } from "../recording/server.js";
 import { Room, Server, type Client } from "@colyseus/core";
 import { WebSocketTransport } from "@colyseus/ws-transport";
 import { createServer } from "node:http";
@@ -20,6 +21,10 @@ type Member = {
 };
 class Arena extends Room {
   sim = new Simulation();
+  capture = new MatchCapture();
+  onDispose() {
+    this.capture.close();
+  }
   seats = new Map<Client, Seat>();
   running = true;
   round = 0;
@@ -29,6 +34,14 @@ class Arena extends Room {
     // Reply immediately, independently of simulation and snapshot scheduling.
     this.onMessage("ping", (client, id) => {
       if (Number.isSafeInteger(id)) client.send("pong", id);
+    });
+    this.onMessage("record", (client, data) => {
+      if (
+        this.running &&
+        this.seats.has(client) &&
+        (!this.round || data?.round === this.round)
+      )
+        this.capture.vote(client, data);
     });
     this.onMessage("input", (client, input) => {
       const seat = this.seats.get(client);
@@ -44,6 +57,7 @@ class Arena extends Room {
         this.sim.advance();
         if (this.sim.tick % 3 === 0 || this.sim.game.finished) {
           const frame = this.sim.snapshot();
+          this.capture.frame(this.seats, this.sim, frame);
           for (const [client, seat] of this.seats)
             client.send("frame", {
               ...frame,
@@ -52,6 +66,7 @@ class Arena extends Room {
             });
           if (this.sim.game.finished) {
             balance = 0;
+            this.capture.close();
             this.running = false;
             this.finished();
             break;
@@ -71,6 +86,7 @@ class Arena extends Room {
   onLeave(client: Client, _consented?: boolean) {
     const seat = this.seats.get(client);
     if (seat) this.sim.replace(seat, null);
+    this.capture.votes.delete(client);
     this.seats.delete(client);
   }
 }
@@ -149,6 +165,8 @@ class Squad extends Arena {
         return error("Waiting for a player to reconnect.");
       if (!this.settings.fill && (!this.team(0).length || !this.team(1).length))
         return error("Both teams need a player when bots are off.");
+      this.capture.close();
+      this.capture.votes.clear();
       this.sim = new Simulation(this.settings);
       this.seats.clear();
       for (const team of [0, 1]) {
@@ -177,6 +195,7 @@ class Squad extends Arena {
   }
   finished() {
     this.lastActivity = Date.now();
+    this.capture.close();
     this.phase = "results";
     this.seats.clear();
     for (const m of this.members.values()) delete m.seat;
@@ -186,6 +205,7 @@ class Squad extends Arena {
   async onLeave(c: Client, consented = false) {
     const member = this.members.get(c.sessionId);
     if (!member) return;
+    this.capture.votes.delete(c);
     this.seats.delete(c);
     if (!consented) {
       member.online = false;

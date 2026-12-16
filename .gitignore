@@ -12,3 +12,7 @@ __pycache__/
 !/previews/.gitkeep
 /Black-Ridge-*-preview.*
 /multiplayer/cloud-run.yaml
+
+# Private gameplay archives
+*.brg
+*.brg.tmp
