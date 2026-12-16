@@ -37,6 +37,8 @@ export function hardpoint({
     seconds: 0,
     index: 0,
     zone: rotation[0],
+    nextZone: rotation[1] ?? rotation[0],
+    runners: [null, null],
     radius: 3.25,
     scores: [0, 0],
     owner: -1,
@@ -73,6 +75,8 @@ export function hardpoint({
       if (!game.finished && game.remaining < 1e-7) {
         game.index = (game.index + 1) % rotation.length;
         game.zone = rotation[game.index];
+        game.nextZone = rotation[(game.index + 1) % rotation.length];
+        game.runners.fill(null);
         game.remaining = period;
         game.owner = -1;
         game.changed = true;
@@ -89,28 +93,68 @@ export function hardpoint({
 export function orders(game, actors, open) {
   const occupied = [0, 0];
   for (const a of actors) if (a.hp > 0 && game.inside(a.p)) occupied[a.team]++;
+  // One volunteer per side can leave early, but never the sole occupant.
+  // Lock the choice until rotation so crossing paths cannot swap assignments.
+  const next = game.nextZone;
+  const window = Math.min(
+    8,
+    1 + Math.hypot(next.x - game.zone.x, next.z - game.zone.z) / 4,
+  );
+  if (
+    next !== game.zone &&
+    game.remaining <= window &&
+    game.seconds + game.remaining < game.duration - 1e-6
+  ) {
+    for (let team = 0; team < 2; team++) {
+      if (game.runners[team] != null || !occupied[team] || game.owner !== team)
+        continue;
+      let best = Infinity;
+      for (const a of actors) {
+        if (
+          !a.brain ||
+          a.team !== team ||
+          a.hp <= 0 ||
+          (occupied[team] === 1 && game.inside(a.p))
+        )
+          continue;
+        const cost =
+          Math.hypot(next.x - a.p.x, next.z - a.p.z) /
+          (a.brain.personality?.pace ?? 1);
+        if (cost < best) {
+          best = cost;
+          game.runners[team] = a.slot;
+        }
+      }
+    }
+  }
   for (const a of actors) {
     if (!a.brain || a.hp <= 0) continue;
-    if (a.order?.index !== game.index) {
-      const angle = a.slot * Math.PI * 0.5 + game.index * 1.3 + a.team * 0.72;
+    const early = game.runners[a.team] === a.slot;
+    const zone = early ? next : game.zone;
+    if (a.order?.index !== game.index || a.order.early !== early) {
+      // Spread slots relative to their approach and look across the point.
+      const start = spawn(a.team, a.slot);
+      const approach = Math.atan2(start.x - zone.x, start.z - zone.z);
+      const angle = approach + [0, -1.35, 0, 1.35][a.slot];
       const r = a.slot === 0 ? 0.35 : 1.65;
-      let x = game.zone.x + Math.sin(angle) * r,
-        z = game.zone.z + Math.cos(angle) * r;
+      let x = zone.x + Math.sin(angle) * r,
+        z = zone.z + Math.cos(angle) * r;
       if (!open(x, z, 0.55)) {
-        x = game.zone.x;
-        z = game.zone.z;
+        x = zone.x;
+        z = zone.z;
       }
       a.order = {
         index: game.index,
+        early,
         x,
         z,
         radius: game.radius - r,
-        look: angle,
+        look: approach + Math.PI + (angle - approach) * 0.6,
         changed: true,
       };
     } else a.order.changed = false;
     a.order.urgency =
-      occupied[a.team] === 0 || game.owner === 2
+      early || occupied[a.team] === 0 || game.owner === 2
         ? 1
         : a.slot === 0
           ? 0.9
@@ -126,7 +170,10 @@ export function resetBot(a, p, open, random = Math.random) {
   a.target = null;
   a.order = null;
   a.nextLook = 0;
-  a.brain = makeBrain(a.idx, p, open, random);
+  a.strideLeft = 1.5;
+  const profile =
+    (a.lives ?? a.round ?? 0) > 0 ? a.brain?.personality : undefined;
+  a.brain = makeBrain(a.idx, p, open, random, profile);
 }
 // Use segment/box intervals to avoid frame-dependent gaps along thin walls.
 export function clearPath(p, q, blocks) {
@@ -147,6 +194,22 @@ export function clearPath(p, q, blocks) {
     if (enter < exit && 1.43 + dy * (dy < 0 ? exit : enter) < b.h) return false;
   }
   return true;
+}
+// A footfall is a discrete, anonymous cue. Walls muffle it and crouching
+// shortens the audible radius. Both simulations call this on actual steps.
+export function footstep(actor, actors, blocks, run, low = false) {
+  const radius = low ? 3 : 6 + 5 * run;
+  const { x, z } = actor.p;
+  for (const other of actors) {
+    if (other.team === actor.team || !other.brain || other.hp <= 0) continue;
+    const d = Math.hypot(other.p.x - x, other.p.z - z);
+    if (
+      d > radius ||
+      (d > radius * 0.55 && !clearPath(other.p, actor.p, blocks))
+    )
+      continue;
+    other.brain.hear(x, z, d, true);
+  }
 }
 export function runBot(a, actors, world, dt, rules, random = Math.random) {
   const { open, blocks } = world,
@@ -206,12 +269,14 @@ export function runBot(a, actors, world, dt, rules, random = Math.random) {
         nearest = ally;
       }
     }
-    nearest?.brain.report(q.x, q.z);
+    nearest?.brain.report(q.x, q.z, 0.3 + random() * 0.45);
   }
   const move = (dx, dz) => {
     if (open(p.x + dx, p.z, 0.38)) p.x += dx;
     if (open(p.x, p.z + dz, 0.38)) p.z += dz;
   };
+  const startX = p.x,
+    startZ = p.z;
   move(plan.vx * dt, plan.vz * dt);
   for (const other of actors) {
     if (a === other || other.hp <= 0) continue;
@@ -224,6 +289,13 @@ export function runBot(a, actors, world, dt, rules, random = Math.random) {
     const shift = nx * plan.vx + nz * plan.vz > 0.3 ? (1.55 - d) * 1.5 : 0;
     const push = Math.max(0, 0.94 - d) * 4;
     move((nz * shift - nx * push) * dt, (-nx * shift - nz * push) * dt);
+  }
+  const travel = Math.hypot(p.x - startX, p.z - startZ);
+  a.strideLeft -= travel;
+  if (a.strideLeft <= 0) {
+    const run = Math.min(1, Math.max(0, (travel / dt - 3) / 2));
+    footstep(a, actors, blocks, run);
+    a.strideLeft += 1.5 + 0.35 * run;
   }
   const turn = plan.heading - a.yaw;
   const gap = Math.atan2(Math.sin(turn), Math.cos(turn)),

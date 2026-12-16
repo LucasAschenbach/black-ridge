@@ -1,6 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { hardpoint, clearPath, orders, resetBot, runBot } from "./match.js";
+import {
+  spawn,
+  footstep,
+  hardpoint,
+  clearPath,
+  orders,
+  resetBot,
+  runBot,
+} from "./match.js";
 import { simulate } from "./tools/simulate.mjs";
 import { makeBrain } from "./bots.js";
 test("point scoring pauses on a contest and splits a rotation exactly", () => {
@@ -121,4 +129,62 @@ test("standings count effective damage, assists, streaks and reset on replay", (
   resetStats(actors, "Flux");
   assert.equal(player.stats.damage, 0);
   assert.equal(bot.stats.deaths, 0);
+});
+
+test("respawns preserve personality while clearing old observations", () => {
+  const bot = { idx: 2, p: {}, lives: 0 };
+  const open = () => true;
+  resetBot(bot, spawn(0, 2), open, () => 0.2);
+  const identity = bot.brain.personality;
+  bot.brain.report(3, 4);
+  bot.lives++;
+  resetBot(bot, spawn(0, 2, 1), open, () => 0.9);
+  assert.equal(bot.brain.personality, identity);
+  assert.equal(
+    bot.brain.steer(bot.p, 0, bot.p, false, false, 0.1, { reaction: 0.6 })
+      .source,
+    null,
+  );
+});
+
+test("only a spare teammate rotates early, and the assignment survives movement", () => {
+  const game = hardpoint(),
+    open = () => true;
+  const actors = [0, 1, 2].map((slot) => ({
+    slot,
+    brain: {},
+    team: 0,
+    hp: 100,
+    p: { x: slot * -5, z: 0 },
+  }));
+  game.tick(58, actors);
+  orders(game, actors, open);
+  assert.deepEqual(
+    actors.map((a) => a.order.early),
+    [false, false, true],
+  );
+  actors[1].p.x = -13;
+  orders(game, actors, open);
+  assert(actors[2].order.early);
+  game.tick(2, actors);
+  orders(game, actors, open);
+  assert(actors.every((a) => !a.order.early));
+});
+
+test("footfalls respect team, pace, crouching and walls", () => {
+  const heard = [];
+  const human = { team: 0, p: { x: 0, z: 0 } };
+  const bot = {
+    team: 1,
+    hp: 100,
+    p: { x: 0, z: 9 },
+    brain: { hear: (...args) => heard.push(args) },
+  };
+  const actors = [human, bot, { ...bot, team: 0 }];
+  footstep(human, actors, [], 0);
+  footstep(human, actors, [], 1, true);
+  footstep(human, actors, [{ x: 0, z: 5, w: 2, d: 0.1, h: 2 }], 1);
+  assert.equal(heard.length, 0);
+  footstep(human, actors, [], 1);
+  assert.deepEqual(heard, [[0, 0, 9, true]]);
 });

@@ -13,15 +13,120 @@ const patrols = [
   [-25, -10],
 ];
 const clamp = (x, min, max) => Math.min(max, Math.max(min, x));
-export function makeBrain(index, home, open, random = Math.random) {
-  const field = makeField(open);
-  const personality = {
-    pace: 0.88 + random() * 0.24,
-    curiosity: 0.8 + random() * 0.4,
-    commitment: 0.6 + random() * 0.6,
+// Traits belong to a seat for the match. Observations and commitments belong to a life.
+export function makeProfile(random = Math.random) {
+  const drive = random(),
+    patience = random(),
+    curiosity = random();
+  return Object.freeze({
+    pace: 0.88 + drive * 0.24,
+    curiosity: 0.8 + curiosity * 0.4,
+    commitment: 0.6 + patience * 0.6,
+    range: 11.4 - drive * 4.4,
+    pause: 0.35 + patience * 1.25,
+    flank: drive + curiosity > 1.2,
+    hand: random() <= 0.5 ? -1 : 1,
+  });
+}
+
+// Keep only snapshots. No actor references survive a sensor update.
+function makeMemory(open) {
+  const tracks = new Map();
+  let time = 0,
+    pending = null;
+  function put(id, source, x, z, life, weight) {
+    const old = tracks.get(id);
+    const age = old ? time - old.time : Infinity;
+    const gain =
+      source === "sight" && age > 0 && age < 0.35 ? 1 - Math.exp(-age * 8) : 0;
+    const velocity = (axis, value, previous) =>
+      gain
+        ? old[axis] * (1 - gain) + clamp((value - previous) / age, -6, 6) * gain
+        : 0;
+    tracks.set(id, {
+      source,
+      x,
+      z,
+      vx: velocity("vx", x, old?.x),
+      vz: velocity("vz", z, old?.z),
+      time,
+      life,
+      weight,
+    });
+  }
+  function best() {
+    let choice = null,
+      score = 0;
+    for (const t of tracks.values()) {
+      const age = time - t.time;
+      const confidence = t.weight * (1 - age / t.life);
+      if (confidence <= score) continue;
+      score = confidence;
+      choice = t;
+    }
+    if (!choice) return null;
+    const { x, z, vx, vz, source } = choice;
+    // Stop extrapolating after a few steps, and never project through a wall.
+    let lead = Math.min(time - choice.time, 0.45);
+    for (let t = 0; t < lead; t += 0.06) {
+      if (
+        !open(
+          x + vx * Math.min(t + 0.06, lead),
+          z + vz * Math.min(t + 0.06, lead),
+          0.4,
+        )
+      ) {
+        lead = t;
+        break;
+      }
+    }
+    return {
+      x: x + vx * lead,
+      z: z + vz * lead,
+      source,
+      confidence: score,
+      track: choice,
+    };
+  }
+  return {
+    advance(dt) {
+      time += dt;
+      for (const [id, t] of tracks)
+        if (time - t.time >= t.life) tracks.delete(id);
+      if (pending && time >= pending.due) {
+        put("radio", "report", pending.x, pending.z, 4.5, 0.64);
+        pending = null;
+      }
+    },
+    see(p, life) {
+      put(p.id ?? -1, "sight", p.x, p.z, life, 1);
+    },
+    hear(x, z, step) {
+      if (step) put("step", "footstep", x, z, 1.8, 0.36);
+      else put("noise", "sound", x, z, 3.8, 0.48);
+    },
+    report(x, z, delay) {
+      if (!delay) put("radio", "report", x, z, 4.5, 0.64);
+      else if (!pending) pending = { x, z, due: time + delay };
+    },
+    best,
+    clear(track) {
+      for (const [id, t] of tracks) if (track === t) tracks.delete(id);
+    },
   };
+}
+
+export function makeBrain(
+  index,
+  home,
+  open,
+  random = Math.random,
+  personality = makeProfile(random),
+) {
+  const field = makeField(open),
+    memory = makeMemory(open);
   const route = [
-    patrols[index],
+    patrols[index % patrols.length],
     [home.x, home.z],
     patrols[(index + 1 + Math.floor(random() * 5)) % patrols.length],
   ];
@@ -37,7 +142,10 @@ export function makeBrain(index, home, open, random = Math.random) {
   function decide(order, d, seen, urgency, range, hit) {
     const scores = {
       patrol: !remember && !seen && !order ? 0.6 : 0,
-      investigate: remember && !seen ? 0.67 * personality.curiosity : 0,
+      investigate:
+        remember && !seen
+          ? (0.52 + 0.48 * remember) * personality.curiosity
+          : 0,
       contest: order && d > order.radius ? 0.84 + urgency * 0.46 : 0,
       occupy: order && d <= order.radius ? 0.94 : 0,
       relocate:
@@ -62,22 +170,21 @@ export function makeBrain(index, home, open, random = Math.random) {
     look = 0,
     decision = 0,
     strafe = 0,
-    still = 0.5 + index * 0.15;
+    still = personality.pause;
   let vx = 0,
     vz = 0,
     contact = 0;
   // Movement commitments survive loss of sight, but expire if a route stalls.
   let goal = null,
     hide = 0,
-    rethink = 1.6 + index * 0.23,
+    rethink = 1.5 + personality.pause,
     radio = 0,
     burst = 0;
   let focusX = 0,
     focusZ = 0;
-  const flank = index % 3 === 1,
-    hand = index % 2 ? 1 : -1;
-  function report(x, z) {
-    if (!contact && !remember && !goal) observe(x, z, 4.5);
+  const { flank, hand } = personality;
+  function report(x, z, delay = 0) {
+    memory.report(x, z, delay);
   }
   function choose(p, heading, blocked, wounded) {
     const sin = Math.sin(heading),
@@ -112,18 +219,26 @@ export function makeBrain(index, home, open, random = Math.random) {
       if (field.reachable(p.x, p.z)) goal = best;
     }
   }
-  function observe(x, z, duration) {
-    remember = duration;
-    tx = x;
-    tz = z;
-    look = 0;
+  function hear(x, z, distance, step = false) {
+    if (distance > 22) return;
+    const spread = 0.6 + distance * 0.12;
+    const dx = (random() - 0.5) * spread,
+      dz = (random() - 0.5) * spread;
+    if (open(x + dx, z + dz, 0.4)) memory.hear(x + dx, z + dz, step);
+    else if (open(x - dx, z - dz, 0.4)) memory.hear(x - dx, z - dz, step);
   }
-  function hear(x, z, distance) {
-    if (contact || goal || distance > 22) return;
-    const dx = (random() - 0.5) * 3,
-      dz = (random() - 0.5) * 3;
-    if (open(x + dx, z + dz, 0.4)) observe(x + dx, z + dz, 3.8);
-    else observe(x, z, 3.8);
+  let attention = null,
+    glance = 0,
+    offset = 0,
+    scanBase = 0,
+    approach = 0;
+  function scan(yaw, dt, arc) {
+    glance -= dt;
+    if (glance <= 0) {
+      glance = (0.45 + random() * 0.85) * personality.commitment;
+      offset = random() < 0.35 ? 0 : (random() * 2 - 1) * arc;
+    }
+    return yaw + offset;
   }
   function steer(p, yaw, player, clear, hit, dt, rules, blocked, order = null) {
     const dx = player.x - p.x,
@@ -135,6 +250,19 @@ export function makeBrain(index, home, open, random = Math.random) {
     if (seen && knownId !== player.id) {
       contact = 0;
       knownId = player.id;
+    }
+    memory.advance(dt);
+    if (seen) memory.see(player, 5 + (personality.commitment - 0.6) * 3);
+    const clue = memory.best();
+    remember = clue?.confidence ?? 0;
+    if (clue) {
+      tx = clue.x;
+      tz = clue.z;
+    }
+    if (attention !== clue?.track || (!seen && lost === 0 && contact > 0)) {
+      attention = clue?.track;
+      look = 0;
+      if (!seen) commit = 0;
     }
     const first = contact === 0;
     const distance = order ? Math.hypot(order.x - p.x, order.z - p.z) : 0;
@@ -194,21 +322,31 @@ export function makeBrain(index, home, open, random = Math.random) {
       : lost > 0.18
         ? 0
         : Math.max(0, contact - dt * 0.9);
-    remember = Math.max(0, remember - dt);
+
     let speed = 0,
       heading = yaw,
       side = 0,
       mode = "investigate";
-    if (seen) {
-      observe(player.x, player.z, 5 + (index % 3));
-      heading = Math.atan2(dx, dz);
+    // Reactive priority selector. A completed relocation falls through to
+    // hold/search in the same tick. Exactly one branch owns movement.
+    if (seen) heading = Math.atan2(focusX - p.x, focusZ - p.z);
+    if (pursuing) objective();
+    else if (seen && d < 2.5) {
+      speed = -1.65;
+      mode = contact < rules.reaction ? "notice" : "engage";
+    } else if (!goal || !relocate()) {
+      if (seen) engage();
+      else if (hide > 0) hold();
+      else explore();
+    }
+    function engage() {
       decision -= dt;
       if (decision <= 0) {
         decision = 0.72 + random() * 1.45;
         strafe = random() < 0.32 ? 0 : random() < 0.5 ? -1 : 1;
       }
       // Different preferred distances prevent the group collapsing into one line.
-      const preferred = 7 + (index % 3) * 2.1;
+      const preferred = personality.range;
       speed = d > preferred + 2 ? 1.35 : d < preferred - 3 ? -0.84 : 0;
       side = contact > 1.45 && d < 14 ? strafe * 0.92 : 0;
       if (hit) {
@@ -216,7 +354,8 @@ export function makeBrain(index, home, open, random = Math.random) {
         side = 0;
       }
       mode = contact < rules.reaction ? "notice" : "engage";
-    } else if (!pursuing && !goal && !hide) {
+    }
+    function explore() {
       if (!remember) {
         [tx, tz] = route[patrol];
         look = 0;
@@ -225,15 +364,33 @@ export function makeBrain(index, home, open, random = Math.random) {
       if (dist < 1.05 || look > 0) {
         if (remember) {
           mode = "search";
+          if (!look) scanBase = yaw;
           look += dt;
-          heading = yaw + dt * 1.4 * Math.cos(look * 2);
+          const sweep = look / (1.4 * personality.commitment);
+          heading =
+            scanBase +
+            hand * (sweep < 0.35 ? 0.95 : sweep < 0.8 ? -1.15 : 0.15);
+          if (sweep >= 1) memory.clear(attention);
         } else {
           mode = "patrol";
+          if (still > 0 && !approach) {
+            scanBase = yaw;
+            approach = 1;
+          }
+          heading = scan(scanBase, dt, 1.35);
           still -= dt;
           if (still <= 0) {
             patrol = (patrol + 1) % route.length;
             routeTime = 0;
-            still = 1.2 + random() * 2;
+            still = personality.pause * (0.8 + random());
+            approach = 0;
+            // Vary the next excursion instead of looping over three markers forever.
+            if (patrol === 2)
+              route[2] =
+                patrols[
+                  (index + 1 + Math.floor(random() * (patrols.length - 1))) %
+                    patrols.length
+                ];
           }
         }
       } else {
@@ -245,31 +402,39 @@ export function makeBrain(index, home, open, random = Math.random) {
         field.refresh(tx, tz);
         const next = field.path(p.x, p.z);
         heading = Math.atan2(next.x - p.x, next.z - p.z);
-        speed = remember ? 1.95 : 1.04;
+        speed = Math.min(
+          dist * 1.7,
+          remember ? 2.15 + remember * 1.15 : dist > 6 ? 3.15 : 1.85,
+        );
       }
     }
-    if (pursuing) {
+    function objective() {
       const onPoint = distance < order.radius;
       if (!onPoint || distance > 1.1) {
         field.refresh(order.x, order.z);
         const next = field.path(p.x, p.z);
         const course = Math.atan2(next.x - p.x, next.z - p.z);
         if (!seen) heading = course;
-        const pace = onPoint ? 1.4 : seen ? 2.3 : 3.65;
+        const pace = onPoint ? 1.4 : seen ? 2.3 : distance > 7 ? 4.7 : 3.65;
         speed = Math.cos(course - heading) * pace;
         side = Math.sin(course - heading) * pace;
       } else {
         speed = side = 0;
-        if (!seen) heading = order.look;
+        if (!seen)
+          heading =
+            remember && Math.hypot(tx - p.x, tz - p.z) > 1
+              ? Math.atan2(tx - p.x, tz - p.z)
+              : scan(order.look, dt, 1.25);
       }
-      mode = onPoint ? "occupy" : "contest";
+      mode = order.early ? "rotate" : onPoint ? "occupy" : "contest";
     }
-    if (goal) {
+    function relocate() {
       const dist = Math.hypot(goal.x - p.x, goal.z - p.z);
       goal.life -= dt;
       if (dist < 0.48 || goal.life <= 0) {
         if (dist < 0.48 && goal.safe && !seen) hide = 0.55 + random() * 0.82;
         goal = null;
+        return false;
       } else {
         field.refresh(goal.x, goal.z);
         const next = field.path(p.x, p.z);
@@ -279,31 +444,61 @@ export function makeBrain(index, home, open, random = Math.random) {
         speed = Math.cos(course - heading) * pace;
         side = Math.sin(course - heading) * pace;
         mode = goal.safe ? "relocate" : "shift";
+        return true;
       }
     }
-    if (hide > 0 && !seen) {
+    function hold() {
       speed = side = 0;
       mode = "hold";
       heading = Math.atan2(tx - p.x, tz - p.z);
     }
-    if (!pursuing && seen && d < 2.5) {
-      speed = -1.65;
-      side = 0;
-      heading = Math.atan2(dx, dz);
+    // Keep the travel vector independent of attention. Look into a bend before
+    // the feet change direction, or glance toward a recent cue while rotating.
+    let gaze = heading;
+    if (
+      !seen &&
+      speed > 0 &&
+      !side &&
+      (pursuing || mode === "patrol" || mode === "investigate")
+    ) {
+      const ahead = field.preview(p.x, p.z);
+      const desired =
+        pursuing && remember && Math.hypot(tx - p.x, tz - p.z) > 1
+          ? Math.atan2(tx - p.x, tz - p.z)
+          : scan(
+              Math.atan2(ahead.x - p.x, ahead.z - p.z),
+              dt,
+              mode === "investigate" ? 0.18 : 0.55,
+            );
+      const diff = desired - heading;
+      gaze += clamp(Math.atan2(Math.sin(diff), Math.cos(diff)), -1.2, 1.2);
     }
     speed *= personality.pace;
     side *= personality.pace;
     const gain = 1 - Math.exp(-dt * 8);
     vx += (Math.sin(heading) * speed + Math.cos(heading) * side - vx) * gain;
     vz += (Math.cos(heading) * speed - Math.sin(heading) * side - vz) * gain;
-    if (side && !open(p.x + vx * 0.32, p.z + vz * 0.32, 0.39)) {
+    if (
+      side &&
+      mode === "engage" &&
+      !open(p.x + vx * 0.32, p.z + vz * 0.32, 0.39)
+    ) {
       strafe = -strafe;
       decision = 0.64;
     }
     return {
       vx,
       vz,
-      heading,
+      heading: gaze,
+      source: clue?.source ?? null,
+      destination: goal
+        ? { x: goal.x, z: goal.z }
+        : pursuing
+          ? { x: order.x, z: order.z }
+          : !seen
+            ? { x: tx, z: tz }
+            : null,
+      confidence: remember,
       mode,
       seen,
       signal,
@@ -323,5 +518,5 @@ export function makeBrain(index, home, open, random = Math.random) {
     if (!burst) burst = random() < 0.65 ? 2 : 3;
     return --burst ? 0.145 + random() * 0.075 : (1.3 + random() * 1.18) * rate;
   }
-  return { hear, steer, report, cadence };
+  return { hear, steer, report, cadence, personality };
 }

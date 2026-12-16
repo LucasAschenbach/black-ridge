@@ -11,7 +11,7 @@ const open = (x, z, r) =>
   );
 const world = { open, blocks };
 const rules = { rate: 0.86, reaction: 0.51, accuracy: 1.1 };
-export function simulate(seed, seconds = 300) {
+export function simulate(seed, seconds = 300, trace = null) {
   let state = seed;
   const random = () =>
     (state = (Math.imul(state, 1664525) + 1013904223) >>> 0) / 4294967296;
@@ -28,7 +28,6 @@ export function simulate(seed, seconds = 300) {
         visits: 0,
         idle: 0,
         stuck: 0,
-        modes: new Set(),
       };
       resetBot(a, spawn(team, slot), open, random);
       return a;
@@ -44,15 +43,30 @@ export function simulate(seed, seconds = 300) {
     for (const a of actors) {
       if (a.hp <= 0) {
         a.death += dt;
-        if (a.death >= 3)
+        if (a.death >= 3) {
+          a.mode = null;
           resetBot(a, spawn(a.team, a.slot, ++a.lives), open, random);
+        }
         continue;
       }
       const { x, z } = a.p;
       const { plan, target, hit } = runBot(a, actors, world, dt, rules, random);
       if (!open(a.p.x, a.p.z, 0.38))
         throw Error("Collision at " + JSON.stringify(a.p));
-      a.modes.add(plan.mode);
+      if (trace && (a.mode !== plan.mode || a.source !== plan.source)) {
+        trace({
+          time: +game.seconds.toFixed(2),
+          bot: a.idx,
+          life: a.lives,
+          mode: plan.mode,
+          intent: plan.intent,
+          source: plan.source,
+          confidence: +plan.confidence.toFixed(2),
+          destination: plan.destination,
+        });
+      }
+      a.mode = plan.mode;
+      a.source = plan.source;
       if (game.inside(a.p)) a.visits += dt;
       if (Math.hypot(a.p.x - x, a.p.z - z) < 0.01 && plan.mode === "contest")
         a.idle += dt;
@@ -75,6 +89,16 @@ export function simulate(seed, seconds = 300) {
     worstStall: +Math.max(...actors.map((a) => a.stuck)).toFixed(2),
   };
 }
-if (import.meta.url === pathToFileURL(process.argv[1]).href)
-  for (let i = 1; i <= Number(process.argv[2] || 3); i++)
-    console.log(JSON.stringify(simulate(i)));
+if (import.meta.url === pathToFileURL(process.argv[1]).href) {
+  // npm run simulate -- --trace 7 2   (seed 7, bot 2)
+  if (process.argv[2] === "--trace") {
+    const bot = Number(process.argv[4] ?? 0);
+    const summary = simulate(Number(process.argv[3] ?? 1), 300, (event) => {
+      if (event.bot === bot) console.log(JSON.stringify(event));
+    });
+    console.log(JSON.stringify(summary));
+  } else {
+    for (let i = 1; i <= Number(process.argv[2] || 3); i++)
+      console.log(JSON.stringify(simulate(i)));
+  }
+}

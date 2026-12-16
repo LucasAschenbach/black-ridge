@@ -31,6 +31,7 @@ import {
   spawn,
   resetBot,
   runBot,
+  footstep,
   clearPath,
 } from "./match.js";
 import {
@@ -2199,7 +2200,10 @@ function update(dt) {
       lastHeight = motion.height,
       lastLow = motion.crouch,
       lastVault = motion.vault;
+    const nextStep = motion.nextStep;
     motion.advance(dt, keys, yaw, aim, fire, loading, pos, sounds);
+    if (!trial?.range && !motion.prone && motion.nextStep !== nextStep)
+      footstep(human, actors, blocks, motion.run, motion.crouch > 0.5);
     scopeFocus =
       weapon.scoped && aim && !loading && !swapTime
         ? advanceFocus(scopeFocus, dt, zoom, motion)

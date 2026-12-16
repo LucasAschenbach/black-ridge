@@ -1,6 +1,13 @@
 import { readFileSync } from "node:fs";
 import { Box3, Euler, Ray, Vector3 } from "three";
-import { hardpoint, spawn, orders, resetBot, runBot } from "../match.js";
+import {
+  hardpoint,
+  spawn,
+  orders,
+  resetBot,
+  runBot,
+  footstep,
+} from "../match.js";
 import { resetStats, damage } from "../standings.js";
 import { roster } from "../loadouts.js";
 import { pattern, hitValue } from "../combat.js";
@@ -62,6 +69,7 @@ export class Simulation {
   deploy(a) {
     const p = spawn(a.team, a.slot, a.round ?? 0);
     a.life++;
+    a.plan = null;
     a.death = a.stagger = a.pitch = 0;
     a.lastHit = -999;
     a.contributors.clear();
@@ -216,13 +224,14 @@ export class Simulation {
       if (this.game.owner === a.team && this.game.inside(a.p))
         a.stats.held += step;
       if (!a.player) {
-        const { action, target, hit } = runBot(
+        const { action, target, hit, plan } = runBot(
           a,
           this.actors,
           world,
           step,
           this.rules,
         );
+        a.plan = plan;
         if (action) this.events.push({ kind: "shot", from: a.idx });
         if (hit) this.hurt(a, target, target.player ? this.rules.impact : 22);
         continue;
@@ -260,9 +269,13 @@ export class Simulation {
       }
       a.pitch = i.pitch;
       a.yaw = i.yaw;
+      const { motion } = a.player;
+      const nextStep = motion.nextStep;
       const shot = a.player.advance(i);
       const eye = a.player.eye;
       Object.assign(a.p, { x: eye.x, z: eye.z, eye: eye.y });
+      if (!motion.prone && motion.nextStep !== nextStep)
+        footstep(a, this.actors, blocks, motion.run, motion.crouch > 0.5);
       if (shot) this.shoot(a, shot, i.tick);
     }
     this.history.push({ tick: this.tick, boxes: this.actors.map(bounds) });

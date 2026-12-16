@@ -74,3 +74,61 @@ test("sighting reports expire and motion breaks tracking", () => {
   assert(ai.cadence(1) < 0.25);
   assert(ai.cadence(1) > 1);
 });
+
+test("the last observed motion predicts briefly, then stops at a wall", () => {
+  const ai = makeBrain(
+    0,
+    home,
+    (x) => x < 1.55,
+    () => 0.5,
+  );
+  const step = (x, seen) =>
+    ai.steer(home, 0, { id: 3, x, z: 10 }, seen, false, 0.1, rules);
+  step(0, true);
+  step(1, true);
+  const first = step(-12, false);
+  assert(first.destination.x > 1 && first.destination.x < 1.55);
+  let later;
+  for (let i = 0; i < 8; i++) later = step(22, false);
+  assert(later.destination.x < 1.55);
+  assert(later.confidence < first.confidence);
+  assert(!later.canAct);
+});
+
+test("checking one location leaves an older independent sighting to investigate", () => {
+  const ai = make();
+  const one = { id: 1, x: 4, z: 10 },
+    two = { id: 2, x: -4, z: 10 };
+  ai.steer(home, 0, one, true, false, 0.1, rules);
+  ai.steer(home, 0, two, true, false, 0.1, rules);
+  for (let i = 0; i < 14; i++) ai.steer(two, 0, home, false, false, 0.1, rules);
+  const plan = ai.steer(two, 0, home, false, false, 0.1, rules);
+  assert.equal(plan.source, "sight");
+  assert.deepEqual(plan.destination, { x: 4, z: 10 });
+});
+
+test("radio has travel time and cannot overwrite fresh visual evidence", () => {
+  const ai = make();
+  const tick = (clear = false) =>
+    ai.steer(home, 0, player, clear, false, 0.1, rules);
+  ai.report(9, 3, 0.25);
+  assert.equal(tick().source, null);
+  assert.equal(tick().source, null);
+  assert.equal(tick().source, "report");
+  tick(true);
+  ai.hear(1, 1, 1, true);
+  assert.equal(tick().source, "sight");
+});
+
+test("a moving bot can glance sideways without changing its route", () => {
+  const ai = makeBrain(
+    0,
+    home,
+    () => true,
+    () => 0.9,
+  );
+  const order = { x: 0, z: 12, radius: 2, urgency: 1 };
+  const plan = ai.steer(home, 0, player, false, false, 0.1, rules, null, order);
+  assert.equal(plan.vx, 0);
+  assert(plan.vz > 0 && plan.heading > 0.2);
+});

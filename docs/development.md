@@ -34,6 +34,7 @@ Run `npm run verify` for the headless unit tests and production build. The brows
 | `npm run test:multiplayer` | Vite and local server | Simulation, transport and browser clients |
 | `npm run test:private` | Fresh build served on 2567 | Host permissions, invites, reconnects and rematches |
 | `npm run simulate -- 100` | Node | 100 seeded bot matches with one JSON report per match |
+| `npm run simulate -- --trace 7 2` | Node | Follow bot 2 in seed 7. Each change in behavior or evidence source prints its match time, life, intent, confidence and movement destination. The last line is the match summary. |
 
 ## Hosting a separate server
 

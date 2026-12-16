@@ -61,10 +61,10 @@ export function makeField(open, rebuild = false) {
     if (cache.size >= 64) cache.delete(cache.keys().next().value);
     cache.set(start, dist);
   }
-  function path(x, z) {
+  function path(x, z, steps = 2) {
     let k = index(x, z);
-    // Look two cells ahead, without cutting diagonally through a corner.
-    for (let n = 0; n < 2; n++) {
+    // Movement looks two cells ahead. Gaze can preview farther along the path.
+    for (let n = 0; n < steps; n++) {
       let best = k,
         cost = Infinity;
       for (let i = -1; i <= 1; i++)
@@ -84,5 +84,10 @@ export function makeField(open, rebuild = false) {
     }
     return { x: X(k), z: Z(k) };
   }
-  return { refresh, path, reachable: (x, z) => dist[index(x, z)] >= 0 };
+  return {
+    refresh,
+    path,
+    preview: (x, z) => path(x, z, 6),
+    reachable: (x, z) => dist[index(x, z)] >= 0,
+  };
 }
