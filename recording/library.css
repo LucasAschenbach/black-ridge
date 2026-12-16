@@ -222,8 +222,11 @@
 .recSummary {
   justify-content: space-between;
 }
+#settings #recordings #recLimitRow[hidden] {
+  display: none;
+}
 #settings #recordings .recLimitRow {
-  margin: 14px 0;
+  margin: 14px 0 14px 26px;
 }
 #settings #recordings #recStatus {
   margin: 0;

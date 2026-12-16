@@ -308,12 +308,15 @@
         <section id="recordings" aria-label="Replays" hidden>
           <div id="recBody">
             <label>
-              <input type="checkbox" id="recEnable" aria-describedby="recDescription" />Allow replays
+              <input type="checkbox" id="recEnable" aria-describedby="recDescription" />Enable match replays
             </label>
             <p id="recDescription"></p>
-            <label class="recLimitRow">Keep locally
+            <label>
+              <input type="checkbox" id="recLocal" aria-describedby="recLocalInfo" />Save replays locally
+            </label>
+            <p id="recLocalInfo"></p>
+            <label id="recLimitRow" class="recLimitRow">Storage limit
               <select id="recLimit">
-                <option id="recZero" value="0">Until upload</option>
                 <option value="64" selected>64 MiB</option>
                 <option value="256">256 MiB</option>
                 <option value="1024">1 GiB</option>

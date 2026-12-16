@@ -31,7 +31,7 @@ export function library(onChange) {
     enabled: prefs.enabled ?? true,
     online: !prefs.underage && (prefs.online ?? true),
     underage: prefs.underage === true,
-    limit: [0, 64, 256, 1024].includes(prefs.limit) ? prefs.limit : 64,
+
     uploadURL: "",
   };
   if (
@@ -58,7 +58,14 @@ export function library(onChange) {
     if (dialog.open) refresh();
   });
   $("recEnable").checked = config.enabled;
-  $("recLimit").value = config.limit;
+  // Zero is the previous "Until upload" value. Remember the chosen capacity
+  // separately so switching local saving back on restores it.
+  function restoreRetention(saved) {
+    $("recLocal").checked = saved.limit !== 0;
+    const capacity = saved.limit === 0 ? saved.localLimit : saved.limit;
+    $("recLimit").value = [64, 256, 1024].includes(capacity) ? capacity : 64;
+  }
+  restoreRetention(prefs);
   function apply(trimLimit = false) {
     config.enabled = $("recEnable").checked;
     if (config.underage) config.online = false;
@@ -71,10 +78,16 @@ export function library(onChange) {
     if (!config.online)
       $("recDescription").textContent +=
         " Multiplayer saves just your perspective.";
-    $("recLimit").disabled = !config.enabled;
-    $("recZero").hidden = $("recZero").disabled = !sharing;
-    if (!sharing && $("recLimit").value === "0") $("recLimit").value = "64";
-    config.limit = +$("recLimit").value;
+    if (!sharing) $("recLocal").checked = true;
+    $("recLocal").disabled = !config.enabled || !sharing;
+    const keep = $("recLocal").checked;
+    $("recLocalInfo").textContent = keep
+      ? "Keep your latest matches here for playback."
+      : "Local copies stay here until upload is confirmed.";
+    $("recLimitRow").hidden = !keep;
+    $("recLimit").disabled = !config.enabled || !keep;
+    config.localLimit = +$("recLimit").value;
+    config.limit = keep ? config.localLimit : 0;
     rec.update(trimLimit);
   }
   apply();
@@ -108,8 +121,7 @@ export function library(onChange) {
     config.online = next.online === true;
     config.uploadURL =
       canUpload() && next.uploadURL === endpoint ? endpoint : "";
-    if ([0, 64, 256, 1024].includes(next.limit))
-      $("recLimit").value = next.limit;
+    restoreRetention(next);
     $("replayNotice").hidden = true;
     apply();
     onChange();

@@ -53,7 +53,7 @@ try {
   assert.equal(await p.inputValue("#recLimit"), "64");
   assert.equal(
     await p.locator("#recordings input[type=checkbox]:visible").count(),
-    1,
+    2,
   );
   assert.match(await p.innerText("#recDescription"), /upload/);
   await p.evaluate(() =>
@@ -65,7 +65,7 @@ try {
   await open();
   await replaySettings();
   await p.selectOption("#recLimit", "256");
-  assert(await p.isDisabled("#recZero"));
+  assert(await p.isDisabled("#recLocal"));
   await p.click(".settingsActions button");
   async function match() {
     await p.click("#play");
@@ -93,7 +93,9 @@ try {
   await p.waitForSelector("#recList :text('Uploaded')");
   assert(await p.isHidden("#recCopy"));
   assert.equal(uploads, 1);
-  await p.selectOption("#recLimit", "0");
+  assert.equal(await p.locator('#recLimit option[value="0"]').count(), 0);
+  await p.uncheck("#recLocal");
+  assert(await p.isHidden("#recLimit"));
   await p.click(".settingsActions button");
   const response = p.waitForResponse((r) => r.request().method() === "PUT");
   await match();
@@ -110,7 +112,11 @@ try {
   await tab.click("#options");
   await tab.click("#recOpen");
   assert(await tab.isChecked("#recEnable"));
-  assert.equal(await tab.inputValue("#recLimit"), "0");
+  assert(!(await tab.isChecked("#recLocal")));
+  assert(await tab.isHidden("#recLimit"));
+  await tab.check("#recLocal");
+  await p.waitForSelector("#recLimit:visible");
+  assert.equal(await p.inputValue("#recLimit"), "256");
   await tab.uncheck("#recEnable");
   await p.waitForFunction(() => !document.querySelector("#recEnable").checked);
   await tab.close();
@@ -131,16 +137,34 @@ try {
   );
   await legacy.goto(base);
   await legacy.waitForSelector("#play:enabled", { timeout: 90000 });
-  assert(await legacy.isDisabled("#recZero"));
+  assert(await legacy.isDisabled("#recLocal"));
   assert(await legacy.isHidden("#replayNotice"));
   await legacy.close();
+  await p.evaluate(
+    (url) =>
+      localStorage.setItem(
+        "ridge.recording.v1",
+        JSON.stringify({
+          enabled: true,
+          online: true,
+          uploadURL: url,
+          limit: 0,
+        }),
+      ),
+    endpoint,
+  );
+  await open();
+  await replaySettings();
+  assert(!(await p.isChecked("#recLocal")));
+  await p.check("#recLocal");
+  assert.equal(await p.inputValue("#recLimit"), "64");
   const gpc = await browser.newPage();
   await gpc.addInitScript(() =>
     Object.defineProperty(navigator, "globalPrivacyControl", { value: true }),
   );
   await gpc.goto(base);
   await gpc.waitForSelector("#play:enabled", { timeout: 90000 });
-  assert(await gpc.isDisabled("#recZero"));
+  assert(await gpc.isDisabled("#recLocal"));
   assert.match(await gpc.innerText("#replayMessage"), /this browser/);
   await gpc.close();
   const minor = await browser.newPage();
@@ -160,7 +184,7 @@ try {
   await minor.click("#options");
   await minor.click("#recOpen");
   assert.match(await minor.innerText("#recDescription"), /this browser/);
-  assert(await minor.isDisabled("#recZero"));
+  assert(await minor.isDisabled("#recLocal"));
   console.log(
     "Compact prompt, previous restrictions, cross-tab opt-out and both confirmed upload paths passed.",
   );
