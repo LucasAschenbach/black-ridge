@@ -13,6 +13,16 @@ const patrols = [
   [-25, -10],
 ];
 const clamp = (x, min, max) => Math.min(max, Math.max(min, x));
+// A target near the edge is easier to keep following than to acquire.
+// Neither damage nor proximity grants vision behind the bot.
+export function inView(forward, distance, tracking) {
+  return (
+    distance < 34 && forward > (tracking ? 0.14 : distance < 4 ? 0.24 : 0.45)
+  );
+}
+
+export const lossLifetime = 32;
+
 // Traits belong to a seat for the match. Observations and commitments belong to a life.
 export function makeProfile(random = Math.random) {
   const drive = random(),
@@ -67,7 +77,7 @@ function makeMemory(open) {
     if (!choice) return null;
     const { x, z, vx, vz, source } = choice;
     // Stop extrapolating after a few steps, and never project through a wall.
-    let lead = Math.min(time - choice.time, 0.45);
+    let lead = Math.min(time - choice.time, 0.28);
     for (let t = 0; t < lead; t += 0.06) {
       if (
         !open(
@@ -124,9 +134,10 @@ export function makeBrain(
   personality = makeProfile(random),
 ) {
   const field = makeField(open),
+    travelField = makeField(open),
     memory = makeMemory(open);
   const route = [
-    patrols[index % patrols.length],
+    patrols[(index + Math.floor(random() * 3)) % patrols.length],
     [home.x, home.z],
     patrols[(index + 1 + Math.floor(random() * 5)) % patrols.length],
   ];
@@ -240,13 +251,23 @@ export function makeBrain(
     }
     return yaw + offset;
   }
-  function steer(p, yaw, player, clear, hit, dt, rules, blocked, order = null) {
+  function steer(
+    p,
+    yaw,
+    player,
+    clear,
+    hit,
+    dt,
+    rules,
+    blocked,
+    order = null,
+    travelRoute = undefined,
+  ) {
     const dx = player.x - p.x,
       dz = player.z - p.z,
       d = Math.max(0.001, Math.hypot(dx, dz));
     const forward = (Math.sin(yaw) * dx + Math.cos(yaw) * dz) / d;
-    const seen =
-      clear && (d < 3.6 || forward > (contact ? -0.16 : 0.28) || hit) && d < 34;
+    const seen = clear && inView(forward, d, contact && knownId === player.id);
     if (seen && knownId !== player.id) {
       contact = 0;
       knownId = player.id;
@@ -315,13 +336,13 @@ export function makeBrain(
       }
     }
     lost = seen ? 0 : lost + dt;
-    // One missed frame should not erase the whole reaction. An unseen
-    // opponent still cannot be acted on, even while awareness decays.
-    contact = seen
-      ? Math.min(2, contact + dt)
-      : lost > 0.18
-        ? 0
-        : Math.max(0, contact - dt * 0.9);
+    // Preserve a blink of uninterrupted tracking. After a longer gap,
+    // keep some readiness for this opponent but require fresh aim time.
+    if (seen) contact = Math.min(2, contact + dt);
+    else if (lost > 0.18) {
+      const readiness = 0.65 * Math.max(0, 1 - (lost - 0.18) / 2.2);
+      contact = Math.min(contact, rules.reaction * readiness);
+    } else contact = Math.max(0, contact - dt * 0.9);
 
     let speed = 0,
       heading = yaw,
@@ -399,8 +420,9 @@ export function makeBrain(
           patrol = (patrol + 1) % route.length;
           routeTime = 0;
         }
-        field.refresh(tx, tz);
-        const next = field.path(p.x, p.z);
+        const navigation = remember ? field : travelField;
+        navigation.refresh(tx, tz, remember ? undefined : travelRoute);
+        const next = navigation.path(p.x, p.z);
         heading = Math.atan2(next.x - p.x, next.z - p.z);
         speed = Math.min(
           dist * 1.7,
@@ -411,8 +433,8 @@ export function makeBrain(
     function objective() {
       const onPoint = distance < order.radius;
       if (!onPoint || distance > 1.1) {
-        field.refresh(order.x, order.z);
-        const next = field.path(p.x, p.z);
+        travelField.refresh(order.x, order.z, travelRoute);
+        const next = travelField.path(p.x, p.z);
         const course = Math.atan2(next.x - p.x, next.z - p.z);
         if (!seen) heading = course;
         const pace = onPoint ? 1.4 : seen ? 2.3 : distance > 7 ? 4.7 : 3.65;
@@ -455,13 +477,25 @@ export function makeBrain(
     // Keep the travel vector independent of attention. Look into a bend before
     // the feet change direction, or glance toward a recent cue while rotating.
     let gaze = heading;
+    // Turn all the way back to check a fresh sighting, even while running
+    // toward a point. Only the remembered snapshot can guide this turn.
     if (
+      !seen &&
+      clue?.source === "sight" &&
+      lost <= 1.6 &&
+      Math.hypot(tx - p.x, tz - p.z) > 0.5
+    ) {
+      gaze = Math.atan2(tx - p.x, tz - p.z);
+    } else if (
       !seen &&
       speed > 0 &&
       !side &&
       (pursuing || mode === "patrol" || mode === "investigate")
     ) {
-      const ahead = field.preview(p.x, p.z);
+      const ahead = (mode === "investigate" ? field : travelField).preview(
+        p.x,
+        p.z,
+      );
       const desired =
         pursuing && remember && Math.hypot(tx - p.x, tz - p.z) > 1
           ? Math.atan2(tx - p.x, tz - p.z)
@@ -518,5 +552,22 @@ export function makeBrain(
     if (!burst) burst = random() < 0.65 ? 2 : 3;
     return --burst ? 0.145 + random() * 0.075 : (1.3 + random() * 1.18) * rate;
   }
-  return { hear, steer, report, cadence, personality };
+  function chooseRoute(losses, slot, now) {
+    const bold = random() < 0.18;
+    const caution = bold ? 0.18 : 0.7 + random() * 0.8;
+    return {
+      review: now + 12 + slot,
+      phase: random() * 2 * Math.PI,
+      variance: bold ? 1 : personality.flank ? 7 : 4,
+      danger: losses.map(({ x, z, time, slot: fallen }) => ({
+        x,
+        z,
+        weight:
+          (fallen === slot ? 85 : 38) *
+          caution *
+          (1 - (now - time) / lossLifetime),
+      })),
+    };
+  }
+  return { hear, steer, report, cadence, personality, chooseRoute };
 }

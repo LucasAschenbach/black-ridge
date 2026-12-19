@@ -3,13 +3,15 @@ import assert from "node:assert/strict";
 import {
   spawn,
   footstep,
+  gunshot,
+  zones,
   hardpoint,
   clearPath,
   orders,
   resetBot,
   runBot,
 } from "./match.js";
-import { simulate } from "./tools/simulate.mjs";
+import { simulate, world as sector } from "./tools/simulate.mjs";
 import { makeBrain } from "./bots.js";
 test("point scoring pauses on a contest and splits a rotation exactly", () => {
   const game = hardpoint();
@@ -187,4 +189,136 @@ test("footfalls respect team, pace, crouching and walls", () => {
   assert.equal(heard.length, 0);
   footstep(human, actors, [], 1);
   assert.deepEqual(heard, [[0, 0, 9, true]]);
+});
+
+test("close range and damage do not reveal an enemy behind the bot", () => {
+  const world = { open: () => true, blocks: [] };
+  const bot = { team: 0, idx: 0, p: { id: 0 } };
+  const enemy = { team: 1, hp: 100, p: { id: 1, x: 0, z: -2 } };
+  resetBot(bot, { x: 0, z: 0 }, world.open, () => 0.5);
+  bot.yaw = 0;
+  bot.stagger = 0.15;
+  const tick = () => runBot(bot, [bot, enemy], world, 0.05, { reaction: 0.5 });
+  const first = tick();
+  assert.equal(first.target, null);
+  assert.equal(first.plan.source, null);
+  gunshot(enemy, [bot, enemy], world.blocks);
+  const next = tick();
+  assert.equal(next.plan.source, "sound");
+  assert(!next.plan.seen && !next.action);
+  enemy.p.z = 9;
+  bot.nextLook = 0;
+  assert.equal(tick().target, enemy);
+  world.blocks.push({ x: 0, z: 4, w: 3, d: 0.1, h: 3 });
+  assert.equal(tick().target, null);
+});
+
+test("distant shots are muffled by cover", () => {
+  const heard = [];
+  const shooter = { team: 0, p: { x: 0, z: 0 } };
+  const bot = {
+    team: 1,
+    hp: 100,
+    p: { x: 0, z: 17 },
+    brain: { hear: (...args) => heard.push(args) },
+  };
+  gunshot(shooter, [bot], [{ x: 0, z: 8, w: 3, d: 0.1, h: 3 }]);
+  assert.equal(heard.length, 0);
+  gunshot(shooter, [bot], []);
+  assert.deepEqual(heard, [[0, 0, 17, false]]);
+});
+
+test("Sector 07 pushes vary and avoid a recent loss more often than chance", () => {
+  // Pair identical seeds and spawn points, changing only the loss history.
+  function returns(team, slot, zone, seed, learn) {
+    let state = seed * 701;
+    const random = () =>
+      (state = (Math.imul(state, 1664525) + 1013904223) >>> 0) / 4294967296;
+    const game = hardpoint({ rotation: [zone] });
+    const start = spawn(team, slot),
+      bot = { idx: slot, slot, team, p: { id: slot }, lives: 0 },
+      actors = [bot];
+    function push() {
+      resetBot(bot, start, sector.open, random);
+      const path = [];
+      for (let i = 0; i < 300 && !game.inside(bot.p); i++) {
+        game.tick(0.05, actors);
+        orders(game, actors, sector.open);
+        runBot(bot, actors, sector, 0.05, { reaction: 0.5 }, random);
+        path.push({ ...bot.p });
+      }
+      assert(game.inside(bot.p));
+      return path;
+    }
+    const first = push(),
+      spot = first[Math.floor(first.length * 0.56)];
+    Object.assign(bot.p, spot);
+    bot.hp = 0;
+    bot.lives++;
+    orders(game, actors, sector.open);
+    orders(game, actors, sector.open);
+    assert.equal(game.losses[team].length, 1);
+    assert.equal(game.losses[1 - team].length, 0);
+    if (!learn) game.losses[team].length = 0;
+    game.tick(3, actors);
+    return push().some((p) => Math.hypot(p.x - spot.x, p.z - spot.z) < 2);
+  }
+  let control = 0,
+    repeated = 0,
+    total = 0;
+  for (const zone of zones)
+    for (let team = 0; team < 2; team++)
+      for (let slot = 0; slot < 4; slot++)
+        for (let seed = 1; seed <= 6; seed++) {
+          control += returns(team, slot, zone, seed, false);
+          repeated += returns(team, slot, zone, seed, true);
+          total++;
+        }
+  assert(control < total * 0.9);
+  assert(repeated < control * 0.7);
+  assert(repeated > 0);
+});
+
+test("a dangerous single entrance stays passable and loss history expires", () => {
+  const world = {
+    open: (x, z) => Math.abs(x) < 0.6 && Math.abs(z) < 14,
+    blocks: [],
+  };
+  const game = hardpoint({ rotation: [{ x: 0, z: 10 }] });
+  const bot = { team: 0, idx: 0, p: { id: 0 }, slot: 0 };
+  const actors = [bot];
+  resetBot(bot, { x: 0, z: 0 }, world.open, () => 0.5);
+  orders(game, actors, world.open);
+  bot.hp = 0;
+  orders(game, actors, world.open);
+  resetBot(bot, { x: 0, z: -10 }, world.open, () => 0.5);
+  for (let i = 0; i < 160 && !game.inside(bot.p); i++) {
+    game.tick(0.05, actors);
+    orders(game, actors, world.open);
+    runBot(bot, actors, world, 0.05, { reaction: 0.5 });
+  }
+  assert(game.inside(bot.p));
+  game.tick(33, actors);
+  orders(game, actors, world.open);
+  assert.equal(game.losses[0].length, 0);
+});
+
+test("a second loss warns approaching teammates after a delay", () => {
+  const game = hardpoint(),
+    open = () => true;
+  const actors = [0, 1, 2, 3].map((slot) => {
+    const a = { slot, idx: slot, team: 0, p: { id: slot } };
+    resetBot(a, { x: slot, z: slot === 0 ? 18 : 4 }, open, () => 0.5);
+    return a;
+  });
+  orders(game, actors, open);
+  const approach = actors[0].route,
+    near = actors[1].route;
+  actors[2].hp = actors[3].hp = 0;
+  orders(game, actors, open);
+  assert.equal(actors[0].route, approach);
+  game.tick(2, actors);
+  orders(game, actors, open);
+  assert.equal(actors[0].route.danger.length, 2);
+  assert.equal(actors[1].route, near);
 });

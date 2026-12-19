@@ -7,6 +7,7 @@ import {
   resetBot,
   runBot,
   footstep,
+  gunshot,
 } from "../match.js";
 import { resetStats, damage } from "../standings.js";
 import { roster } from "../loadouts.js";
@@ -177,9 +178,7 @@ export class Simulation {
       struck = new Map();
     a.shots++;
     this.events.push({ kind: "shot", from: a.idx });
-    for (const b of this.actors)
-      if (b.team !== a.team && b.brain && b.hp)
-        b.brain.hear(a.p.x, a.p.z, Math.hypot(a.p.x - b.p.x, a.p.z - b.p.z));
+    gunshot(a, this.actors, blocks);
     pattern(kit.profile, radius, (x, y) => {
       ray.direction.set(x, y, -1).normalize().applyEuler(rot);
       let closest = Infinity,
@@ -209,7 +208,7 @@ export class Simulation {
     this.tick++;
     this.game.tick(step, this.actors);
     if (this.game.tdm) this.game.owner = -1;
-    if (!this.game.tdm) orders(this.game, this.actors, open);
+    orders(this.game, this.actors, open);
     for (const a of this.actors) {
       if (this.game.finished) break;
       if (a.vacant) continue;

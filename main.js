@@ -35,6 +35,7 @@ import {
   resetBot,
   runBot,
   footstep,
+  gunshot,
   clearPath,
 } from "./match.js";
 import {
@@ -1925,13 +1926,7 @@ function shoot() {
   rec.event("shot", -1);
   ammo--;
   shots++;
-  for (const f of foes)
-    if (f.hp > 0 && f.team)
-      f.brain.hear(
-        pos.x,
-        pos.z,
-        Math.hypot(pos.x - f.root.position.x, pos.z - f.root.position.z),
-      );
+  gunshot(human, actors, blocks);
   cool = Math.max(-0.025, cool) + weapon.interval;
   queuedShot = 0;
   const profile = weapon.profile;

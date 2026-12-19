@@ -1,4 +1,4 @@
-import { makeBrain } from "./bots.js";
+import { inView, makeBrain, lossLifetime } from "./bots.js";
 
 export const zones = [
   { name: "Crane Lane", x: 0, z: 0 },
@@ -39,6 +39,7 @@ export function hardpoint({
     zone: rotation[0],
     nextZone: rotation[1] ?? rotation[0],
     runners: [null, null],
+    losses: [[], []],
     radius: 3.25,
     scores: [0, 0],
     owner: -1,
@@ -92,7 +93,45 @@ export function hardpoint({
 // let the team spread out without renegotiating destinations every frame.
 export function orders(game, actors, open) {
   const occupied = [0, 0];
-  for (const a of actors) if (a.hp > 0 && game.inside(a.p)) occupied[a.team]++;
+  // Remember where teammates fell, without revealing the shooter's position.
+  for (const losses of game.losses)
+    while (losses.length && game.seconds - losses[0].time >= lossLifetime)
+      losses.shift();
+  for (const a of actors) {
+    if (a.hp > 0) {
+      if (game.inside(a.p)) occupied[a.team]++;
+    } else if (a.brain && a.route) {
+      const losses = game.losses[a.team];
+      // A second nearby loss warrants a delayed warning. Stagger the
+      // response so the whole squad doesn't change lanes in lockstep.
+      if (
+        losses.some(
+          (l) =>
+            game.seconds - l.time < 10 &&
+            Math.hypot(l.x - a.p.x, l.z - a.p.z) < 5,
+        )
+      ) {
+        for (const ally of actors)
+          if (ally.team === a.team && ally.hp > 0 && ally.route)
+            ally.route.review = Math.min(
+              ally.route.review,
+              game.seconds + 0.7 + 0.35 * ally.slot,
+            );
+      }
+      losses.push({ x: a.p.x, z: a.p.z, slot: a.slot, time: game.seconds });
+      if (losses.length > 16) losses.shift();
+      a.route = null;
+      a.order = null;
+    }
+  }
+  const routeFor = (a) =>
+    a.brain.chooseRoute?.(game.losses[a.team], a.slot, game.seconds);
+  if (game.tdm) {
+    for (const a of actors)
+      if (a.brain && a.hp > 0 && (!a.route || game.seconds >= a.route.review))
+        a.route = routeFor(a);
+    return;
+  }
   // One volunteer per side can leave early, but never the sole occupant.
   // Lock the choice until rotation so crossing paths cannot swap assignments.
   const next = game.nextZone;
@@ -143,6 +182,7 @@ export function orders(game, actors, open) {
         x = zone.x;
         z = zone.z;
       }
+      a.route = routeFor(a);
       a.order = {
         index: game.index,
         early,
@@ -152,7 +192,16 @@ export function orders(game, actors, open) {
         look: approach + Math.PI + (angle - approach) * 0.6,
         changed: true,
       };
-    } else a.order.changed = false;
+    } else {
+      a.order.changed = false;
+      // Finish the final approach instead of turning back at the entrance.
+      if (
+        a.route &&
+        game.seconds >= a.route.review &&
+        Math.hypot(a.p.x - zone.x, a.p.z - zone.z) > 6
+      )
+        a.route = routeFor(a);
+    }
     a.order.urgency =
       early || occupied[a.team] === 0 || game.owner === 2
         ? 1
@@ -169,6 +218,7 @@ export function resetBot(a, p, open, random = Math.random) {
   a.death = a.stagger = a.delay = a.turnRate = 0;
   a.target = null;
   a.order = null;
+  a.route = null;
   a.nextLook = 0;
   a.strideLeft = 1.5;
   const profile =
@@ -198,7 +248,12 @@ export function clearPath(p, q, blocks) {
 // A footfall is a discrete, anonymous cue. Walls muffle it and crouching
 // shortens the audible radius. Both simulations call this on actual steps.
 export function footstep(actor, actors, blocks, run, low = false) {
-  const radius = low ? 3 : 6 + 5 * run;
+  notifySound(actor, actors, blocks, low ? 3 : 6 + 5 * run, true);
+}
+export function gunshot(actor, actors, blocks) {
+  notifySound(actor, actors, blocks, 22, false);
+}
+function notifySound(actor, actors, blocks, radius, step) {
   const { x, z } = actor.p;
   for (const other of actors) {
     if (other.team === actor.team || !other.brain || other.hp <= 0) continue;
@@ -208,7 +263,7 @@ export function footstep(actor, actors, blocks, run, low = false) {
       (d > radius * 0.55 && !clearPath(other.p, actor.p, blocks))
     )
       continue;
-    other.brain.hear(x, z, d, true);
+    other.brain.hear(x, z, d, step);
   }
 }
 export function runBot(a, actors, world, dt, rules, random = Math.random) {
@@ -230,11 +285,7 @@ export function runBot(a, actors, world, dt, rules, random = Math.random) {
       const cost = d * (other === a.target ? 0.76 : 1);
       if (cost >= best || d >= 34) continue;
       const forward = dx * Math.sin(a.yaw) + dz * Math.cos(a.yaw);
-      if (
-        d > 3.6 &&
-        forward < d * (other === a.target ? -0.16 : 0.28) &&
-        !a.stagger
-      )
+      if (!inView(forward / Math.max(d, 0.001), d, other === a.target))
         continue;
       if (clearPath(p, other.p, blocks)) {
         chosen = other;
@@ -243,20 +294,22 @@ export function runBot(a, actors, world, dt, rules, random = Math.random) {
     }
     a.target = chosen;
   }
+  if (a.target && !clearPath(p, a.target.p, blocks)) a.target = null;
   const target = a.target;
   const q = target?.p ?? p;
-  const clear = !!target && target.hp > 0 && clearPath(p, q, blocks);
   const plan = a.brain.steer(
     p,
     a.yaw,
     q,
-    clear,
+    !!target,
     a.stagger > 0,
     dt,
     rules,
     (x, z) => !clearPath({ x, z }, q, blocks),
     a.order,
+    a.route,
   );
+  if (!plan.seen) a.target = null;
   if (plan.signal) {
     let nearest = null,
       range = 12;
@@ -269,7 +322,11 @@ export function runBot(a, actors, world, dt, rules, random = Math.random) {
         nearest = ally;
       }
     }
-    nearest?.brain.report(q.x, q.z, 0.3 + random() * 0.45);
+    nearest?.brain.report(
+      q.x + (random() - 0.5) * 2,
+      q.z + (random() - 0.5) * 2,
+      0.3 + random() * 0.45,
+    );
   }
   const move = (dx, dz) => {
     if (open(p.x + dx, p.z, 0.38)) p.x += dx;
@@ -283,7 +340,7 @@ export function runBot(a, actors, world, dt, rules, random = Math.random) {
     const dx = other.p.x - p.x,
       dz = other.p.z - p.z,
       d = Math.hypot(dx, dz);
-    if (d <= 0 || d >= 1.55) continue;
+    if (d <= 0 || d >= 1.55 || !clearPath(p, other.p, blocks)) continue;
     const nx = dx / d,
       nz = dz / d;
     const shift = nx * plan.vx + nz * plan.vz > 0.3 ? (1.55 - d) * 1.5 : 0;
@@ -308,8 +365,9 @@ export function runBot(a, actors, world, dt, rules, random = Math.random) {
   const action = plan.canAct && distance < 31 && a.delay <= 0;
   let hit = false;
   if (action) {
+    gunshot(a, actors, blocks);
     a.delay = a.brain.cadence(rules.rate);
     hit = random() < (0.61 - distance * 0.011) * rules.accuracy * plan.tracking;
   }
-  return { plan, target, action, hit, gap };
+  return { plan, target: a.target, action, hit, gap };
 }

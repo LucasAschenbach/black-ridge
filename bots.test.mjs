@@ -132,3 +132,45 @@ test("a moving bot can glance sideways without changing its route", () => {
   assert.equal(plan.vx, 0);
   assert(plan.vz > 0 && plan.heading > 0.2);
 });
+
+test("a recent sighting behind a push gets a full look back without stopping", () => {
+  const ai = make(),
+    order = { x: 0, z: 12, look: 0, radius: 2, urgency: 1 };
+  const tick = (yaw, x, clear) =>
+    ai.steer(
+      home,
+      yaw,
+      { id: 5, x, z: -10 },
+      clear,
+      false,
+      0.05,
+      rules,
+      null,
+      order,
+    );
+  tick(Math.PI, 0, true);
+  for (let i = 0; i < 20; i++) {
+    const plan = tick(0, 9, false);
+    assert(plan.vz > 0 && Math.abs(plan.heading) > 3);
+    assert(!plan.canAct && !plan.seen);
+  }
+  let later;
+  for (let i = 0; i < 20; i++) later = tick(0, 9, false);
+  assert(Math.abs(later.heading) < 1.3);
+});
+
+test("reacquiring a familiar opponent still needs aim time and the advantage fades", () => {
+  function delay(gap, id) {
+    const ai = make();
+    const tick = (clear, id) =>
+      ai.steer(home, 0, { ...player, id }, clear, false, 0.05, rules);
+    for (let i = 0; i < 20; i++) tick(true, 1);
+    for (let i = 0; i < gap; i++) assert(!tick(false, 1).canAct);
+    for (let i = 1; i <= 20; i++) if (tick(true, id).canAct) return i;
+    assert.fail("never reacquired");
+  }
+  const quick = delay(12, 1),
+    fresh = delay(12, 2);
+  assert(quick > 1 && quick < fresh);
+  assert.equal(delay(60, 1), fresh);
+});

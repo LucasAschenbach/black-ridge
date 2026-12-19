@@ -9,7 +9,7 @@ const open = (x, z, r) =>
     (b) =>
       b.h > 0 && Math.abs(x - b.x) < r + b.w && Math.abs(z - b.z) < r + b.d,
   );
-const world = { open, blocks };
+export const world = { open, blocks };
 const rules = { rate: 0.86, reaction: 0.51, accuracy: 1.1 };
 export function simulate(seed, seconds = 300, trace = null) {
   let state = seed;
