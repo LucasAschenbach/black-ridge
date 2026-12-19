@@ -361,4 +361,39 @@ export function markings(yard) {
     }
     distress(g, 4100);
   });
+
+  // The turbine foundation was marked before the new feed was installed.
+  const stencil = stamp((g) => {
+    g.fillStyle = "#e0c378";
+    g.font = "900 118px sans-serif";
+    g.fillText("T – 04", 22, 151, 430);
+    g.font = "bold 44px monospace";
+    g.fillText("CLOSE INLET", 28, 220);
+    g.fillRect(22, 241, 436, 8);
+    g.clearRect(285, 0, 6, 230);
+    g.clearRect(40, 0, 5, 178);
+    distress(g, 9500);
+  });
+  stencil(9.05, 0.31, -8.554, 0.97, 0.49, 0);
+  stencil(11.93, 0.31, -10.65, 0.91, 0.46, Math.PI / 2);
+  const warning = stamp((g) => {
+    g.fillStyle = "#312e28";
+    g.fillRect(4, 4, 504, 312);
+    g.fillStyle = "#d4cdbc";
+    g.fillRect(12, 12, 488, 296);
+    g.fillStyle = "#952c1c";
+    g.fillRect(23, 21, 466, 88);
+    g.fillStyle = "#ebe0cf";
+    g.font = "900 76px sans-serif";
+    g.fillText("DANGER", 61, 95);
+    g.fillStyle = "#201e19";
+    g.font = "900 48px sans-serif";
+    g.fillText("HIGH VOLTAGE", 42, 175);
+    g.font = "bold 33px sans-serif";
+    g.fillText("ISOLATE BEFORE", 100, 225);
+    g.fillText("SERVICING", 152, 270);
+    distress(g, 3200);
+  });
+  for (const z of [-9.99, -4.01])
+    warning(18.737, 1.58, z, 0.45, 0.278, -Math.PI / 2);
 }

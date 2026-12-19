@@ -1,3 +1,4 @@
+import { paintLine, serviceMarkings } from "./floor-paint.js";
 import { controller } from "./gamepad.js";
 import { library } from "./recording/library.js";
 import { body, decision } from "./recording/schema.js";
@@ -26,6 +27,8 @@ import { weaponProfile } from "./interface.js";
 import { markings } from "./markings.js";
 import { overgrowth } from "./overgrowth.js";
 import { loadLighting, applyLighting } from "./irradiance.js";
+import { captureHall, lightWeapon, loadHall } from "./hall-light.js";
+import { serviceBay } from "./hall-detail.js";
 import { roof, spillway, turbine } from "./powerhouse.js";
 import {
   hardpoint,
@@ -46,6 +49,7 @@ import {
   difficulty,
   clockText,
 } from "./lobby.js";
+import { siteWorks, cargoDetail, cargoFinish, siteLabels } from "./site-works.js";
 import { scenery, footprints, refinery } from "./district.js";
 import { yardDetail } from "./yardDetail.js";
 import { evening, skyYaw, sunlight, puddles } from "./daylight.js";
@@ -279,7 +283,10 @@ const loadingAssets = loadAssets(renderer, (fraction) => {
       ? "Preparing scene"
       : "Loading sector  /  " + Math.floor(fraction * 100) + "%";
 });
-const loader = new T.TextureLoader();
+// Include the surface textures in the one-time reflection capture.
+const surfaces = new T.LoadingManager();
+const surfacesReady = new Promise((resolve) => (surfaces.onLoad = resolve));
+const loader = new T.TextureLoader(surfaces);
 function texture(file, r = 1, normal = false) {
   const t = loader.load("/" + file + ".jpg");
   if (!normal) t.colorSpace = T.SRGBColorSpace;
@@ -380,8 +387,7 @@ const yard = group(world),
   blocks = [],
   metal = 0x39444b,
   dark = 0x202932,
-  gold = 0xe59a26,
-  white = 0xdcd9c8;
+  gold = 0xe59a26;
 function surface(name, color, metalness, repeat = 1) {
   const prefix = "assets/" + name + "_";
   return new T.MeshStandardMaterial({
@@ -415,7 +421,7 @@ const glass = new T.MeshStandardMaterial({
 mats.set(0x49616e, glass);
 const wall = new T.MeshStandardMaterial({
   map: texture("concrete_wall_004diff"),
-  normalMap: texture("concrete_wall_004nor_gl"),
+  normalMap: texture("concrete_wall_004nor_gl", 1, true),
 });
 // Rain streaks, grime at wall bases and dirt caught below overhangs.
 wall.onBeforeCompile = (shader) => {
@@ -463,11 +469,11 @@ wall.onBeforeCompile = (shader) => {
 };
 const road = new T.MeshStandardMaterial({
   map: texture("asphalt_02diff", 14),
-  normalMap: texture("asphalt_02nor_gl", 14),
+  normalMap: texture("asphalt_02nor_gl", 14, true),
   color: 0xbec3c7,
   roughness: 0.7,
 });
-const reflections = weatherRoad(road);
+const reflections = weatherRoad(road, texture);
 const animateAir = atmosphere(world);
 function solid(c, x, y, z, w, h, d) {
   blocks.push({ x, z, w: w / 2, d: d / 2, h: y + h / 2 });
@@ -513,9 +519,9 @@ for (const side of [-1, 1]) {
   solid(wall, -6, 2, side * 24, 55, 4, 1);
   for (let i = -22; i < 24; i += 4) {
     if (side < 0) box(yard, metal, side * 32.5, 4.5, i, 0.08, 1.5, 0.08);
-    box(yard, stripe, side * 3.65, 0.004, i, 0.11, 0.007, 3.94);
+    paintLine(side * 3.65, i, 0.11, 3.94);
     if (side < 0 || i > 0 || i < -13)
-      box(yard, white, side * 9, 0.004, i, 10, 0.007, 0.07);
+      paintLine(side * 9, i, 10, 0.07, 0, true);
   }
   for (let j = 0; j < 4; j++)
     if (side < 0)
@@ -589,10 +595,12 @@ function surfaceContainer(c) {
   const material = sheet.clone();
   material.color.set(c).multiplyScalar(2.35);
   material.metalness = 0.18;
+  cargoFinish(material, paint.map);
   return material;
 }
 function container(x, z, c) {
-  mats.set(c, surfaceContainer(c));
+  if (!mats.has(c)) mats.set(c, surfaceContainer(c));
+  cargoDetail({ yard, box, rod, metal, dark, paint, sheet }, x, z, c);
   solid(c, x, 1.48, z, 6.2, 2.96, 2.65);
   for (let i = -3; i <= 3; i += 0.24)
     box(yard, c, x + i, 1.5, z, 0.105, 2.8, 2.76);
@@ -636,7 +644,7 @@ for (const z of [-9, 9]) {
 for (const x of [-31, -21]) {
   box(yard, metal, x, 6.64, 0, 0.52, 0.48, 19);
   for (let z = -21; z < 23; z += 2)
-    box(yard, stripe, x, 0.007, z, 0.09, 0.01, 1.55);
+    paintLine(x, z, 0.09, 1.55);
 }
 for (const x of [-28, -26, -24])
   rod(yard, metal, [x, 6.92, -9.6], [x, 6.92, 9.6], 0.28, 16);
@@ -901,17 +909,9 @@ for (const x of [-20, -16])
     0,
     0,
   );
-const wornPaint = new T.MeshStandardMaterial({
-  color: 0xc9c5b9,
-  map: texture("concrete_wall_004diff", 1),
-  transparent: true,
-  opacity: 0.56,
-  depthWrite: false,
-});
-for (const z of [3, -7]) {
+for (const z of [3, -7])
   for (let i = -5; i <= 5; i++)
-    box(yard, wornPaint, i * 0.62, 0.006, z, 0.32, 0.006, 2.18);
-}
+    paintLine(i * 0.62, z, 0.32, 2.18, 0, true);
 for (const x of [-2.95, 2.95]) {
   for (const z of [-14, 0, 14]) {
     box(yard, metal, x, 0.014, z, 0.45, 0.02, 0.99);
@@ -922,8 +922,7 @@ for (const x of [-2.95, 2.95]) {
 for (const side of [-1, 1]) {
   for (let i = -3; i <= 3; i++) {
     const z = 18 + i * 0.42;
-    box(yard, stripe, side * 3.28, 0.009, z, 0.66, 0.01, 0.14).rotation.y =
-      side * 0.7;
+    paintLine(side * 3.28, z, 0.66, 0.14, side * 0.7);
   }
 }
 refinery({ yard, box, rod, metal, gold, dark });
@@ -932,6 +931,10 @@ footprints(blocks);
 tankFarm({ yard, box, rod, metal, dark, gold, surface, label });
 overgrowth(yard);
 markings(yard);
+siteWorks({ yard, box, rod, metal, dark, gold, paint, sheet, wall, label, surface });
+siteLabels(yard);
+serviceMarkings();
+serviceBay({ yard, box, rod, metal, gold, sheet, wall });
 combine(yard);
 litter(world);
 interior(world);
@@ -1016,7 +1019,7 @@ function soldier(x, z) {
 function populate() {
   for (const [name, transforms] of Object.entries(scenery))
     placeModels(props, name, transforms);
-  placeModels(props, "forklift", vehicles);
+  placeModels(props, "forklift", vehicles, paint.map);
   placeModels(props, "portable_generator", generators);
   placeModels(props, "overhead_crane", [[0, 5.7, -6, 13.8, 5, 4.3, 0]]);
   placeModels(props, "exterior_aircon_unit", [
@@ -3000,7 +3003,10 @@ function frame(now) {
     $("focusArc").style.strokeDashoffset = String(1 - scopeFocus);
     $("scope").classList.toggle("ready", scopeFocus >= 1);
   }
-  if (!scoped && !respawn) renderer.render(hands, view);
+  if (!scoped && !respawn) {
+    lightWeapon(hands, camera.position);
+    renderer.render(hands, view);
+  }
   if (active && (!network || network.latest))
     rec.sample(elapsed, readRecording);
   drawVisor({
@@ -3036,7 +3042,7 @@ Promise.all([
   loadingAssets,
   skyReady,
   yardDetail(props, renderer),
-  loadLighting(),
+  Promise.all([loadLighting(), loadHall(), surfacesReady]),
   localTools ? import("./workshop.js") : null,
 ])
   .then(([, , , , devModule]) => {
@@ -3047,6 +3053,7 @@ Promise.all([
     reset(true);
     cast.visible = false;
     portrait = showcase(renderer, world, camera);
+    captureHall(renderer, world);
     cast.visible = true;
     refreshSun = cacheSun(renderer, sun, cast, pool);
     cull = createCulling(world, pool);

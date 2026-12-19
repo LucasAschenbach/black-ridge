@@ -65,6 +65,8 @@ export function puddles(world, renderer, road, uniforms) {
     dir = new T.Vector3(),
     size = new T.Vector2();
   const target = new T.WebGLRenderTarget(2, 2, {
+    generateMipmaps: true,
+    minFilter: T.LinearMipmapLinearFilter,
     type: renderer.extensions.has("EXT_color_buffer_float")
       ? T.HalfFloatType
       : T.UnsignedByteType,
@@ -83,7 +85,7 @@ export function puddles(world, renderer, road, uniforms) {
       return;
     }
     renderer.getDrawingBufferSize(size);
-    const ratio = Math.min(0.38, 720 / size.x);
+    const ratio = Math.min(0.48, 900 / size.x);
     const width = Math.ceil(size.x * ratio),
       height = Math.ceil(size.y * ratio);
     const now = uniforms.waterTime.value;

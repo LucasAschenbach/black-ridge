@@ -1,6 +1,6 @@
 // Static scenery fitted to level coordinates. Instances with walkable access
 // share footprints with the player, navigation field and overhead map.
-export const scenery = {
+const layout = {
   covered_car: [
     [-17.8, 0, -20.9, 1.86, 1.48, 4.45, Math.PI / 2],
     [17.85, 0, 10.65, 1.92, 1.53, 4.5, 0],
@@ -15,13 +15,13 @@ export const scenery = {
     [19.02, 0, -15.52, 0.61, 0.67, 0.55, 0.3],
     [-18.1, 0, 13.55, 0.52, 0.55, 0.44, 0.2],
   ],
-  street_lamp_01: [
+  floodlights: [
     [-19.92, 0, 17, 1.12, 6.2, 0.61, 0],
     [19.87, 0, 2, 1.12, 6.2, 0.61, Math.PI],
     [19.91, 0, 18, 1.1, 6.2, 0.61, Math.PI],
     [-19.91, 0, -11, 1.1, 6.2, 0.61, 0],
-    [-3.7, 0, 22.99, 1.1, 6.2, 0.61, -Math.PI / 2],
-    [4.7, 0, -23, 1.1, 6.2, 0.61, Math.PI / 2],
+    [-3.7, 0, 22.99, 1.1, 6.2, 0.61, Math.PI / 2],
+    [4.7, 0, -23, 1.1, 6.2, 0.61, -Math.PI / 2],
   ],
   security_light: [
     [-6.8, 4.3, 6.3, 0.44, 0.67, 0.48, Math.PI / 2],
@@ -52,8 +52,11 @@ export const scenery = {
   ],
   rollershutter_door: [[-5, 0, -14.83, 5.25, 4.34, 0.34, 0]],
 };
+// Keep the procedural masts in the original collision order, while
+// only sending the imported meshes to the GLTF loader.
+export const { floodlights, ...scenery } = layout;
 export function footprints(blocks) {
-  for (const [name, instances] of Object.entries(scenery)) {
+  for (const [name, instances] of Object.entries(layout)) {
     if (name === "water_manhole_cover") continue;
     for (const [x, y, z, w, h, d, a] of instances) {
       if (y > 3) continue;

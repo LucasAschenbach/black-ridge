@@ -1,3 +1,4 @@
+import { parkLift, liftFinish } from "./forklift.js";
 import { flintFinish } from "./patina.js";
 import { outfit } from "./outfitting.js";
 import { scenery } from "./district.js";
@@ -32,6 +33,9 @@ const names = [
 const models = new Map();
 export async function loadAssets(renderer, onProgress) {
   let completed = 0;
+  const liftBake = fetch("/lift.bin")
+    .then((r) => (r.ok ? r.arrayBuffer() : null))
+    .catch(() => null);
   const ktx = new KTX2Loader()
     .setTranscoderPath("/basis/")
     .detectSupport(renderer);
@@ -91,6 +95,8 @@ export async function loadAssets(renderer, onProgress) {
         head.add(new T.Mesh(geom, original.material));
         original.removeFromParent();
       }
+      if (name === "forklift")
+        model.scene = parkLift(model.scene, await liftBake);
       models.set(name, model);
       onProgress(++completed / names.length);
     }),
@@ -117,13 +123,15 @@ export async function loadAssets(renderer, onProgress) {
 }
 
 // Fit scanned objects to the same volumes used by movement and ray casting.
-export function placeModels(parent, name, transforms) {
+export function placeModels(parent, name, transforms, oxide) {
   const source = models.get(name).scene;
   const bounds = new T.Box3().setFromObject(source);
   const size = bounds.getSize(new T.Vector3()),
     center = bounds.getCenter(new T.Vector3());
   source.traverse((o) => {
     if (!o.isMesh) return;
+    if (name === "forklift" && o.geometry.hasAttribute("exposurePair"))
+      liftFinish(o.material, oxide, bounds);
     // A tiny beacon or dial with physical transmission forces Three to
     // render every opaque object again, even in the puddle reflection.
     // Keep the roughness and environment highlights on these glass inserts.

@@ -1,3 +1,4 @@
+import { finishSlab, paintLine } from "./floor-paint.js";
 import * as T from "three";
 
 const textureLoader = new T.TextureLoader();
@@ -117,22 +118,20 @@ export function fitWarehouse(
     color: 0x373431,
     roughness: 0.95,
   });
-  for (const dz of [-4, 0, 4]) beam(joint, x, 0.036, z + dz, w, 0.001, 0.016);
-  for (const dx of [-3, 3]) beam(joint, x + dx, 0.036, z, 0.018, 0.001, d);
-  for (const k of [-1, 1]) {
-    for (let i = 0; i < 5; i++) {
-      const line = beam(
-        stripe,
+  if (warm) {
+    finishSlab(concrete);
+    for (const dz of [-4, 0, 4]) beam(joint, x, 0.036, z + dz, w, 0.001, 0.016);
+    for (const dx of [-3, 3]) beam(joint, x + dx, 0.036, z, 0.018, 0.001, d);
+  }
+  for (const k of [-1, 1])
+    for (let i = 0; i < 5; i++)
+      paintLine(
         x + 0.14 + 0.42 * i,
-        0.038,
         z + k * (d * 0.5 - 0.72),
         0.15,
-        0.003,
         0.68,
+        k * 0.52,
       );
-      line.rotation.y = k * 0.52;
-    }
-  }
   // Corrugated inner lining on the blind wall, with a painted curb and
   // regularly spaced steel uprights that break up the large flat surface.
   const blindWall = x - side * (w / 2 - t);
@@ -154,11 +153,19 @@ export function fitWarehouse(
   }
   // Loading lanes run into each bay and terminate before the dock edge.
   for (const k of [-1, 1]) {
-    beam(stripe, x + k * (w / 2 - 0.38), 0.044, z, 0.07, 0.012, d - 1.2);
-    beam(metal, x + k * (w / 2 - 0.22), 0.055, z, 0.06, 0.018, d - 1.2);
+    paintLine(x + k * (w / 2 - 0.38), z, 0.07, d - 1.2);
+    beam(
+      metal,
+      x + k * (w / 2 - 0.22),
+      warm ? 0.0445 : 0.009,
+      z,
+      0.06,
+      0.018,
+      d - 1.2,
+    );
   }
   for (const k of [-1, 1]) {
-    beam(stripe, x + 1 + k * 1.72, 0.041, z, 0.09, 0.01, d);
+    paintLine(x + 1 + k * 1.72, z, 0.09, d);
   }
   if (warm)
     for (const k of [-1, 1]) {

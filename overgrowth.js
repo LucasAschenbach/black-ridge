@@ -139,4 +139,85 @@ export function overgrowth(yard) {
       );
     }
   }
+  // Windblown ivy has taken root along two broken transoms. Fold the
+  // pointed blades down their midribs so they catch the low western sky.
+  const blade = new T.BufferGeometry();
+  const outline = [
+    [0, 0.15],
+    [0.3, 0.46],
+    [0.36, 0.2],
+    [0.62, 0.12],
+    [0.32, -0.13],
+    [0.28, -0.35],
+    [0, -0.8],
+    [-0.28, -0.35],
+    [-0.32, -0.13],
+    [-0.62, 0.12],
+    [-0.36, 0.2],
+    [-0.3, 0.46],
+  ];
+  blade.setAttribute(
+    "position",
+    new T.Float32BufferAttribute(
+      [0, 0, 0.108, ...outline.flatMap(([x, y]) => [x, y, -y * y * 0.19])],
+      3,
+    ),
+  );
+  blade.setAttribute(
+    "uv",
+    new T.Float32BufferAttribute(
+      [
+        0.5,
+        0.5,
+        ...outline.flatMap(([x, y]) => [0.5 + x * 0.8, 0.62 + y * 0.74]),
+      ],
+      2,
+    ),
+  );
+  blade.setIndex(
+    outline.flatMap((_, i) => [0, 1 + ((i + 1) % outline.length), i + 1]),
+  );
+  blade.computeVertexNormals();
+  for (const [x, y, z, span, count] of [
+    [8.9, 7.53, -12.78, 1.35, 12],
+    [15.9, 7.53, -12.73, 0.91, 9],
+    [7.2, 4.59, -12.68, 0.74, 7],
+    [17.31, 5.02, -2.62, 0.8, 8],
+    [10.78, 6.78, -1.23, 0.9, 9],
+  ]) {
+    for (let i = 0; i < count; i++) {
+      const len = 0.21 + rand() ** 1.5 * 1.86;
+      const start = x + (rand() - 0.5) * span,
+        drift = rand() - 0.5;
+      const points = [];
+      for (let j = 0; j <= 8; j++) {
+        const t = j / 8;
+        points.push(
+          new T.Vector3(
+            start + drift * t + Math.sin(7 * t + i) * 0.047,
+            y + 0.12 - len * t,
+            z + Math.sin(4 * t + i * 0.56) * 0.057,
+          ),
+        );
+      }
+      const path = new T.CatmullRomCurve3(points);
+      yard.add(new T.Mesh(new T.TubeGeometry(path, 9, 0.0085, 4), stemMat));
+      for (let j = 0; j < len * 17; j++) {
+        const t = j / (len * 17),
+          p = path.getPoint(t),
+          a = (j % 2 ? 1 : -1) * (0.46 + rand() * 0.91);
+        const size = (0.083 + rand() * 0.084) * (1.12 - 0.46 * t);
+        const o = new T.Mesh(blade, greens[Math.floor(rand() * greens.length)]);
+        o.position.copy(p);
+        o.rotation.set(
+          rand() - 0.8,
+          rand() * 1.9 - 0.94 + (z > -2 ? Math.PI : 0),
+          a,
+        );
+        o.scale.setScalar(size);
+        o.translateY(-size * 0.21);
+        yard.add(o);
+      }
+    }
+  }
 }

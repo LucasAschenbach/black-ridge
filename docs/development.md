@@ -46,15 +46,17 @@ Run `sh multiplayer/stage-server.sh` to create a temporary Docker build context.
 
 ### Rebuild the light volume
 
-With Vite running on port 5173, Chrome installed and Blender on the path, run the following from the project root after structural edits. The geometry exporter uses a test-only script injected into Chrome. Blender uses the exported triangle coordinates directly with Y up.
+After structural edits, rebuild both [lighting assets](turbine-lighting.md) using the native baker. Install Chrome and Clang, then run these commands from the project root. The exporter starts a local Vite server and requires the checked-in lighting files to launch the game.
 
 ```sh
-BAKE=1 node tools/survey.mjs export
-blender -b --factory-startup --python-exit-code 1 --python tools/bake.py
-cp /tmp/lighting.bin public/lighting.bin
+clang++ -O3 -std=c++17 -pthread tools/hall-bake.cpp -o /tmp/bake-ridge
+EXPORT=1 YARD=1 node tools/hall-study.mjs previews/map-bake export-only
+/tmp/bake-ridge previews/map-bake/yard.f32 public/lighting.bin --yard
+/tmp/bake-ridge previews/map-bake/yard.f32 public/hall.bin
+YARD=1 node tools/hall-study.mjs previews/map-after
 ```
 
-The two intermediate files live under `/tmp` and are shared between runs. Run one bake at a time. The shipped binary is 960,000 bytes. The browser does not need Blender.
+The previous Blender script outputs the legacy volume layout. The current renderer needs the full yard volume and floor chart in one file. Rebuild the fixture samples in `setupLights` when moving the corresponding lights in `site-works.js`.
 
 ## Captures
 

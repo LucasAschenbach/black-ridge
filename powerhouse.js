@@ -1,3 +1,4 @@
+import { paintLine } from "./floor-paint.js";
 import * as T from "three";
 
 // Upper structure is open between the trusses. Mullions cast real shadows.
@@ -34,6 +35,7 @@ export function roof(
   // Low-frequency water marks continue across the mullions. Dust gathers
   // at the edges of each individual pane and varies with viewing angle.
   glass.onBeforeCompile = (shader) => {
+    shader.uniforms.depositMap = { value: sheet.map };
     shader.uniforms.dirtMap = { value: wall.map };
     shader.vertexShader =
       "varying vec2 paneUV; varying vec3 panePoint;\n" +
@@ -44,7 +46,7 @@ export function roof(
       paneUV=uv; panePoint=position;`,
       );
     shader.fragmentShader =
-      "uniform sampler2D dirtMap; varying vec2 paneUV; varying vec3 panePoint;\n" +
+      "uniform sampler2D dirtMap, depositMap; varying vec2 paneUV; varying vec3 panePoint;\n" +
       shader.fragmentShader.replace(
         "#include <opaque_fragment>",
         `
@@ -56,6 +58,21 @@ export function roof(
       float dirt=clamp(rim*.62+smoothstep(.19,.66,stain*.6+runs*.4),0.,1.);
       diffuseColor.a=.105+.42*dirt;
       outgoingLight=mix(outgoingLight,vec3(.33,.3,.24),dirt*.39);
+      {
+        // Caked salts on the lower edges, with narrow paths scoured by rain.
+        vec2 st=panel*vec2(.31,.28);
+        float dust=texture2D(depositMap,st).g;
+        float trail=texture2D(depositMap,st*vec2(4.,.55)).r;
+        float crust=texture2D(dirtMap,panel*.77).r;
+        float lip=exp(-9.*fract((panel.y-4.55)/(panePoint.x>0.?.738:1.0325)));
+        float pane=fract(sin(dot(floor(panel*vec2(1.23,1.35)),vec2(15.17,71.8)))*215.4);
+        float scale=smoothstep(.15,.41,dust*.57+trail*.22+.26*rim+.21*lip+crust*.58+pane*.104);
+        float film=smoothstep(.07,.46,stain*.36+crust*.33+runs*.31);
+        vec3 soot=vec3(.026,.034,.036)+dust*.11;
+        vec3 haze=vec3(.52,.56,.58)+vec3(1.,.79,.44)*film;
+        outgoingLight=mix(haze,soot,scale);
+        diffuseColor.a=clamp(.17+film*.24+.84*scale,0.,.97);
+      }
       #include <opaque_fragment>`,
       );
   };
@@ -182,7 +199,29 @@ export function spillway({
   surface,
 }) {
   const b = (...a) => box(yard, ...a);
-  const enamel = surface("rusty_metal_03", 0x709ca4, 0.36, 3);
+  const enamel = surface("rusty_metal_03", 0xaebcc3, 0.23, 3);
+  enamel.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace(
+      "#include <map_fragment>",
+      `
+      vec2 q=lightPosition.zy;
+      float patina=texture2D(map,q*vec2(.36,.8)).r;
+      float chipped=texture2D(map,q*vec2(2.24,.52)).g;
+      diffuseColor.rgb*=.47+.62*patina;
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.14,.052,.021),smoothstep(.18,.44,chipped));
+      diffuseColor.rgb*=.72+.28*smoothstep(.5,1.5,q.y);
+      float joint=abs(fract((q.x+1.)/3.+.5)-.5)*3.;
+      float stripe=1.-smoothstep(.043,.051,abs(joint-.31));
+      float crust=texture2D(map,q*vec2(.73,.58)).r;
+      float collar=exp(-joint*4.2);
+      float rim=clamp((lightPosition.x-25.75)*4.,0.,1.);
+      diffuseColor.rgb*=mix(vec3(.48,.65,.59),vec3(.16,.18,.16),rim);
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.121,.042,.016),smoothstep(.16,.45,crust*.84+collar*.25));
+      diffuseColor.rgb*=1.-collar*.74;
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.63,.39,.081),stripe*.73*(1.-chipped));
+    `,
+    );
+  };
   blocks.push({ x: 26.12, z: -6, w: 0.4, d: 11.55, h: 2.49 });
   solid(wall, 27, 2.3, -6, 1, 4.6, 24);
   for (const z of [-18, 6]) solid(wall, 24, 2, z, 7, 4, 0.85);
@@ -222,7 +261,7 @@ export function spillway({
     for (const y of [0.29, 3.6]) b(gold, 19.58, y, z, 0.27, 0.12, 0.54);
   }
   for (const z of [-14, -3, 3]) {
-    b(gold, 23, 0.01, z, 6.8, 0.014, 0.11);
+    paintLine(23, z, 6.8, 0.11);
     label("07", 26.45, 2.17, z - 1, 2.22, 2.4, "#323635", -Math.PI / 2);
   }
   label("SPILLWAY", 26.43, 3.54, -7, 4.5, 0.69, "#262d32", -Math.PI / 2);
@@ -249,6 +288,54 @@ export function turbine({
   const teal = surface("rusty_metal_sheet", 0x54a8aa, 0.42),
     iron = surface("rusty_metal_03", 0xb18d70, 0.51),
     black = 0x101719;
+  const vanes = surface("rusty_metal_03", 0x91abb6, 0.67);
+  for (const coating of [teal, iron, vanes]) {
+    coating.onBeforeCompile = (shader) => {
+      shader.fragmentShader = shader.fragmentShader
+        .replace(
+          "#include <map_fragment>",
+          `
+        // Project the worn coating at a consistent scale across the curved castings.
+        vec3 axis=abs(normalize(cross(dFdx(lightPosition),dFdy(lightPosition))));
+        vec3 weight=pow(axis,vec3(6.));
+        weight/=max(.001,dot(weight,vec3(1.)));
+        vec3 q=lightPosition*.68;
+        vec3 oxide=texture2D(map,q.zy).rgb*weight.x+
+          texture2D(map,q.xz).rgb*weight.y+texture2D(map,q.xy).rgb*weight.z;
+        float patina=texture2D(roughnessMap,q.xy*vec2(2.4,.31)+q.z).g;
+        float chip=texture2D(map,q.xy*3.1+q.z).g;
+        vec2 face=vec2(q.x+q.z,q.y);
+        float run=texture2D(map,face*vec2(4.3,.43)).g;
+        float wear=smoothstep(.37,.84,patina*.85+oxide.r*.32+run*.27);
+        diffuseColor.rgb*=mix(mix(oxide,oxide.ggg,.56)*1.44,vec3(.63,.61,.56),.27*wear);
+        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.17,.061,.022),wear*wear*.46);
+        diffuseColor.rgb*=.72+.77*smoothstep(.06,.31,chip);
+        float pitting=smoothstep(.16,.42,chip*.63+run*.47);
+        diffuseColor.rgb+=vec3(.18,.16,.13)*smoothstep(.46,.59,chip);
+        diffuseColor.rgb*=mix(vec3(1.),vec3(.51,.28,.13),pitting*wear);
+        diffuseColor.rgb*=1.-.49*exp(-abs(lightPosition.y-.64)*6.);
+        // Interrupted safety bands on the cast barrel.
+        if(lightPosition.x<12. && lightPosition.z < -8.97){
+          float band=1.-smoothstep(.019,.028,abs(abs(lightPosition.y-2.65)-.055));
+          diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.58,.42,.19),band*(1.-pitting)*.74);
+        }
+      `,
+        )
+        .replace(
+          "#include <roughnessmap_fragment>",
+          `
+        float roughnessFactor=clamp(.17+patina*.36+wear*.1+chip*.34,.26,.86);
+      `,
+        )
+        .replace(
+          "#include <metalnessmap_fragment>",
+          `
+        float metalnessFactor=mix(metalness,.09,wear);
+      `,
+        );
+    };
+    coating.normalScale.setScalar(0.42);
+  }
   const x = 10,
     y = 2.16,
     z = -8.65;
@@ -282,7 +369,7 @@ export function turbine({
       s = Math.sin(a);
     const blade = box(
       yard,
-      i % 3 ? metal : iron,
+      i % 3 ? vanes : iron,
       x + 0.897 * c,
       y + 0.897 * s,
       z - 0.167,

@@ -1,8 +1,16 @@
+import { sunDepth } from "./hall-light.js";
+import { sunlight } from "./daylight.js";
+import { floorFinish, paintGLSL } from "./floor-paint.js";
 import * as T from "three";
 
 // World-space noise breaks up wet patches without repeating a visible texture tile.
-export function weatherRoad(material) {
+export function weatherRoad(material, texture) {
   const uniforms = {
+    screed: { value: texture("assets/concrete_floor_diff_1k") },
+    screedNormal: {
+      value: texture("assets/concrete_floor_nor_gl_1k", 1, true),
+    },
+    screedRough: { value: texture("assets/concrete_floor_rough_1k", 1, true) },
     reflectedVP: { value: new T.Matrix4() },
     reflectionMap: { value: null },
     waterTime: { value: 0 },
@@ -10,6 +18,7 @@ export function weatherRoad(material) {
   };
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
+    floorFinish(shader);
     shader.vertexShader =
       "varying vec3 yardPosition;\n" +
       shader.vertexShader.replace(
@@ -19,7 +28,7 @@ export function weatherRoad(material) {
     shader.fragmentShader =
       `
  varying vec3 yardPosition;
- uniform sampler2D reflectionMap;
+ uniform sampler2D reflectionMap,screed,screedNormal,screedRough;
  uniform mat4 reflectedVP;
  uniform bool mirrorOn;
  uniform float waterTime;
@@ -43,10 +52,44 @@ export function weatherRoad(material) {
  vec2 edge=abs(yardPosition.xz-vec2(16.5,-7.))-vec2(9.,5.);
  float pool=1.-smoothstep(-1.,1.7,max(edge.x,edge.y)+1.6*(wetNoise(coord*2.)-.5));
  wet=max(wet,pool*smoothstep(.14,.46,wetNoise(coord*.7)*.6+wetNoise(coord*5.)*.32+wetNoise(coord*22.)*.08));
- roughnessFactor=mix(.83,.135,wet);
+ // Aggregate pokes through the water at the margins. Wheel paths polish
+ // the centre of the yard and the return lane through West Transfer.
+ float aggregate=texture2D(map,yardPosition.xz*.92).r;
+ float grit=wetNoise(coord*38.)-.5;
+ float shoulders=smoothstep(.15,.83,wet)*(1.-smoothstep(.85,1.,wet));
+ wet=clamp(wet+shoulders*(.39*grit-.27*aggregate),0.,1.);
+ vec2 route=abs(abs(yardPosition.x-vec2(0.,-26.)+.27*sin(yardPosition.z*.24))-1.06);
+ float tread=1.-smoothstep(.05,.24,min(route.x,route.y));
+ float sediment=wetNoise(coord*.47)*.62+wetNoise(coord*4.3)*.25+grit*.13;
+ diffuseColor.rgb*=mix(vec3(.57,.61,.62),vec3(1.38,1.21,.93),smoothstep(.19,.62,sediment));
+ diffuseColor.rgb*=1.-.33*tread*smoothstep(.12,.53,sediment);
+ // Cast slabs meet the asphalt under the four thresholds.
+ vec2 bound=abs(yardPosition.xz-vec2(13.,-7.))-vec2(6.48,5.98);
+ float inside=1.-smoothstep(-.05,.05,max(bound.x,bound.y));
+ vec2 slabUV=yardPosition.xz*vec2(.26,-.26);
+ float groove=0.;
+ float slabGrain=0.;
+ vec3 slabN=vec3(0.,0.,1.);
+ vec2 dx=dFdx(slabUV),dy=dFdy(slabUV);
+ float jointWidth=.011+fwidth(yardPosition.x)*.5;
+ if(inside>.0){
+ vec2 joints=abs(fract((yardPosition.xz-vec2(6.5,-13.))/vec2(2.6,2.)+.5)-.5)*vec2(2.6,2.);
+ groove=1.-smoothstep(.002,jointWidth,min(joints.x,joints.y));
+ slabGrain=textureGrad(screedRough,slabUV,dx,dy).g;
+ slabN=textureGrad(screedNormal,slabUV,dx,dy).xyz*2.-1.;
+ vec3 concrete=textureGrad(screed,slabUV,dx,dy).rgb;
+ float level=wetNoise(coord*.94)*.56+wetNoise(coord*3.1)*.19+wetNoise(coord*11.)*.08+.19*(1.-slabGrain)+.14*(1.-concrete.r);
+ float broken=wetNoise(coord*48.)*.12+wetNoise(coord*92.)*.085;
+ float film=smoothstep(.427,.60,level+.038*groove+broken-.103);
+ float stain=smoothstep(.28,.65,level+broken-.17);
+ wet=mix(wet,film,inside);
+ diffuseColor.rgb=mix(diffuseColor.rgb,concrete*vec3(.54,.6,.64)*(.72+.5*wetNoise(coord*.53))*(1.-.4*stain),inside);
+ }
+ ${paintGLSL}
+ diffuseColor.rgb*=1.-groove*.63;
+ roughnessFactor=mix(mix(.83,.47+.41*slabGrain,inside),.135,wet);
  diffuseColor.rgb*=1.-.46*wet;
- float track=abs(abs(yardPosition.x+.3*sin(yardPosition.z*.29))-1.07);
- diffuseColor.rgb*=1.-.29*(1.-smoothstep(.08,.29,track))*smoothstep(.15,.6,wetNoise(coord*1.4));
+
  `,
         )
         .replace(
@@ -54,6 +97,9 @@ export function weatherRoad(material) {
           `
  vec3 dryNormal=normal;
  #include <normal_fragment_maps>
+
+ vec3 tangentN=normalize(mat3(viewMatrix)*vec3(slabN.x,slabN.z,-slabN.y));
+ normal=normalize(mix(normal,tangentN,inside));
  normal=normalize(mix(normal,dryNormal,wet*.94));`,
         )
         .replace(
@@ -70,10 +116,12 @@ export function weatherRoad(material) {
   float wave=radius-cycle*.44;
   ripple+=pool*offset*exp(-abs(wave)*29.)*sin(wave*122.)*(1.-cycle)*1.9;
   ripple+=pool*.17*vec2(sin(28.*cell.y+waterTime*1.4+sin(cell.x*11.)),cos(cell.x*36.+waterTime));
-  vec3 reflected=texture2D(reflectionMap,p+ripple*.005).rgb;
+  vec2 warp=ripple*(.005+.009*(1.-wet))+inside*(slabN.xy*.058+vec2(wetNoise(coord*13.),wetNoise(coord*9.))*.009-.0045);
+  float blur=mix(.47+.52*grit+2.2*(1.-wet),.24+2.65*(1.-wet)+.77*slabGrain,inside);
+  vec3 reflected=textureLod(reflectionMap,p+warp,blur).rgb;
   float grazing=1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.);
   float fresnel=.038+.085*pool+.69*pow(grazing,2.5);
-  outgoingLight=mix(outgoingLight,min(reflected,vec3(3.)),wet*fresnel);
+  outgoingLight=mix(outgoingLight,min(reflected,vec3(3.)),wet*fresnel*(1.-.25*inside));
  }
  #include <opaque_fragment>`,
         );
@@ -135,8 +183,14 @@ export function atmosphere(world) {
       vapour.push({ puff, x, y, z, r, phase: i / 10 });
     }
   }
-  const dust = new Float32Array(1350);
+  const dust = new Float32Array(1350 + 1080);
   for (let i = 0; i < dust.length; i += 3) {
+    if (i >= 1350) {
+      dust[i] = 7 + 12 * Math.random();
+      dust[i + 1] = 8 * Math.random();
+      dust[i + 2] = -14 + 11 * Math.random();
+      continue;
+    }
     dust[i] = Math.random() * 40 - 20;
     dust[i + 1] = Math.random() * 8;
     dust[i + 2] = Math.random() * 47 - 23;
@@ -147,13 +201,49 @@ export function atmosphere(world) {
     geo,
     new T.PointsMaterial({
       color: 0xffefc9,
-      size: 0.023,
-      opacity: 0.37,
+      size: 0.037,
+      opacity: 0.31,
       transparent: true,
       depthWrite: false,
       blending: T.AdditiveBlending,
     }),
   );
+  // Evaluate the station's sun visibility once per mote. Fade near the
+  // lens so a passing particle can never cover the sight picture.
+  points.material.onBeforeCompile = (shader) => {
+    shader.uniforms.sunDepth = { value: sunDepth };
+    shader.uniforms.solar = { value: sunlight };
+    shader.vertexShader =
+      `
+      uniform sampler2D sunDepth;
+      uniform vec3 solar;
+      varying float glint;
+    ` +
+      shader.vertexShader.replace(
+        "#include <fog_vertex>",
+        `
+      #include <fog_vertex>
+      vec3 p=(modelMatrix*vec4(position,1.)).xyz;
+      vec2 uvSun=(p.xy-solar.xy*((p.z+7.)/solar.z)-vec2(13.,5.))/22.+.5;
+      float blocker=textureLod(sunDepth,uvSun,0.).r*16.-15.;
+      vec2 edge=abs(p.xz-vec2(13.,-7.))-vec2(6.5,6.);
+      float outside=smoothstep(-.4,.4,max(edge.x,edge.y));
+      float light=mix(.046+1.6*step(p.z,blocker),.59,outside);
+      glint=light*smoothstep(.32,1.8,-mvPosition.z);
+      gl_PointSize=clamp(gl_PointSize,1.6,10.);
+    `,
+      );
+    shader.fragmentShader =
+      "varying float glint;\n" +
+      shader.fragmentShader.replace(
+        "#include <opaque_fragment>",
+        `
+      vec2 xy=gl_PointCoord*2.-1.;
+      diffuseColor.a*=glint*max(0.,1.-dot(xy,xy))*exp(-3.2*dot(xy,xy));
+      #include <opaque_fragment>
+    `,
+      );
+  };
   world.add(points);
   return (time) => {
     for (const { puff, x, y, z, r, phase } of vapour) {

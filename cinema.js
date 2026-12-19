@@ -1,6 +1,26 @@
+import { sunDepth } from "./hall-light.js";
 import { lightGrid } from "./irradiance.js";
 import { sunlight } from "./daylight.js";
 import * as T from "three";
+
+const rayFunctions = ` float linearDepth(float depth){
+   return 6.25/(250.-249.975*depth);
+ }
+ float distanceAt(vec2 p){
+   return linearDepth(texture2D(depthMap,p).r);
+ }
+ float rand(vec2 p){
+   uvec2 cell=uvec2(max(p,vec2(0.)));
+   uint v=cell.x*1664525u+cell.y*1013904223u;
+   v=(v^(v>>16u))*2246822519u;
+   v=(v^(v>>13u))*3266489917u;
+   return float(v^(v>>16u))*(1./4294967296.);
+ }
+ vec3 cameraPoint(vec2 uv){
+ return vec3((uv-.5)*vec2(pixel.y/pixel.x,1.)/focal,-1.)*distanceAt(uv);
+ }
+
+`;
 
 // Preserve linear highlights until the final display transform. The depth buffer
 // also gives the full-screen pass contact shadows along intersecting surfaces.
@@ -22,6 +42,7 @@ export function cinema(renderer) {
     metering: { value: null },
     previousMeter: { value: null },
     blend: { value: 1 },
+    sunDepth: { value: sunDepth },
     gridLight: { value: lightGrid },
     eye: { value: new T.Matrix4() },
     solar: { value: sunlight },
@@ -37,66 +58,41 @@ export function cinema(renderer) {
     sunUV: { value: new T.Vector2() },
     backlight: { value: 0 },
   };
-  const material = new T.ShaderMaterial({
+  // One bilateral resolve for shafts, depth, contact shade and sun glare.
+  // Compute expensive neighbourhood searches once per four output pixels.
+  const air = new T.WebGLRenderTarget(1, 1, {
+    type: target.texture.type,
+    format: T.RGBAFormat,
+    depthBuffer: false,
+    minFilter: T.NearestFilter,
+    magFilter: T.NearestFilter,
+  });
+  const volume = new T.Scene();
+  const quad = new T.PlaneGeometry(2, 2);
+  const airMaterial = new T.ShaderMaterial({
     uniforms,
     depthTest: false,
     depthWrite: false,
-    vertexShader: `
- uniform sampler2D metering,previousMeter;
- uniform float blend;
- varying float sensitivity;
- varying vec2 coord;
- void main(){
- float ev=mix(texture2D(previousMeter,vec2(.5)).r,texture2D(metering,vec2(.5)).r,blend);
- sensitivity=exp2(ev*2.-1.);
- coord=uv;gl_Position=vec4(position.xy,0.,1.);}`,
+    vertexShader: `varying vec2 coord;
+    void main(){coord=uv;gl_Position=vec4(position.xy,0.,1.);}`,
     fragmentShader: `
- varying vec2 coord;
- varying float sensitivity;
- uniform sampler2D frame,depthMap;
- uniform vec2 pixel;
- uniform float clock,focal,backlight;
+    varying vec2 coord;
+    uniform sampler2D depthMap,sunDepth;
+    uniform highp sampler3D gridLight;
+    uniform mat4 eye;
+    uniform vec3 solar;
+    uniform float focal;
+    uniform vec2 pixel;
+    ${rayFunctions}
+ uniform float backlight;
  uniform vec2 sunUV;
- uniform mat4 reprojection,eye;
- uniform highp sampler3D gridLight;
- uniform vec3 solar;
- uniform float shutter,lens,exposureScale,grainScale;
- vec3 cameraBlur(vec2 p,vec3 base){
-   if(shutter<=0.)return base;
-   float z=texture2D(depthMap,p).r;
-   vec4 prev=reprojection*vec4(p*2.-1.,z*2.-1.,1.);
-   if(prev.w<.001)return base;
-   vec2 velocity=(prev.xy/prev.w*.5+.5-p)*shutter;
-   float size=length(velocity/pixel);
-   if(size<1.)return base;
-   velocity*=min(1.,20./size);
-   vec3 sum=base;
-   float total=1.;
-   for(int i=1;i<7;i++){
-      vec2 uv=p+velocity*(float(i)/6.);
-      float weight=1.-float(i)/8.;
-      weight*=1.-smoothstep(.0003,.003,abs(texture2D(depthMap,uv).r-z));
-      sum+=weight*texture2D(frame,uv).rgb;
-      total+=weight;
-   }
-   return sum/total;
- }
- float linearDepth(float depth){
-   return 6.25/(250.-249.975*depth);
- }
- float distanceAt(vec2 p){
-   return linearDepth(texture2D(depthMap,p).r);
- }
- float rand(vec2 p){
- return fract(52.982*fract(dot(p,vec2(.06711056,.00583715))));
- }
  // Sample open sky toward the sun. Railings, roof lines and the crane
  // interrupt the light path, and fully enclosed views have no shafts.
- vec3 scatter(vec2 uv){
-   if(backlight<=.001)return vec3(0.);
+ float scatter(vec2 uv){
+   if(backlight<=.001)return 0.;
    vec2 delta=sunUV-uv;
    float angle=length(delta*vec2(pixel.y/pixel.x,1.))/focal;
-   if(angle>1.05)return vec3(0.);
+   if(angle>1.05)return 0.;
    float falloff=exp(-4.1*angle);
    float air=0.;
    float jitter=rand(gl_FragCoord.xy);
@@ -108,30 +104,7 @@ export function cinema(renderer) {
    }
    float dist=distanceAt(uv);
    float depthFade=smoothstep(1.,16.,dist);
-   return vec3(1.,.62,.255)*backlight*falloff*air*.023*(.22+.78*depthFade);
- }
- vec3 cameraPoint(vec2 uv){
- return vec3((uv-.5)*vec2(pixel.y/pixel.x,1.)/focal,-1.)*distanceAt(uv);
- }
-
- // Integrate lit air only up to the first surface. Stable per-pixel jitter
- // breaks the bands between samples without temporal trails.
- vec3 shafts(vec2 uv){
- vec3 ray=mat3(eye)*cameraPoint(uv);
- float dist=min(length(ray),22.);
- vec3 dir=normalize(ray);
- vec3 stepRay=dir*dist/24.;
- vec3 at=eye[3].xyz+stepRay*rand(gl_FragCoord.xy);
- float light=0.;
- for(int i=0;i<24;i++){
- vec3 grid=(at+vec3(22.,0.,25.))/vec3(50.,12.,50.);
- vec4 fog=texture(gridLight,grid);
- float edge=max(max(abs(grid.x-.5),abs(grid.y-.5)),abs(grid.z-.5));
- light+=smoothstep(.22,.88,fog.a)*(1.-smoothstep(.45,.5,edge))*(1.18-fog.r*.85);
- at+=stepRay;
- }
- float phase=pow(max(dot(dir,solar),0.),5.);
- return vec3(1.,.73,.43)*light*(dist/24.)*(.006+.022*phase);
+   return backlight*falloff*air*.023*(.22+.78*depthFade);
  }
  // Distorted output pixels can skip or repeat a depth texel. Reconstruct
  // each position on the source grid, including the spiral samples, so the
@@ -144,7 +117,7 @@ export function cinema(renderer) {
  }
  float occlusion(vec2 uv){
  ivec2 bounds=textureSize(depthMap,0);
- ivec2 cell=ivec2(uv*vec2(bounds));
+ ivec2 cell=min(ivec2(uv*vec2(bounds)),bounds-1);
  vec3 pos=surfaceAt(cell,bounds);
  if(pos.z< -48.)return 1.;
  // Choose the neighbor closer in depth on each axis at silhouettes.
@@ -166,7 +139,111 @@ export function cinema(renderer) {
  occ+=max(0.,dot(ray,normal)-.009)/(len+.012)*(1.-smoothstep(.12,1.05,len));
  v=mat2(-.737,.676,-.676,-.737)*v;
  }
- return max(.39,1.-occ*.135);
+ return max(.30,1.-occ*.189);
+ }
+ // Integrate lit air only up to the first surface. Stable per-pixel jitter
+ // breaks the bands between samples without temporal trails.
+ float irradiance(vec2 uv){
+ vec3 ray=mat3(eye)*cameraPoint(uv);
+ float dist=min(length(ray),22.);
+ vec3 dir=normalize(ray);
+ vec3 stepRay=dir*dist/40.;
+ vec2 jitter=vec2(rand(gl_FragCoord.xy),rand(gl_FragCoord.yx+51.));
+ vec3 at=eye[3].xyz+stepRay*jitter.x;
+ float light=0.;
+ for(int i=0;i<40;i++){
+ vec3 grid=(at+vec3(35.,0.,26.))/vec3(68.,12.,52.);
+ vec4 fog=texture(gridLight,grid);
+ float edge=max(max(abs(grid.x-.5),abs(grid.y-.5)),abs(grid.z-.5));
+ float beam=smoothstep(.22,.88,fog.a)*(1.-smoothstep(.45,.5,edge))*(1.05-fog.b*.95);
+ vec3 h=abs(at-vec3(13.,5.,-7.))-vec3(6.5,5.8,6.);
+ float d=max(h.x,max(h.y,h.z));
+ if(d<.6){
+    // Sample the actual sun occluders at the scale of the window mullions.
+    vec2 intercept=at.xy-solar.xy*((at.z+7.)/solar.z);
+    vec2 st=(intercept-vec2(13.,5.))/22.+.5;
+    // A small angular spread softens the penumbra as the beam travels.
+    vec2 spread=fract(jitter+vec2(.75487767,.56984029)*float(i))-.5;
+    float blocker=texture2D(sunDepth,st+.005*spread).r*16.-15.;
+    float transmittance=smoothstep(-.05,.14,blocker-at.z);
+    float dust=0.89-.45*smoothstep(2.,6.,at.y);
+    beam=mix((.042+.958*transmittance)*dust,beam,smoothstep(-.6,.6,d));
+ }
+ light+=beam;
+ at+=stepRay;
+ }
+ float phase=pow(max(dot(dir,solar),0.),5.);
+ return light*(dist/40.)*(.006+.022*phase);
+ }
+    void main(){
+      gl_FragColor=vec4(irradiance(coord),min(distanceAt(coord)/48.,1.),occlusion(coord),scatter(coord));
+    }`,
+  });
+  volume.add(new T.Mesh(quad, airMaterial));
+  uniforms.airMap = { value: air.texture };
+  const material = new T.ShaderMaterial({
+    uniforms,
+    depthTest: false,
+    depthWrite: false,
+    vertexShader: `
+ uniform sampler2D metering,previousMeter;
+ uniform float blend;
+ varying float sensitivity;
+ varying vec2 coord;
+ void main(){
+ float ev=mix(texture2D(previousMeter,vec2(.5)).r,texture2D(metering,vec2(.5)).r,blend);
+ sensitivity=exp2(ev*2.-1.);
+ coord=uv;gl_Position=vec4(position.xy,0.,1.);}`,
+    fragmentShader: `
+ varying vec2 coord;
+ varying float sensitivity;
+ uniform sampler2D frame,depthMap;
+ uniform vec2 pixel;
+ uniform float clock,focal,backlight;
+ uniform vec2 sunUV;
+ uniform mat4 reprojection,eye;
+
+ uniform float shutter,lens,exposureScale,grainScale;
+ vec3 cameraBlur(vec2 p,vec3 base){
+   if(shutter<=0.)return base;
+   float z=texture2D(depthMap,p).r;
+   vec4 prev=reprojection*vec4(p*2.-1.,z*2.-1.,1.);
+   if(prev.w<.001)return base;
+   vec2 velocity=(prev.xy/prev.w*.5+.5-p)*shutter;
+   float size=length(velocity/pixel);
+   if(size<1.)return base;
+   velocity*=min(1.,20./size);
+   vec3 sum=base;
+   float total=1.;
+   for(int i=1;i<7;i++){
+      vec2 uv=p+velocity*(float(i)/6.);
+      float weight=1.-float(i)/8.;
+      weight*=1.-smoothstep(.0003,.003,abs(texture2D(depthMap,uv).r-z));
+      sum+=weight*texture2D(frame,uv).rgb;
+      total+=weight;
+   }
+   return sum/total;
+ }
+ ${rayFunctions}
+ // Bilateral reconstruction preserves hard silhouettes at half resolution.
+ uniform sampler2D airMap;
+ vec3 resolveLight(vec2 uv){
+   vec2 dims=vec2(textureSize(airMap,0));
+   vec2 f=uv*dims-.5;
+   vec2 base=floor(f);
+   vec2 t=f-base;
+   float z=min(48.,distanceAt(uv));
+   float weight=0.;vec3 value=vec3(0.);
+   for(int i=0;i<4;i++){
+     vec2 o=vec2(i%2,i/2);
+     vec4 sampleAir=texture2D(airMap,(base+o+.5)/dims);
+     vec2 kernel=1.-abs(t-o);
+     float delta=abs(sampleAir.g*48.-z);
+     float w=kernel.x*kernel.y/(1.+12.*delta*delta);
+     value+=sampleAir.rba*w;
+     weight+=w;
+   }
+   return mix(vec3(0.,1.,0.),value/max(.0001,weight),smoothstep(.0,.018,weight));
  }
  void main(){
  // Inverse barrel distortion and lateral colour separation. The optical
@@ -185,15 +262,37 @@ export function cinema(renderer) {
  vec3 detail=scene-textureLod(frame,p,1.).rgb;
  vec3 soft=textureLod(frame,p,2.6).rgb;
  vec3 halo=textureLod(frame,p,4.7).rgb;
- vec3 c=scene*occlusion(p)+clamp(detail,vec3(-.022),vec3(.048))*.46;
- c+=scatter(p)+shafts(p);
+ vec3 light=resolveLight(p);
+ // Separate surface texture from broader panel contours. Limit sharpening
+ // by scene luminance to prevent bright outlines next to dark silhouettes.
+ vec3 lum=vec3(.2126,.7152,.0722);
+ float mid=dot(soft,lum),surface=dot(scene,lum);
+ float band=clamp((surface-mid)/(.075+mid+surface),-.33,.36);
+ vec3 micro=clamp(detail,-.26*scene,min(.42*scene,vec3(.095)));
+ vec3 c=(scene*exp2(.43*band)+micro*.58)*light.y;
+ c+=vec3(1.,.62,.255)*light.z+vec3(1.,.73,.43)*light.x;
  c+=.11*clamp(soft-.62,vec3(0.),vec3(1.3))+.085*max(halo-.45,vec3(0.));
+ vec2 hallEdge=abs(eye[3].xz-vec2(13.,-7.))-vec2(6.5,6.);
+ float hall=1.-smoothstep(-.85,1.2,max(hallEdge.x,hallEdge.y));
+ // Warm bleed around backlit window edges, a cooler distant veil.
+ if(hall>0.){
+   float farField=smoothstep(5.,29.,distanceAt(p));
+   vec3 glare=max(vec3(0.),min(soft,vec3(3.))-.82);
+   c+=hall*(glare*vec3(.17,.089,.036)+.069*max(halo-.55,vec3(0.)));
+   c=mix(c,vec3(.38,.47,.54),.105*farField*hall);
+   c*=1.-.44*hall*radius;
+   // Restrain the veiling glare in the lower half of the frame.
+   c*=mix(1.,.91+.19*smoothstep(.04,.31,dot(c,vec3(.21,.72,.07))),hall);
+ }
  c*=sensitivity*exposureScale;
+ c*=mix(vec3(1.),mix(vec3(.75,.79,.91),vec3(1.48,1.32,1.15),smoothstep(.07,.53,dot(c,vec3(.2126,.7152,.0722)))),hall);
  float luma=dot(c,vec3(.2126,.7152,.0722));
  // Local contrast at two spatial scales, retaining detail in backlit haze.
  float local=dot(halo,vec3(.2126,.7152,.0722))*sensitivity*exposureScale;
- c*=exp2(.24*clamp(log2((luma+.044)/(local+.044)),-.98,1.2));
- c=mix(vec3(dot(c,vec3(.2126,.7152,.0722))),c,1.06);
+ c*=exp2((.24+.17*hall)*clamp(log2((luma+.044)/(local+.044)),-.98,1.2));
+ // Soft toe for the deepest occlusion, retaining reflected sky on steel.
+ c*=mix(vec3(1.09,1.07,1.06),vec3(1.),smoothstep(.006,.085,luma));
+ c=mix(vec3(dot(c,lum)),c,1.03);
  c*=mix(vec3(.79,1.,1.16),vec3(1.24,1.075,.91),smoothstep(.04,.63,luma));
  c=max(vec3(0.),c*1.26-.011);
  c=(c*(2.15*c+.55))/(c*(1.98*c+1.06)+.44);
@@ -208,7 +307,7 @@ export function cinema(renderer) {
  gl_FragColor.rgb+=grainScale*(rand(gl_FragCoord.xy+floor(clock*24.))-.5)*mix(.019,.006,smoothstep(.03,.6,luma));
  }`,
   });
-  scene.add(new T.Mesh(new T.PlaneGeometry(2, 2), material));
+  scene.add(new T.Mesh(quad, material));
   // Center-weighted log metering using the HDR mip chain already built for
   // bloom. Keep both exposure history and adaptation on the GPU (one pixel).
   const meterBuffers = [0, 1].map(
@@ -304,6 +403,9 @@ export function cinema(renderer) {
     renderer.setRenderTarget(target);
     renderer.clear();
     renderer.render(world, view);
+    air.setSize(Math.ceil(size.x / 2), Math.ceil(size.y / 2));
+    renderer.setRenderTarget(air);
+    renderer.render(volume, camera);
     sinceMeter += Math.min(dt, 0.1);
     if (!adapted || sinceMeter >= period) {
       const previousTexture = meterBuffers[meterIndex].texture;
