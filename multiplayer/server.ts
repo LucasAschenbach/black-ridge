@@ -17,6 +17,7 @@ type Member = {
   team: number;
   operator: number;
   online: boolean;
+  ready: boolean;
   seat?: Seat;
   saved?: Pick<
     Seat,
@@ -108,31 +109,39 @@ class Squad extends Arena {
   settings = { ...defaults };
   host = "";
   phase = "waiting";
-  lastActivity = Date.now();
+  static activeIds = new Set<string>();
   emptySince = 0;
   endReason = "";
-  async onCreate() {
+  async onCreate({ reopen }: { reopen?: string } = {}) {
+    // Rooms share one process. Claim an ID before the first await so two
+    // friends reopening the same link cannot replace one another's room.
+    const id = reopen ?? randomBytes(6).toString("hex").toUpperCase();
+    if (
+      typeof id !== "string" ||
+      !/^[A-F0-9]{12}$/.test(id) ||
+      Squad.activeIds.has(id)
+    )
+      throw Error("Invalid or active room ID");
+    this.roomId = id;
+    Squad.activeIds.add(id);
     super.onCreate();
-    // A round with no deployed players has no simulation clock. Allow time
-    // for the first deployment or a lost socket to reconnect, then release it.
+    // Only an unexpected loss of the last connection pauses a live game.
     this.clock.setInterval(() => {
       if (
         this.running &&
         this.emptySince &&
         Date.now() - this.emptySince >= 30000
       )
-        this.finished("No players deployed.");
+        this.finished("All players disconnected.");
     }, 1000);
-    if (cloud)
-      this.clock.setInterval(() => {
-        if (!this.running && Date.now() - this.lastActivity >= 600000)
-          void this.disconnect();
-      }, 15000);
     this.running = false;
-    this.roomId = randomBytes(6).toString("hex").toUpperCase();
     await this.setPrivate(true);
     this.onMessage("requestState", (client) => this.sync(client));
     this.onMessage("lobby", (c, data) => this.request(c, data));
+  }
+  onDispose() {
+    Squad.activeIds.delete(this.roomId);
+    super.onDispose();
   }
   sync(client?: Client) {
     const members = Array.from(
@@ -140,7 +149,7 @@ class Squad extends Arena {
       ({ seat, saved, ...m }) => ({
         ...m,
         deployed: !!seat,
-        canChoose: !seat && !saved,
+        canChoose: !seat,
       }),
     );
     const state = {
@@ -162,7 +171,6 @@ class Squad extends Arena {
     if (!name || !Number.isInteger(data.operator) || !roster[data.operator])
       throw Error("Invalid player");
     if (this.members.size >= 8) throw Error("Room full");
-    this.lastActivity = Date.now();
     if (!this.members.get(this.host)?.online) this.host = c.sessionId;
     const team = this.team(0).length <= this.team(1).length ? 0 : 1;
     this.members.set(c.sessionId, {
@@ -171,15 +179,9 @@ class Squad extends Arena {
       operator: data.operator,
       team,
       online: true,
+      ready: false,
     });
     this.sync();
-  }
-  record(c: Client, data: unknown) {
-    // Already-open v36 tabs only send the initial recording preference
-    // when Deploy is pressed. Keep them playable during the rollout.
-    const member = this.members.get(c.sessionId);
-    if (member?.online && !member.seat && !member.saved) this.deploy(c, member);
-    super.record(c, data);
   }
   deploy(c: Client, member: Member) {
     if (member.seat) return;
@@ -202,7 +204,6 @@ class Squad extends Arena {
     member.seat = seat;
     this.seats.set(c, seat);
     this.emptySince = 0;
-    this.sync();
   }
   withdraw(c: Client, member: Member) {
     const seat = member.seat;
@@ -246,43 +247,59 @@ class Squad extends Arena {
   request(c: Client, data: any) {
     const member = this.members.get(c.sessionId);
     const error = (msg: string) => c.send("notice", msg);
-    if (!member?.online || !data) return;
+    if (!member?.online || !data || data.round !== this.round) return;
     if (this.running) {
-      if (data.round !== this.round) return;
       if (data.action === "end") {
         if (member.id !== this.host)
           return error("Only the host can end the match.");
         return this.finished("The host ended the match.");
       }
-      if (data.action === "deploy") return this.deploy(c, member);
+      if (data.action === "deploy") return error("Wait for the next match.");
       if (data.action === "return" && member.seat) {
         this.withdraw(c, member);
+        delete member.saved;
         if (!this.seats.size)
           return this.finished("Everyone returned to the room.");
         return this.sync();
       }
-      if (data.action !== "operator" || member.seat || member.saved) return;
+      if (member.seat || !["operator", "team"].includes(data.action)) return;
     }
     if (data.action === "team" && (data.value === 0 || data.value === 1)) {
+      if (data.value === member.team) return;
       if (this.team(data.value).length >= 4) return error("Team is full.");
       member.team = data.value;
+      member.ready = false;
     } else if (
       data.action === "operator" &&
       Number.isInteger(data.value) &&
       roster[data.value]
     ) {
+      if (data.value === member.operator) return;
       member.operator = data.value;
+      member.ready = false;
+    } else if (
+      data.action === "ready" &&
+      member.id !== this.host &&
+      typeof data.value === "boolean"
+    ) {
+      member.ready = data.value;
     } else if (c.sessionId !== this.host)
       return error("Only the host can change match rules.");
     else if (data.action === "configure") {
+      const before = JSON.stringify(this.settings);
       if (!configure(this.settings, data.key, data.value))
         return error("Invalid match setting.");
+      if (JSON.stringify(this.settings) !== before)
+        for (const m of this.members.values()) m.ready = false;
     } else if (data.action === "start") {
       if (
         !this.settings.fill &&
         [0, 1].some((team) => !this.team(team).some((m) => m.online))
       )
         return error("Both teams need a player when bots are off.");
+      const participants = [...this.members.values()].filter((m) => m.online);
+      if (participants.some((m) => m.id !== this.host && !m.ready))
+        return error("Waiting for all players to ready up.");
       this.capture.close();
       this.capture.votes.clear();
       this.sim = new Simulation(this.settings);
@@ -293,21 +310,24 @@ class Squad extends Arena {
       this.running = true;
       this.phase = "playing";
       this.endReason = "";
-      this.emptySince = Date.now();
-      // Leave admission to Colyseus' eight-client cap, including reservations.
+      // Establish the entire starting roster before publishing one transition.
+      for (const m of participants) {
+        const client = this.clients.find((c) => c.sessionId === m.id)!;
+        this.deploy(client, m);
+        m.ready = false;
+      }
     } else return;
-    this.lastActivity = Date.now();
     this.sync();
   }
   finished(reason = "") {
     this.running = false;
-    this.lastActivity = Date.now();
     this.capture.close();
     this.capture.votes.clear();
     this.phase = "results";
     this.endReason = reason;
     this.seats.clear();
     for (const m of this.members.values()) {
+      m.ready = false;
       delete m.seat;
       delete m.saved;
     }
@@ -323,11 +343,14 @@ class Squad extends Arena {
     const deployed = !!member.seat;
     this.withdraw(c, member);
     member.online = false;
+    member.ready = false;
     this.electHost();
     if (!consented) {
       this.sync();
       try {
-        await this.allowReconnection(c, 30);
+        const next = await this.allowReconnection(c, 30);
+        // Only a reserved session that was actually in this round can resume.
+        if (this.running && member.saved) this.deploy(next, member);
         member.online = true;
         this.electHost();
         this.sync();
@@ -340,8 +363,6 @@ class Squad extends Arena {
     if (this.running) {
       if (deployed && consented && !this.seats.size)
         return this.finished("Everyone left the match.");
-      if (!this.settings.fill && !this.team(member.team).length)
-        return this.finished("One team left the room.");
     }
     this.sync();
   }

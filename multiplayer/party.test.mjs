@@ -35,8 +35,8 @@ async function join(p, name) {
   await p.click("#joinRoom");
   await p.waitForSelector("#launch", { timeout: 12000 });
 }
-async function deploy(p) {
-  await p.locator("#launch", { hasText: "Deploy" }).click();
+async function inGame(p) {
+  await p.waitForSelector("#life:visible", { timeout: 60000 });
   await p.waitForFunction(() =>
     document.querySelector("#objective").textContent.includes("First to 5"),
   );
@@ -83,9 +83,16 @@ try {
       [key, value],
     );
   }
-  await a.screenshot({ path: "/tmp/ridge-room.jpg" });
+  async function readyUp() {
+    await a.waitForSelector("#launch:disabled");
+    await b.locator("#launch", { hasText: /^Ready$/ }).click();
+    await b.locator("#launch", { hasText: "Cancel ready" }).waitFor();
+    await a.waitForSelector("#launch:enabled");
+  }
+  await readyUp();
+  await a.screenshot({ path: "/tmp/ridge-ready.jpg" });
   await a.click("#launch");
-  await Promise.all([a, b].map(deploy));
+  await Promise.all([a, b].map(inGame));
   await a.waitForFunction(() =>
     /ping +[0-9]+ ms.*probe loss +[0-9]+%/i.test(
       document.querySelector("#connection").textContent,
@@ -94,8 +101,7 @@ try {
   console.log("Deployed", await a.innerText("#connection"));
   await a.screenshot({ path: "/tmp/ridge-ping.jpg" });
   await b.reload();
-  await b.waitForSelector("#launch", { timeout: 60000 });
-  await deploy(b);
+  await inGame(b);
   console.log("Reconnected");
   await a.waitForSelector("#start.completed", { timeout: 80000 });
   await b.waitForSelector("#start.completed");
@@ -108,41 +114,62 @@ try {
   );
   await b.click("#leaveRoom");
   await a.locator("#launch", { hasText: "Rematch" }).click();
-  await deploy(a);
+  await inGame(a);
   await b.click("#joinMode");
   await b.fill("#roomCode", new URL(link).searchParams.get("room"));
   await join(b, "Vega");
-  await b.locator("#launch", { hasText: "Deploy" }).waitFor();
+  await b
+    .locator("#launch:disabled", { hasText: "Waiting for next match" })
+    .waitFor();
+  await b.screenshot({ path: "/tmp/ridge-waiting.jpg" });
   assert(await b.isHidden("#endRound"));
   await b.click("#partyOperators button:nth-child(3)");
   await b.waitForSelector(
     '#partyOperators button:nth-child(3)[aria-pressed="true"]',
   );
-  await deploy(b);
+  assert(await b.isDisabled("#launch"));
   await a.keyboard.press("Escape");
   await a.waitForSelector("#endMatch:visible");
   await a.screenshot({ path: "/tmp/ridge-pause-host.jpg" });
   a.once("dialog", (dialog) => dialog.accept());
   await a.click("#endMatch");
-  await a.locator("#launch", { hasText: "Rematch" }).waitFor();
-  await b.locator("#launch", { hasText: "Waiting for host" }).waitFor();
+  await a
+    .locator("#launch:disabled", { hasText: "Waiting for players" })
+    .waitFor();
+  await b.locator("#launch", { hasText: /^Ready$/ }).waitFor();
   assert.equal(await b.inputValue("#inviteLink"), link);
+  await readyUp();
   await a.click("#launch");
-  await Promise.all([a, b].map(deploy));
+  await Promise.all([a, b].map(inGame));
   await a.keyboard.press("Escape");
   await a.click("#return");
   await a.waitForSelector("#endRound:visible");
   await a.screenshot({ path: "/tmp/ridge-room-live.jpg" });
   await b.keyboard.press("Escape");
   await b.click("#return");
-  await a.locator("#launch", { hasText: "Rematch" }).waitFor();
+  await a
+    .locator("#launch:disabled", { hasText: "Waiting for players" })
+    .waitFor();
+  await readyUp();
   await a.click("#launch");
-  await deploy(b);
+  await Promise.all([a, b].map(inGame));
+  await a.keyboard.press("Escape");
+  await a.click("#return");
+  await a.waitForSelector("#endRound:visible");
   await a.click("#leaveRoom");
   await b.keyboard.press("Escape");
   await b.waitForSelector("#endMatch:visible");
   await b.click("#return");
   await b.locator("#launch", { hasText: "Rematch" }).waitFor();
+  await b.click("#leaveRoom");
+  await b.goto(link);
+  await b.waitForSelector("#play:enabled", {
+    state: "attached",
+    timeout: 90000,
+  });
+  await join(b, "Vega");
+  assert.equal(await b.inputValue("#inviteLink"), link);
+  await b.locator("#launch:enabled", { hasText: "Start match" }).waitFor();
   await b.click("#leaveRoom");
   assert.deepEqual(errors, []);
   console.log("Results, rematch, automatic host transfer and leave passed");

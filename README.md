@@ -32,11 +32,11 @@ The first point opens under the crane. A minute later it moves into Freight Hall
 1. [Open the game](https://black-ridge-sector-07.floralteal256.chatgpt.site) and select **Multiplayer → Host match**.
 2. Enter a callsign, select **Create lobby**, then **Copy invite**. Friends can also choose **Join with code**.
 3. Choose Alpha or Bravo and an operator. The host sets the mode, time, score limit, bot fill and difficulty.
-4. The host selects **Start match**. Everyone selects **Deploy**.
+4. Guests select **Ready**. Once everyone is ready, the host selects **Start match** to bring everyone into the game together. Changing the rules resets all guests’ readiness. Switching operator or team resets your own.
 
-Friends can use the same invite during a match. Choose an operator and select **Deploy** to take an open spot or replace a bot. After a disconnect, the game tries to recover your seat for 30 seconds. If the reservation expires, use the invite to join again while there's space.
+Friends who join during a match can choose their team and operator in the lobby for the next game. **Escape → Back to room** also means sitting out until the next match. If your connection drops during play, the game tries to restore your place for 30 seconds.
 
-**Escape → Back to room** leaves the match and keeps you in the lobby. You can redeploy while others play. The last player back ends the round. The host can also choose **End match** from the pause menu or lobby, then **Rematch** with the same link. If the host leaves or disconnects, another connected player takes over.
+The round ends when time or score runs out, everyone returns to the lobby, or the host selects **End match** in the pause menu or lobby. Ready up again for a rematch with the same invite. If the host leaves or disconnects, another connected player takes over. Even after everyone leaves, you can reopen the same invite with default rules.
 
 ### Local testing
 

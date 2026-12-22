@@ -1802,6 +1802,7 @@ function finish(won, shot = null) {
 function pause() {
   fittings.hide(true);
   recoverLock = false;
+  $("captureMouse").hidden = true;
   rec.pause();
   pausedFrame = false;
   if (document.pointerLockElement) document.exitPointerLock();
@@ -1920,11 +1921,18 @@ $("play").onclick = () => {
   active = true;
   $("start").style.display = "none";
 
-  document.body.requestPointerLock()?.catch(() => {});
+  // A guest may have readied up long before the host started the match.
+  document.body.requestPointerLock()?.catch(() => {
+    if (active && party?.playing && !document.pointerLockElement) {
+      recoverLock = true;
+      $("captureMouse").hidden = false;
+    }
+  });
 };
 document.onpointerlockchange = () => {
   if (document.pointerLockElement) {
     recoverLock = false;
+    $("captureMouse").hidden = true;
     if (fittings.active) document.exitPointerLock();
   } else if (active && !fittings.active && !recoverLock) pause();
 };
@@ -1932,7 +1940,7 @@ onblur = () => {
   if (active) pause();
 };
 onmousemove = (e) => {
-  if (active && !fittings.active && !respawn && !keys.Tab) {
+  if (active && !recoverLock && !fittings.active && !respawn && !keys.Tab) {
     rec.mouse(e.movementX, e.movementY);
     model.look(e.movementX, e.movementY);
     yaw -=
@@ -1955,6 +1963,7 @@ oncontextmenu = (e) => e.preventDefault();
 onmousedown = (e) => {
   if (fittings.active) return;
   if (recoverLock && active && e.isTrusted && !document.pointerLockElement) {
+    audio?.resume();
     document.body.requestPointerLock()?.catch(()=>{});
     return;
   }

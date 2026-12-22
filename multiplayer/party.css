@@ -422,7 +422,9 @@
   color: #ffb389;
   border: 1px solid #ff8c525e;
   background: #351c15cc;
-  font: 700 16px Ridge, Arial;
+  font:
+    700 16px Ridge,
+    Arial;
   letter-spacing: 0.06em;
   white-space: nowrap;
 }
@@ -433,4 +435,32 @@
 }
 #hud #start .endMatch[hidden] {
   display: none;
+}
+#party .seat small,
+#party .seat span {
+  white-space: nowrap;
+}
+#party .seat .ready {
+  color: #78ebcc;
+}
+#party .seat .pending {
+  color: #c3cdd4;
+}
+#captureMouse {
+  position: absolute;
+  top: 30%;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 9px 16px;
+  background: #101519de;
+  border-left: 3px solid #ff8c35;
+  color: white;
+  font: 600 18px Ridge;
+  text-transform: uppercase;
+}
+@media (min-width: 900px) {
+  body:has(#start.multi #roomPanel:not([hidden])) #replayNotice {
+    right: 35vw;
+    width: min(340px, 20vw);
+  }
 }

@@ -10,8 +10,8 @@ async function until(predicate, label) {
   }
   throw Error(label);
 }
-async function enter(name, id, token) {
-  const opts = { name, operator: 0 };
+async function enter(name, id, token, reopen) {
+  const opts = { name, operator: 0, reopen };
   const r = token
     ? await client.reconnect(token)
     : id
@@ -49,103 +49,131 @@ try {
   h.send("start");
   await until(() => h.notice?.includes("Both"), "empty team");
   g.send("team", 1);
+  const guestReady = () => h.state.members[1].ready;
+  h.send("start");
+  await until(() => h.notice?.includes("ready"), "premature start blocked");
+  assert.equal(h.state.phase, "waiting");
+  g.send("ready", true);
+  await until(guestReady, "guest ready");
+  g.send("ready", false);
+  await until(() => !guestReady(), "guest cancels");
+  g.send("ready", true);
+  await until(guestReady, "ready again");
+  h.send("configure", 60, "duration");
+  await until(() => !guestReady(), "settings invalidate readiness");
+  g.send("ready", true);
+  await until(guestReady, "guest accepts rules");
   g.send("operator", 2);
   await until(() => h.state.members[1].operator === 2, "operator");
+  assert.equal(guestReady(), false);
+  g.send("ready", true);
+  await until(guestReady, "guest ready after operator change");
   h.send("start");
-  await until(() => h.state.round === 1 && g.state.round === 1, "ready");
-  h.send("deploy");
-  g.send("deploy");
   await until(
-    () => g.frame?.round === 1 && g.frame.actors[0].operator === 0,
-    "live",
+    () => h.frame?.round === 1 && g.frame?.round === 1,
+    "simultaneous start",
   );
+  assert.ok(h.state.members.every((m) => m.deployed && !m.ready));
   assert.equal(g.frame.actors.filter((a) => !a.vacant).length, 2);
   assert.equal(g.frame.actors[g.frame.id].stats.name, "Guest");
   assert.equal(g.frame.actors[g.frame.id].operator, 2);
   const late = await enter("Late", id);
   assert.equal(late.state.phase, "playing");
-  const tick = g.frame.tick;
   late.send("end");
   await until(() => late.notice?.includes("host"), "guest can't end round");
   late.send("operator", 3);
+  late.send("ready", true);
   late.send("deploy");
+  late.r.send("record", { round: 1 });
   await until(
-    () => late.frame?.tick > tick && h.frame.actors[2].operator === 3,
-    "late deploy",
+    () =>
+      late.notice?.includes("next match") && h.state.members[2]?.operator === 3,
+    "lobby only",
   );
-  assert.equal(late.frame.round, 1);
-  assert.equal(late.frame.id, 2);
-  assert.equal(late.frame.actors[2].stats.name, "Late");
-  late.send("return");
-  await until(() => h.frame.actors[2].vacant, "return leaves no avatar");
-  assert.equal(h.state.phase, "playing");
-  await g.r.leave();
-  rooms.delete(g.r);
-  await until(() => h.state.phase === "results", "opponent left");
-  h.send("configure", 2, "fill");
-  h.send("configure", 60, "duration");
-  h.send("configure", 75, "limit");
-  h.send("start");
-  await until(() => h.state.round === 2, "second round ready");
-  h.send("deploy");
-  await until(() => h.frame?.round === 2, "rematch");
-  assert.equal(h.frame.game.duration, 60);
-  assert.equal(h.frame.game.limit, 75);
-  assert.equal(
-    h.frame.actors.filter((a) => !a.vacant && a.operator < 0).length,
-    3,
-  );
-  const friend = await enter("Friend", id);
-  friend.send("deploy");
-  await until(() => friend.frame?.round === 2, "replace bot");
-  assert.equal(
-    friend.frame.actors.filter((a) => !a.vacant && a.operator < 0).length,
-    2,
-  );
-  h.r.send("lobby", { action: "end", round: 1 });
-  const before = friend.frame.tick;
-  await until(() => friend.frame.tick > before, "ignore stale end");
+  assert.equal(late.state.members[2].ready, false);
   const token = h.r.reconnectionToken;
   await h.r.leave(false);
   rooms.delete(h.r);
-  await until(() => late.state.host === late.r.sessionId, "online successor");
-  const reconnected = await enter("Host", id, token);
-  assert.equal(reconnected.r.sessionId, h.r.sessionId);
-  assert.equal(reconnected.state.host, late.r.sessionId);
-  reconnected.send("deploy");
-  await until(() => reconnected.frame?.round === 2, "rejoin live");
-  assert.equal(
-    reconnected.frame.actors[reconnected.frame.id].stats.name,
-    "Host",
+  await until(() => late.state.host === g.r.sessionId, "online successor");
+  const back = await enter("Host", id, token);
+  assert.equal(back.r.sessionId, h.r.sessionId);
+  assert.equal(back.state.host, g.r.sessionId);
+  await until(() => back.frame?.round === 1, "automatic recovery");
+  assert.equal(back.frame.actors[back.frame.id].stats.name, "Host");
+  assert.equal(back.frame.ack, 0);
+  assert.equal(late.frame, undefined);
+  back.send("return");
+  await until(() => g.frame.actors[back.frame.id].vacant, "voluntary return");
+  assert.equal(g.state.phase, "playing");
+  back.send("deploy");
+  await until(
+    () => back.notice?.includes("next match"),
+    "return cannot redeploy",
   );
-  assert.equal(reconnected.frame.ack, 0);
-  late.send("end");
-  await until(() => friend.state.phase === "results", "host ends round");
-  assert.ok(friend.state.members.every((m) => !m.deployed));
-  late.send("start");
-  await until(() => friend.state.round === 3, "rematch after early end");
-  friend.send("deploy");
-  await until(() => friend.frame.round === 3, "third round");
-  await late.r.leave();
-  rooms.delete(late.r);
-  await until(() => friend.state.host === reconnected.r.sessionId, "host left");
-  assert.equal(friend.state.phase, "playing");
-  friend.send("return");
-  await until(() => reconnected.state.phase === "results", "all in lobby");
-  assert.equal(reconnected.state.members.length, 2);
-  reconnected.send("start");
-  await until(() => friend.state.round === 4, "room reusable");
+  g.send("return");
+  await until(() => late.state.phase === "results", "last return");
+  assert.ok(late.state.members.every((m) => !m.ready && !m.deployed));
+  g.send("configure", 2, "fill");
+  g.send("configure", 75, "limit");
+  await until(
+    () => [back, late].every((p) => p.state.settings.limit === 75),
+    "new rules",
+  );
+  back.send("ready", true);
+  await until(() => g.state.members[0].ready, "former host is a guest");
+  g.send("start");
+  await until(() => g.notice?.includes("ready"), "new arrival must also ready");
+  late.send("ready", true);
+  await until(() => g.state.members[2].ready, "late guest ready");
+  g.send("start");
+  await until(
+    () => [back, g, late].every((p) => p.frame?.round === 2),
+    "all in rematch",
+  );
+  assert.equal(late.frame.game.limit, 75);
+  assert.equal(late.frame.actors[late.frame.id].operator, 3);
+  assert.equal(
+    late.frame.actors.filter((a) => !a.vacant && a.operator < 0).length,
+    1,
+  );
+  g.r.send("lobby", { action: "end", round: 1 });
+  const before = late.frame.tick;
+  await until(() => late.frame.tick > before, "stale end ignored");
+  g.send("return");
+  await until(() => !late.state.members[1].deployed, "host in lobby");
+  g.send("end");
+  await until(() => late.state.phase === "results", "host ends from lobby");
+  await g.r.leave();
+  rooms.delete(g.r);
+  await until(
+    () =>
+      late.state.host === back.r.sessionId && late.state.members.length === 2,
+    "host left",
+  );
   const extras = [];
   for (let i = 0; i < 6; i++) extras.push(await enter("Extra" + i, id));
   await assert.rejects(client.joinById(id, { name: "Ninth", operator: 0 }));
+  await assert.rejects(
+    client.create("squad", { name: "Duplicate", operator: 0, reopen: id }),
+  );
   await extras[0].r.leave();
   rooms.delete(extras[0].r);
-  await until(() => friend.state.members.length === 7, "slot released");
+  await until(() => late.state.members.length === 7, "slot released");
   const eighth = await enter("Eighth", id);
-  eighth.send("deploy");
-  await until(() => eighth.frame?.round === 4, "join after full");
+  assert.equal(eighth.state.host, back.r.sessionId);
+  await Promise.all([...rooms].map((r) => r.leave()));
+  rooms.clear();
+  await wait(100);
+  await assert.rejects(
+    client.joinById(id, { name: "Reopen", operator: 0 }),
+    /not found/,
+  );
+  const fresh = await enter("Reopen", undefined, undefined, id);
+  assert.equal(fresh.r.roomId, id);
+  assert.equal(fresh.state.phase, "waiting");
+  assert.equal(fresh.state.host, fresh.r.sessionId);
   console.log(
-    "Mid-round joins, reconnect, host succession, early end, empty round, rematch and capacity passed",
+    "Ready checks, automatic start, waiting lobby, recovery, rematch, capacity and invite reuse passed",
   );
 } finally {
   await Promise.all([...rooms].map((r) => r.leave()));

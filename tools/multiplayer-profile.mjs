@@ -18,13 +18,12 @@ async function peer(id, i) {
     name: "Test" + i,
     operator: 0,
   });
-  let deployed;
-  room.onMessage("lobby", ({ phase, round }) => {
-    if (phase === "playing" && deployed !== round) {
-      deployed = round;
-      room.send("lobby", { action: "deploy", round });
-    }
+  room.onMessage("lobby", ({ phase, round, members }) => {
+    const me = members.find((m) => m.id === room.sessionId);
+    if (phase !== "playing" && me && !me.ready)
+      room.send("lobby", { action: "ready", value: true, round });
   });
+  room.send("requestState");
   let frame,
     seq = 0;
   room.onMessage("frame", (f) => (frame = f));
@@ -146,7 +145,6 @@ try {
       );
       for (const i of [1, 2]) await peer(id, i);
       await page.click("#launch");
-      await page.locator("#launch", { hasText: "Deploy" }).click();
       const start = performance.now();
       let ticks = 0;
       timer = setInterval(() => {
