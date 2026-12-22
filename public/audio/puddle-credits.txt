@@ -1,0 +1,17 @@
+Black Ridge puddle footsteps
+
+EricsSoundschmiede, boots_water_step_creaky_dirt_gravel.wav (CC0)
+https://freesound.org/people/EricsSoundschmiede/sounds/454623/
+https://cdn.freesound.org/previews/454/454623_1106446-hq.mp3
+
+ChristopherJngs, Splashing Footsteps Shallow Water (CC0)
+https://freesound.org/people/ChristopherJngs/sounds/861369/
+https://cdn.freesound.org/previews/861/861369_8154783-hq.mp3
+
+Vrymaa, Footsteps Rock - Wet boots, walk & run (CC0)
+https://freesound.org/people/Vrymaa/sounds/770085/
+https://cdn.freesound.org/previews/770/770085_13973196-hq.mp3
+
+The bank combines individual filtered, level-matched heel strikes and
+short sprays. Rebuild with Python 3 and FFmpeg using tools/puddle-bank.py.
+Supply the MP3s in the order listed above.

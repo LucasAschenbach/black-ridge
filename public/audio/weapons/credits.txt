@@ -1,0 +1,54 @@
+Black Ridge weapon audio
+
+The weapon banks remix public-domain field recordings. The creative edits
+include clip selection, pitch and dynamics processing, layering of close
+contacts, and separate room and open-yard reflections.
+The short idle checks use three edits per weapon. Each combines the
+gloved contact, a muted impact and the response of the weapon hardware.
+
+The Free Firearms SFX Library by Ben Jaszczak and contributors (CC0)
+https://github.com/buddingmonkey/FreeFirearmsSFXLibrary/tree/beb2f4041f3d6740fa0aeaf0e71159bd65a78c1b
+The banks use excerpts from the 1911 (A), AK-47 (C), AR-15 (D), Carl Gustav
+M45 (G), Charles Daly (H), Nova (O), SKS (U), and Walther PPQ (X) tracks.
+
+FN FNX .45 Tactical (SilencerCo Osprey) by areniporgen (CC0)
+https://freesound.org/people/areniporgen/sounds/693855/
+Edited with the library’s X_29 recording for the original VSS fallback.
+
+The S–12 mixes D_32P.wav and O_21P.wav with three CC0 field recordings.
+The source names below match the inputs for tools/sniper-bank.py.
+
+668071.mp3 · 50 cal shot.wav by ajhartman42295
+https://freesound.org/people/ajhartman42295/sounds/668071/
+https://cdn.freesound.org/previews/668/668071_7842170-hq.mp3
+
+427597.mp3 · AR15 rifle shot from 50 yards away by michorvath
+https://freesound.org/people/michorvath/sounds/427597/
+https://cdn.freesound.org/previews/427/427597_3094998-hq.mp3
+
+458015.mp3 · big thunder clap by seth-m
+https://freesound.org/people/seth-m/sounds/458015/
+https://cdn.freesound.org/previews/458/458015_3366749-hq.mp3
+
+Four close reports combine a short pressure pulse, the first wavefront
+and a lower ground reflection. Two separate ridge returns use clusters
+of reflected sound and a low thunder roll. Hall acoustics run in game.
+
+Object_Bullet_Shell_Concrete.wav by Nox_Sound (CC0)
+https://freesound.org/people/Nox_Sound/sounds/490309/
+Cut into individual impacts and mixed under the self-loading weapons.
+
+Rustle of rough fabric and Plastic rustle by dynamique (CC0)
+https://freesound.org/people/dynamique/sounds/617019/
+https://freesound.org/people/dynamique/sounds/617018/
+Individual fabric and equipment movements isolated from longer recordings.
+
+Foley_Cloth_Movement_Jacket_96khz.wav by Nox_Sound (CC0)
+https://freesound.org/people/Nox_Sound/sounds/555307/
+Edited and filtered sweeps for the sleeve, draw and stow movements.
+
+The remaining layers use already credited Black Ridge assets, including
+Brian MacIntosh’s Metal Impact Sounds (CC0).
+
+CC0 1.0
+https://creativecommons.org/publicdomain/zero/1.0/
