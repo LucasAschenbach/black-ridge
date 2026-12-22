@@ -5,7 +5,7 @@ try {
   const page = await browser.newPage();
   await page.goto("http://127.0.0.1:5173/credits.html");
   const levels = await page.evaluate(async () => {
-    const { foley } = await import("/foley.js");
+    const { foley } = await import("/src/audio/foley.js");
     const result = {};
     for (const name of [
       "countdown",
@@ -105,7 +105,7 @@ try {
   assert(levels.right[1] > 0.001 && levels.right[0] < 0.0001);
 
   const puddleContacts = await page.evaluate(async () => {
-    const { foley } = await import("/foley.js");
+    const { foley } = await import("/src/audio/foley.js");
     const ctx = new OfflineAudioContext(2, 44100, 44100);
     const response = await fetch("/audio/puddle-steps.ogg");
     const bank = await ctx.decodeAudioData(await response.arrayBuffer());
@@ -143,8 +143,8 @@ try {
   // Schedule a complete take on one offline clock. The quiet opening
   // catches leaked pump sounds when a reload is cancelled by a switch.
   const weapons = await page.evaluate(async () => {
-    const { weaponAudio } = await import("/weapon-audio.js");
-    const { kits } = await import("/loadouts.js");
+    const { weaponAudio } = await import("/src/audio/weapon-audio.js");
+    const { kits } = await import("/src/game/loadouts.js");
     const rate = 48000;
     const ctx = new OfflineAudioContext(2, 17 * rate, rate);
     let time = 0;
@@ -220,9 +220,9 @@ try {
   // Keep the scout's low end and outdoor decay audible, even after the
   // mix compressor. Force the sample picker through all four dry takes.
   const shots = await page.evaluate(async () => {
-    const { weaponAudio } = await import("/weapon-audio.js");
-    const { kits } = await import("/loadouts.js");
-    const { weaponCues } = await import("/weapon-cues.js");
+    const { weaponAudio } = await import("/src/audio/weapon-audio.js");
+    const { kits } = await import("/src/game/loadouts.js");
+    const { weaponCues } = await import("/src/audio/weapon-cues.js");
     const rate = 44100;
     const count = weaponCues.sniper.sniperShot.length;
     // Let the longest pitched ridge return die out before the next shot.

@@ -70,7 +70,7 @@ try {
   assert.equal(await p.inputValue("#matchForm [name=count]"), "7");
   await p.selectOption("#matchForm [name=mode]", "tdm");
   await p.context().route(
-    (u) => u.pathname === "/main.js",
+    (u) => u.pathname === "/src/main.js",
     async (r) => {
       const response = await r.fetch();
       await r.fulfill({

@@ -1,6 +1,6 @@
 import { Vector3, MathUtils } from "three";
-import { Motion } from "../movement.js";
-import { roster } from "../loadouts.js";
+import { Motion } from "../src/game/movement.js";
+import { roster } from "../src/game/loadouts.js";
 import {
   advanceFocus,
   profiles,
@@ -8,8 +8,8 @@ import {
   reloadDuration,
   reloadTransfer,
   advanceReload,
-} from "../combat.js";
-import { validBuild, fitKit, forSlot } from "../attachments.js";
+} from "../src/game/combat.js";
+import { validBuild, fitKit, forSlot } from "../src/game/attachments.js";
 
 export const step = 1 / 60;
 export const actions = [

@@ -6,7 +6,7 @@ import { createServer } from "vite";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { probeLayout, stations, factor, stops } from "../probe-atlas.js";
+import { probeLayout, stations, factor, stops } from "../src/render/probe-atlas.js";
 
 const output = process.argv[2] || "public/ridge";
 mkdirSync(output, { recursive: true });
@@ -31,7 +31,7 @@ try {
       (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
   });
   await page.route(
-    (u) => u.pathname === "/main.js",
+    (u) => u.pathname === "/src/main.js",
     async (route) => {
       const response = await route.fetch();
       const source = (await response.text())

@@ -1,6 +1,6 @@
 // Both recorded and live observations use this body-relative, causal interface.
 import { actions } from "../multiplayer/player.js";
-import { zones } from "../match.js";
+import { zones } from "../src/game/match.js";
 import blocks from "../tools/sector07.json" with { type: "json" };
 export const buttons = [...actions.slice(0, 13), "aim", "fire"];
 export const version = "ridge-1";

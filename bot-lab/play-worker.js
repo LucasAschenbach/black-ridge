@@ -1,5 +1,5 @@
 import { Environment } from "../training/environment.js";
-import { roster } from "../loadouts.js";
+import { roster } from "../src/game/loadouts.js";
 
 function botOperators(value, operator) {
   if (!value || value === "mirror") return null;

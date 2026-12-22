@@ -11,7 +11,7 @@ try {
   });
   page.on("pageerror", console.error);
   await page.route(
-    (url) => url.pathname === "/main.js",
+    (url) => url.pathname === "/src/main.js",
     async (route) => {
       const response = await route.fetch();
       let source = await response.text();

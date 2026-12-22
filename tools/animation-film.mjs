@@ -4,7 +4,7 @@ import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { writeFileSync, unlinkSync } from "node:fs";
 import assert from "node:assert/strict";
-import { kits as loadouts } from "../loadouts.js";
+import { kits as loadouts } from "../src/game/loadouts.js";
 import { sectorTakes, contactTakes } from "./sector-takes.mjs";
 
 // Injected by animation-study.mjs into the local renderer for development only.

@@ -92,7 +92,7 @@ const server = await createServer({
     import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
     import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
     import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
-    import { partModel } from "/field-parts.js";
+    import { partModel } from "/src/weapons/field-parts.js";
     export const result=(${studio.toString()})(T,GLTFLoader,MeshoptDecoder,RoomEnvironment,partModel);
   `;
       },

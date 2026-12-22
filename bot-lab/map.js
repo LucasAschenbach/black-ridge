@@ -1,5 +1,5 @@
 import { blocks } from "../multiplayer/simulation.js";
-import { zones } from "../match.js";
+import { zones } from "../src/game/match.js";
 const blue = "#61d5f1",
   red = "#ff7876",
   gold = "#ffac52";

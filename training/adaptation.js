@@ -1,6 +1,6 @@
 // Laboratory-only rule and equipment variation. No roster or global profile mutation.
-import { roster } from "../loadouts.js";
-import { profiles } from "../combat.js";
+import { roster } from "../src/game/loadouts.js";
+import { profiles } from "../src/game/combat.js";
 
 function tune(kit, speed, power, capacity, distance) {
   const p = kit.profile;

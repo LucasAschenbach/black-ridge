@@ -58,7 +58,7 @@ try {
       (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
   });
   await page.route(
-    (u) => u.pathname === "/main.js",
+    (u) => u.pathname === "/src/main.js",
     async (route) => {
       const response = await route.fetch();
       const hook = `

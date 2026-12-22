@@ -13,7 +13,7 @@ try {
       errors.push(m.text().slice(0, 320));
   });
   await p.route(
-    (u) => u.pathname === "/main.js",
+    (u) => u.pathname === "/src/main.js",
     async (r) => {
       const response = await r.fetch();
       await r.fulfill({

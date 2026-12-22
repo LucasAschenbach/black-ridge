@@ -7,7 +7,7 @@ import { networkInterfaces } from "node:os";
 import sirv from "sirv";
 import { Simulation } from "./simulation.js";
 import { step } from "./player.js";
-import { roster } from "../loadouts.js";
+import { roster } from "../src/game/loadouts.js";
 import { callsign, configure, defaults } from "./rules.js";
 
 type Seat = ReturnType<Simulation["join"]>;

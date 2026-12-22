@@ -15,7 +15,7 @@ try {
     if (m.type() === "error") console.log(m.text().slice(0, 200));
   });
   await p.route(
-    (u) => u.pathname === "/main.js",
+    (u) => u.pathname === "/src/main.js",
     async (r) => {
       const response = await r.fetch();
       await r.fulfill({

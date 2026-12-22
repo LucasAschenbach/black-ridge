@@ -7,11 +7,11 @@ import {
 import { inCamera, listen, extras } from "./perception.js";
 import { Simulation, blocks } from "../multiplayer/simulation.js";
 import { defaults } from "../multiplayer/rules.js";
-import { clearPath, zones } from "../match.js";
+import { clearPath, zones } from "../src/game/match.js";
 import { body } from "../recording/schema.js";
 import { observe, bearing, range, packet, buttons } from "./interface.js";
 import { cues, style, placePair } from "./robustness.js";
-import { roster } from "../loadouts.js";
+import { roster } from "../src/game/loadouts.js";
 import { policy } from "./policy.js";
 
 function seeded(seed) {

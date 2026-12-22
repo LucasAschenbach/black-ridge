@@ -5,7 +5,7 @@ import { createServer } from "vite";
 import { mkdirSync, writeFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { actorTools } from "./actor-study.mjs";
-import { shellClock, shellContact } from "../combat.js";
+import { shellClock, shellContact } from "../src/game/combat.js";
 import { sectorTools } from "./sector-takes.mjs";
 import { captureFilm, filmTools } from "./animation-film.mjs";
 const [, , tag = "animation", ...studies] = process.argv;
@@ -36,7 +36,7 @@ const save = async (name) =>
 try {
   if (studies.includes("portraits")) {
     await p.route(
-      (u) => u.pathname === "/lobby.js",
+      (u) => u.pathname === "/src/ui/lobby.js",
       async (route) => {
         const response = await route.fetch();
         const body = (await response.text()).replace(
@@ -54,7 +54,7 @@ try {
     );
   }
   await p.route(
-    (u) => u.pathname === "/main.js",
+    (u) => u.pathname === "/src/main.js",
     async (route) => {
       const response = await route.fetch();
       await route.fulfill({
@@ -65,7 +65,7 @@ try {
             "",
           ) +
           `
-import {inspectionTime,performanceFor} from "./weapon-motion.js";
+import {inspectionTime,performanceFor} from "/src/weapons/weapon-motion.js";
 window.checkReload = (missing, available, hz) => {
   const k = window.holdKit(3);
   const rig = viewAssets(k.art).rig;

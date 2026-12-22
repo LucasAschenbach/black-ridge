@@ -1,7 +1,7 @@
 // The local player defaults to 66 degrees vertical FOV. Use a fixed 16:9
 // reference viewport so the same policy has the same inputs on every host.
 import { bearing, range, ray } from "./interface.js";
-import { clearPath } from "../match.js";
+import { clearPath } from "../src/game/match.js";
 
 export function inCamera(p, q, pl, blocks) {
   const dx = q.x - p.x,

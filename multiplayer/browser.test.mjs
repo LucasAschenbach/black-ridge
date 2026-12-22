@@ -47,7 +47,7 @@ async function client(index) {
       },
     );
   await page.route(
-    (u) => u.pathname === "/main.js",
+    (u) => u.pathname === "/src/main.js",
     async (r) => {
       const res = await r.fetch();
       await r.fulfill({

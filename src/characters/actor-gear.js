@@ -1,0 +1,119 @@
+import * as T from "three";
+import { createActor, viewAssets, weaponProp } from "../assets.js";
+import { mountParts } from "../weapons/field-parts.js";
+import { applyLighting } from "../render/irradiance.js";
+import { kits } from "../game/loadouts.js";
+
+// Layer 0 is the eye, 2 the moving sun casters, 3 the water-only view.
+// Apply these at equip time too. Weapons and fittings can change after
+// the static depth atlas has already been saved.
+function actorLayers(root, local) {
+  root.traverse((o) => {
+    if (!o.isMesh) return;
+    if (local) o.layers.set(3);
+    if (o.castShadow) o.layers.enable(2);
+  });
+}
+
+export function remoteKit(f, art, fittings = 0) {
+  if (f.prop?.name !== "Gun_" + art) {
+    const mesh = weaponProp(art);
+    f.animate.equip(viewAssets(art).rig, mesh);
+    f.weaponTime = 1;
+    f.prop?.removeFromParent();
+    f.prop = mesh;
+    f.parts = null;
+    f.fitted = undefined;
+    f.spark?.attach(mesh);
+    f.body.add(mesh);
+  }
+  if (f.fitted === fittings) return;
+  f.fitted = fittings;
+  if (fittings || f.parts) {
+    f.parts ??= mountParts(
+      kits.find((k) => k.art === art),
+      f.prop,
+    );
+    f.parts.set(fittings);
+  }
+  actorLayers(f.prop, f.local);
+}
+
+// Use the same articulated suit as seen by another client. This actor never
+// enters the opponent pool, raycast lists, radar, or the first-person view.
+export function playerBody(cast) {
+  const root = new T.Group();
+  root.name = "Local operator";
+  root.visible = false;
+  cast.add(root);
+  const suits = [];
+  let current;
+  function select(index) {
+    if (!suits[index]) {
+      const rig = new T.Group(),
+        body = new T.Group();
+      rig.add(body);
+      const animate = createActor(rig, index, body);
+      actorLayers(rig, true);
+      applyLighting(rig);
+      suits[index] = { rig, body, animate, local: true };
+    }
+    const suit = suits[index];
+    if (current !== suit) {
+      current?.rig.removeFromParent();
+      root.add(suit.rig);
+      current = suit;
+    }
+  }
+  function update(
+    dt,
+    index,
+    motion,
+    yaw,
+    pitch,
+    angular,
+    floor,
+    weapon,
+    shot,
+    inspect,
+    ammo,
+    loadingCount,
+    reload,
+  ) {
+    const reset = !root.visible || current !== suits[index] || !current;
+    select(index);
+    root.visible = true;
+    const { x, z } = motion.body,
+      angle = yaw + Math.PI;
+    root.position.set(x, floor + motion.height, z);
+    root.rotation.y = angle;
+    root.updateWorldMatrix(true, false);
+    remoteKit(current, weapon.art, weapon.fittings);
+    const { x: vx, z: vz } = motion.velocity;
+    const c = Math.cos(angle),
+      s = Math.sin(angle);
+    const action = reload
+      ? { shells: loadingCount, chamber: !ammo }
+      : undefined;
+    current.animate(
+      reset ? 0 : dt,
+      Math.hypot(vx, vz),
+      vx * c - vz * s,
+      0,
+      false,
+      vx * s + vz * c,
+      angular * 0.09,
+      false,
+      -0.28 * motion.lean,
+      pitch,
+      motion.crouch,
+      motion.proneWeight,
+      reload,
+      shot,
+      action,
+      inspect,
+      weapon.sidearm && !ammo,
+    );
+  }
+  return { root, update };
+}

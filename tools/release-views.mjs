@@ -51,7 +51,7 @@ try {
         }
       });
       await page.route(
-        (url) => url.pathname === "/main.js",
+        (url) => ["/main.js", "/src/main.js"].includes(url.pathname),
         async (route) => {
           const response = await route.fetch();
           const src = (await response.text())

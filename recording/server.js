@@ -11,7 +11,7 @@ import {
   objective,
   gameEvent,
 } from "./schema.js";
-import { zones } from "../match.js";
+import { zones } from "../src/game/match.js";
 import { blocks } from "../multiplayer/simulation.js";
 
 const geometry = { blocks, zones };

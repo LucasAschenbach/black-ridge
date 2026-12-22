@@ -2,7 +2,7 @@
 // All float arrays use host endianness. Seats are ordered learner team first.
 import { readSync, writeSync } from "node:fs";
 import { Environment } from "./environment.js";
-import { zones } from "../match.js";
+import { zones } from "../src/game/match.js";
 import { names, buttons, version } from "./interface.js";
 const n = Number(process.argv[2]),
   games = Array(n);

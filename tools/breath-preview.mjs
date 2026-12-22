@@ -4,7 +4,7 @@ const browser = await chromium.launch({ channel: "chrome" });
 try {
   const page = await browser.newPage();
   await page.route(
-    (u) => u.pathname === "/foley.js",
+    (u) => u.pathname === "/src/audio/foley.js",
     async (r) => {
       const response = await r.fetch();
       await r.fulfill({
@@ -18,7 +18,7 @@ try {
   );
   await page.goto("http://127.0.0.1:5173/credits.html");
   const pcm = await page.evaluate(async () => {
-    const { foley } = await import("/foley.js");
+    const { foley } = await import("/src/audio/foley.js");
     const ctx = new OfflineAudioContext(2, 44100 * 18, 44100);
     window.simTime = 0;
     const make = ctx.createBufferSource.bind(ctx);

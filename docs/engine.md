@@ -22,9 +22,9 @@ flowchart TD
   P --> H[Visor and HUD]
 ```
 
-- **Before play.** The [C++ baker](../tools/hall-bake.cpp) traces indirect light and sunlight visibility. Four [reflection probes](../probe-atlas.js) capture the halls, Dispatch and apron. Moving a wall or changing the sun can require a [rebake](turbine-lighting.md).
-- **At runtime.** [The frame loop](../main.js) updates local play or consumes [network state](../multiplayer/client.js). Bullet queries test [indexed geometry](../shot-trace.js) independently of the visible draw list. [CPU culling](../spatial.js) already skips packets outside the camera or fully behind solid cover.
-- **At the lens.** [Sun shadows](../rendering.js) reuse static depth. The [puddle mirror](../daylight.js) crops the reflected view and reuses recent frames. The [compositor](../cinema.js) reserves the nearest eighth of depth for the weapon and draws the [visor](../visor.js) last via the frame loop. Balanced and Performance skip the planar mirror and use a simpler finish.
+- **Before play.** The [C++ baker](../tools/hall-bake.cpp) traces indirect light and sunlight visibility. Four [reflection probes](../src/render/probe-atlas.js) capture the halls, Dispatch and apron. Moving a wall or changing the sun can require a [rebake](turbine-lighting.md).
+- **At runtime.** [The frame loop](../src/main.js) updates local play or consumes [network state](../multiplayer/client.js). Bullet queries test [indexed geometry](../src/render/shot-trace.js) independently of the visible draw list. [CPU culling](../src/render/spatial.js) already skips packets outside the camera or fully behind solid cover.
+- **At the lens.** [Sun shadows](../src/render/rendering.js) reuse static depth. The [puddle mirror](../src/render/daylight.js) crops the reflected view and reuses recent frames. The [compositor](../src/render/cinema.js) reserves the nearest eighth of depth for the weapon and draws the [visor](../src/ui/visor.js) last via the frame loop. Balanced and Performance skip the planar mirror and use a simpler finish.
 
 ## Where to spend the next millisecond
 

@@ -3,7 +3,7 @@ import { readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { unpack } from "../recording/codec.js";
 import { open, blocks } from "../multiplayer/simulation.js";
-import { clearPath } from "../match.js";
+import { clearPath } from "../src/game/match.js";
 
 const root = ".bot-lab/",
   dataset = readFileSync(root + "datasets/current", "utf8").trim();

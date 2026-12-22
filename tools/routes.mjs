@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 
-import { makeField } from "../navigation.js";
+import { makeField } from "../src/game/navigation.js";
 
 export function checkSpillway(blocks) {
   const open = (x, z, radius = 0.4) =>

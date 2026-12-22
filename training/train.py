@@ -113,11 +113,11 @@ def train():
                     "training/evaluate.js",
                     "multiplayer/simulation.js",
                     "multiplayer/player.js",
-                    "match.js",
-                    "bots.js",
-                    "navigation.js",
-                    "movement.js",
-                    "combat.js",
+                    "src/game/match.js",
+                    "src/game/bots.js",
+                    "src/game/navigation.js",
+                    "src/game/movement.js",
+                    "src/game/combat.js",
                 ]
             )
         ),

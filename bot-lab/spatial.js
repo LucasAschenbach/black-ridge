@@ -2,7 +2,7 @@
 import * as T from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { blocks } from "../multiplayer/simulation.js";
-import { zones } from "../match.js";
+import { zones } from "../src/game/match.js";
 export function spatial(canvas) {
   const renderer = new T.WebGLRenderer({ canvas, antialias: true });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));

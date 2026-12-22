@@ -50,7 +50,7 @@ The S–12 has four close reports and two independent mountain echoes. Inside, t
 
 The two SWAT models by SpatialNeglect share a skeleton based on the DanlyVostok suit. See [actor credits](../public/actor-credits.txt) for licenses and [the Blender import script](../tools/swat/extract.py) and [packer](../tools/swat/pack.py) for conversion instructions. The BAMEN file supplies retargeted clips. Two-link arm and leg solvers place hands on the moving gun and keep the knees facing forward across stances. The lobby uses its own arm poses around the same weapon contacts.
 
-Both SWAT meshes retain the triangle counts of their source models. The lobby streams 2560-pixel material maps for the selected uniform and refines the jacket using [portrait subdivision](../portrait-cloth.js). The match materials stay visible until the detail textures are ready. Switching uniforms or deploying releases the extra textures.
+Both SWAT meshes retain the triangle counts of their source models. The lobby streams 2560-pixel material maps for the selected uniform and refines the jacket using [portrait subdivision](../src/characters/portrait-cloth.js). The match materials stay visible until the detail textures are ready. Switching uniforms or deploying releases the extra textures.
 
 ### Afternoon lighting and industrial scenery
 

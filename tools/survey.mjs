@@ -22,7 +22,7 @@ try {
     }
   });
   await page.route(
-    (u) => u.pathname === "/main.js",
+    (u) => u.pathname === "/src/main.js",
     async (r) => {
       const response = await r.fetch();
       const code = await response.text();

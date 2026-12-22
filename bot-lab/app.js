@@ -1,5 +1,5 @@
 import { Environment } from "../training/environment.js";
-import { roster } from "../loadouts.js";
+import { roster } from "../src/game/loadouts.js";
 import { buttons } from "../training/interface.js";
 import { spatial } from "./spatial.js";
 let scene3D;

@@ -1,7 +1,7 @@
 import { standings } from "./tournament.js";
 import { changelog } from "./changelog.js";
 import { cups, builder, selection } from "./cups.js";
-import { roster } from "../loadouts.js";
+import { roster } from "../src/game/loadouts.js";
 import { arms, avg, estimate, points, rank } from "./stats.js";
 const $ = (id) => document.getElementById(id);
 const esc = (s) =>

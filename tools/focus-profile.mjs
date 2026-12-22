@@ -86,7 +86,7 @@ try {
     Object.defineProperty(navigator, "globalPrivacyControl", { value: true }),
   );
   await page.route(
-    (u) => u.pathname === "/cinema.js",
+    (u) => u.pathname === "/src/render/cinema.js",
     async (route) => {
       const response = await route.fetch();
       const src = await response.text();
@@ -101,7 +101,7 @@ try {
     },
   );
   await page.route(
-    (u) => u.pathname === "/main.js",
+    (u) => u.pathname === "/src/main.js",
     async (route) => {
       const response = await route.fetch();
       await route.fulfill({

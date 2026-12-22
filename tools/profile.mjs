@@ -14,7 +14,7 @@ try {
     if (m.type() === "error") throw new Error(m.text().slice(0, 600));
   });
   await p.route(
-    (u) => u.pathname === "/main.js",
+    (u) => u.pathname === "/src/main.js",
     async (r) => {
       const response = await r.fetch();
       const code = (await response.text())

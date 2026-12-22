@@ -1,6 +1,6 @@
 import { pathToFileURL } from "node:url";
 import { readFileSync } from "node:fs";
-import { spawn, hardpoint, orders, resetBot, runBot, traversable } from "../match.js";
+import { spawn, hardpoint, orders, resetBot, runBot, traversable } from "../src/game/match.js";
 const blocks = JSON.parse(
   readFileSync(new URL("sector07.json", import.meta.url)),
 );

@@ -9,12 +9,12 @@ import {
   footstep,
   gunshot,
   traversable,
-} from "../match.js";
-import { resetStats, damage } from "../standings.js";
-import { roster } from "../loadouts.js";
-import { pattern, hitValue } from "../combat.js";
+} from "../src/game/match.js";
+import { resetStats, damage } from "../src/game/standings.js";
+import { roster } from "../src/game/loadouts.js";
+import { pattern, hitValue } from "../src/game/combat.js";
 import { Player, step, validInput, maskOf } from "./player.js";
-import { forSlot } from "../attachments.js";
+import { forSlot } from "../src/game/attachments.js";
 
 export const blocks = sector;
 export const open = (x, z, r, above) => traversable(blocks, x, z, r, above);

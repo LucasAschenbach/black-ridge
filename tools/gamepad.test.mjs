@@ -25,7 +25,7 @@ try {
     Object.defineProperty(navigator, "globalPrivacyControl", { value: true });
   });
   await p.route(
-    (url) => url.pathname === "/main.js",
+    (url) => url.pathname === "/src/main.js",
     async (route) => {
       const res = await route.fetch();
       await route.fulfill({

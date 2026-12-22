@@ -21,7 +21,7 @@ p.on("console", (m) => {
 });
 try {
   await p.route(
-    (u) => u.pathname === "/main.js",
+    (u) => ["/main.js", "/src/main.js"].includes(u.pathname),
     async (r) => {
       const response = await r.fetch();
       await r.fulfill({

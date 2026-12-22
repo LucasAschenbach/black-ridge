@@ -32,7 +32,7 @@ try {
     Object.defineProperty(navigator, "globalPrivacyControl", { value: true }),
   );
   await page.route(
-    (u) => u.pathname === "/main.js",
+    (u) => u.pathname === "/src/main.js",
     async (route) => {
       const response = await route.fetch();
       await route.fulfill({

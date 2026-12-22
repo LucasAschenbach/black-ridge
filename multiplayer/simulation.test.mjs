@@ -4,7 +4,7 @@ import { Simulation, blocks, open, sceneryOccludes } from "./simulation.js";
 import { Player, maskOf } from "./player.js";
 import { Connection } from "./client.js";
 import { Ray, Vector3 } from "three";
-import { forkliftCollision, vehicles } from "../forklift-collision.js";
+import { forkliftCollision, vehicles } from "../src/world/props/forklift-collision.js";
 const command = (s, a, extra = {}) => ({
   seq: a.lastSeq + 1,
   life: a.life,

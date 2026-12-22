@@ -92,7 +92,7 @@ def build(dest, out):
                 "training/interface.js",
                 "recording/codec.js",
                 "tools/sector07.json",
-                "match.js",
+                "src/game/match.js",
             ]
         )
         + ",".join(sorted(seen)).encode()

@@ -1,6 +1,6 @@
 import { monitor } from "./telemetry.js";
 import "./party.css";
-import { roster } from "../loadouts.js";
+import { roster } from "../src/game/loadouts.js";
 import { choices, modes, difficulty, callsign } from "./rules.js";
 
 export function privateLobby(options, back, deploy) {

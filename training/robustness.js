@@ -1,5 +1,5 @@
 import { open, blocks } from "../multiplayer/simulation.js";
-import { clearPath } from "../match.js";
+import { clearPath } from "../src/game/match.js";
 
 // One random preference per life, independent of the action sampler or enemy state.
 export function style(seed, id, life) {

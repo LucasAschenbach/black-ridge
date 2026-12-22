@@ -91,7 +91,7 @@ try {
     console.error(e.stack.slice(0, 392));
   });
   await page.route(
-    (u) => u.pathname === "/lobby.js",
+    (u) => u.pathname === "/src/ui/lobby.js",
     async (route) => {
       const response = await route.fetch();
       const patch = (await response.text()).replace(
@@ -102,7 +102,7 @@ try {
     },
   );
   await page.route(
-    (u) => u.pathname === "/main.js",
+    (u) => u.pathname === "/src/main.js",
     async (route) => {
       const response = await route.fetch();
       await route.fulfill({

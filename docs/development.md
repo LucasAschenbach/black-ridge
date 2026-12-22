@@ -17,13 +17,29 @@ The multiplayer server indexes `dist` at startup. After a rebuild, restart it be
 
 Rooms live in memory. Closing the server ends them. The private room host can change settings between rounds. A disconnected player has a short window to rejoin from the same tab.
 
+## Project layout
+
+Start at [src/main.js](../src/main.js) for the frame loop and [src/assets.js](../src/assets.js) for model loading.
+
+| Directory | Contents |
+| --- | --- |
+| [src/game](../src/game) | Shared movement, combat, loadouts, bots and match rules. The multiplayer package includes this directory. |
+| [src/render](../src/render) | Lighting, shadows, reflections, visibility, hit effects and post-processing. See [the rendering pipeline](engine.md). |
+| [src/world](../src/world) | Sector 07 buildings, props, surface materials, terrain and vegetation |
+| [src/characters](../src/characters) and [src/weapons](../src/weapons) | Operator rigs, poses, first-person motion and attachment models |
+| [src/ui](../src/ui) and [src/audio](../src/audio) | Lobby, HUD, field kit, controls, sound effects and music |
+| [multiplayer](../multiplayer) and [recording](../recording) | Network sessions, server simulation and replay capture |
+| [training](../training) and [bot-lab](../bot-lab) | Bot training, evaluation and the local [Bot Lab](bot-lab.md) |
+| [public](../public) and [tools](../tools) | Shipped assets and the tools that bake, capture and profile them |
+| [tests](../tests) | Game tests and browser checks. Multiplayer, recording and training also keep tests alongside their code. |
+
 ## What runs where
 
 - `multiplayer/player.js` runs the same 60 Hz input step on both sides using Motion, the operator roster and the combat profiles. Each authoritative frame acknowledges processed commands. The client restores that state, then replays pending input without replaying presentation effects.
 - `multiplayer/simulation.js` runs the shared match rules and bot logic against the collision boxes in `tools/sector07.json`. Server hit tests use stance-adjusted boxes and up to 12 ticks of history. The offline renderer uses mesh intersections, so small edge differences are possible.
 - `multiplayer/server.ts` publishes snapshots every third tick (20 Hz). `multiplayer/client.js` buffers remote poses about five ticks behind, interpolates angles and keeps local movement immediate. Do not expose the development server to the internet.
 
-The browser entry point is [main.js](../main.js). [party.js](../multiplayer/party.js) handles invitations and teams. [soundtrack.js](../soundtrack.js) switches between the lobby, closing stretch and results. [menu-sound.js](../menu-sound.js) renders short UI sounds on demand.
+The browser entry point is [main.js](../src/main.js). [party.js](../multiplayer/party.js) handles invitations and teams. [soundtrack.js](../src/audio/soundtrack.js) switches between the lobby, closing stretch and results. [menu-sound.js](../src/audio/menu-sound.js) renders short UI sounds on demand.
 
 ## Verification
 
@@ -60,7 +76,7 @@ node tools/reflection-bake.mjs
 YARD=1 node tools/hall-study.mjs previews/map-after
 ```
 
-The yard volume and its floor chart share a file. Bake the two halls from the same world export so buildings outside their bounds can cast shadows into them. Run the reflection bake last, after all three volumes are in place. Rebuild the fixture samples in `setupLights` when moving the corresponding lights in `site-works.js`.
+The yard volume and its floor chart share a file. Bake the two halls from the same world export so buildings outside their bounds can cast shadows into them. Run the reflection bake last, after all three volumes are in place. Rebuild the fixture samples in `setupLights` when moving the corresponding lights in `src/world/site-works.js`.
 
 ## Captures
 
@@ -97,7 +113,7 @@ VISTAS=1 WIDTH=1920 FPS=60 node tools/animation-study.mjs sector film
 
 Add `ONLY=freight,reverse,dispatch,shade` to capture just those takes. Use `BENCH=12` on the optics command for frame timing, triangle counts and draw calls. Set `COMPARE_SOURCE` to a directory of saved top-level JavaScript files and matching lighting binaries to repeat a view against earlier scene code. Other assets and dependencies come from the current checkout.
 
-Run `node tools/portrait.mjs` for operator captures. Use `OUT=previews node tools/survey.mjs` for fixed camera views. Add `CLEAN=1` to hide the HUD, operator and bots. With FFmpeg installed, `TOUR=1 node tools/survey.mjs` exports a flythrough and `node preview.mjs` builds a scripted gameplay clip. Files under `previews/` are local outputs.
+Run `node tools/portrait.mjs` for operator captures. Use `OUT=previews node tools/survey.mjs` for fixed camera views. Add `CLEAN=1` to hide the HUD, operator and bots. With FFmpeg installed, `TOUR=1 node tools/survey.mjs` exports a flythrough and `node tools/preview.mjs` builds a scripted gameplay clip. Files under `previews/` are local outputs.
 
 ## Performance and audio checks
 
