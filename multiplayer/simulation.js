@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import sector from "../tools/sector07.json" with { type: "json" };
 import { Box3, Euler, Ray, Vector3 } from "three";
 import {
   hardpoint,
@@ -8,25 +8,21 @@ import {
   runBot,
   footstep,
   gunshot,
+  traversable,
 } from "../match.js";
 import { resetStats, damage } from "../standings.js";
 import { roster } from "../loadouts.js";
 import { pattern, hitValue } from "../combat.js";
 import { Player, step, validInput, maskOf } from "./player.js";
+import { forSlot } from "../attachments.js";
 
-export const blocks = JSON.parse(
-  readFileSync(new URL("../tools/sector07.json", import.meta.url)),
-);
-export const open = (x, z, r, above = 0) =>
-  !blocks.some(
-    (b) =>
-      b.h > above && Math.abs(x - b.x) < r + b.w && Math.abs(z - b.z) < r + b.d,
-  );
+export const blocks = sector;
+export const open = (x, z, r, above) => traversable(blocks, x, z, r, above);
 const world = { open, blocks };
 const obstacles = blocks.map(
   (b) =>
     new Box3(
-      new Vector3(b.x - b.w, 0, b.z - b.d),
+      new Vector3(b.x - b.w, b.minY ?? 0, b.z - b.d),
       new Vector3(b.x + b.w, b.h, b.z + b.d),
     ),
 );
@@ -48,8 +44,12 @@ function bounds(a) {
 function distance(ray, box) {
   return ray.intersectBox(box, point) ? ray.origin.distanceTo(point) : Infinity;
 }
+export function sceneryOccludes(ray, maxDistance = Infinity) {
+  return obstacles.some((box) => distance(ray, box) < maxDistance);
+}
 export class Simulation {
-  constructor(settings = defaults) {
+  constructor(settings = defaults, random = Math.random) {
+    this.random = random;
     this.tick = 0;
     this.game = hardpoint(settings);
     this.rules = difficulty[settings.difficulty];
@@ -71,12 +71,13 @@ export class Simulation {
     const p = spawn(a.team, a.slot, a.round ?? 0);
     a.life++;
     a.plan = null;
+    a.inspect = undefined;
     a.death = a.stagger = a.pitch = 0;
     a.lastHit = -999;
     a.contributors.clear();
     a.p.eye = 1.65;
     if (!a.player) {
-      resetBot(a, p, open);
+      resetBot(a, p, open, this.random);
       return;
     }
     a.queue = [];
@@ -143,6 +144,7 @@ export class Simulation {
     b.hp -= damage(a, b, amount, this.game.seconds);
     b.stagger = 0.15;
     b.lastHit = this.tick;
+    b.inspect = undefined;
     if (!b.hp) {
       if (this.game.tdm) {
         this.game.scores[a.team]++;
@@ -179,27 +181,32 @@ export class Simulation {
     a.shots++;
     this.events.push({ kind: "shot", from: a.idx });
     gunshot(a, this.actors, blocks);
-    pattern(kit.profile, radius, (x, y) => {
-      ray.direction.set(x, y, -1).normalize().applyEuler(rot);
-      let closest = Infinity,
-        target,
-        critical;
-      for (const [b, v] of targets) {
-        if (!v.alive || v.life !== b.life) continue;
-        const d = distance(ray, v.box);
-        if (d < closest) {
-          closest = d;
-          target = b;
-          critical = point.y > v.box.max.y - 0.28;
+    pattern(
+      kit.profile,
+      radius,
+      (x, y) => {
+        ray.direction.set(x, y, -1).normalize().applyEuler(rot);
+        let closest = Infinity,
+          target,
+          critical;
+        for (const [b, v] of targets) {
+          if (!v.alive || v.life !== b.life) continue;
+          const d = distance(ray, v.box);
+          if (d < closest) {
+            closest = d;
+            target = b;
+            critical = point.y > v.box.max.y - 0.28;
+          }
         }
-      }
-      if (!target || obstacles.some((box) => distance(ray, box) < closest))
-        return;
-      const t = struck.get(target) ?? { amount: 0, critical: false };
-      t.amount += hitValue(kit, closest, critical, focus);
-      t.critical ||= critical;
-      struck.set(target, t);
-    });
+        if (!target || sceneryOccludes(ray, closest))
+          return;
+        const t = struck.get(target) ?? { amount: 0, critical: false };
+        t.amount += hitValue(kit, closest, critical, focus);
+        t.critical ||= critical;
+        struck.set(target, t);
+      },
+      this.random,
+    );
     if (struck.size) a.hits++;
     for (const [b, t] of struck) this.hurt(a, b, t.amount, t.critical);
   }
@@ -229,6 +236,7 @@ export class Simulation {
           world,
           step,
           this.rules,
+          this.random,
         );
         a.plan = plan;
         if (action) this.events.push({ kind: "shot", from: a.idx });
@@ -271,6 +279,22 @@ export class Simulation {
       const { motion } = a.player;
       const nextStep = motion.nextStep;
       const shot = a.player.advance(i);
+      // Cosmetic only. Never feed an inspection into movement, collision,
+      // the weapon state or the hit history. Old clients omit this field.
+      a.inspect =
+        i.inspect &&
+        Number.isInteger(i.inspect) &&
+        Math.abs(i.inspect) <= 127 &&
+        !i.flags &&
+        !a.player.swap &&
+        !a.player.loading &&
+        !motion.vault &&
+        a.player.zoom < 0.025 &&
+        !shot &&
+        motion.run < 0.08 &&
+        this.tick - a.lastHit > 18
+          ? i.inspect
+          : undefined;
       const eye = a.player.eye;
       Object.assign(a.p, { x: eye.x, z: eye.z, eye: eye.y });
       if (!motion.prone && motion.nextStep !== nextStep)
@@ -314,7 +338,13 @@ export class Simulation {
           ? Math.max(a.player.motion.crouch, a.player.motion.skid)
           : 0,
         slot: a.player?.slot ?? 0,
+        ...(a.player?.build && {
+          fittings: forSlot(a.player.build, a.player.slot),
+        }),
         loading: a.player?.loading ?? 0,
+        reloadMotion: a.player?.reloadMotion,
+        ...(a.inspect && a.hp > 0 && { inspect: a.inspect }),
+        ...(a.player?.slot && !a.player.ammo[1] && { slideOpen: true }),
         hp: a.hp,
         death: a.death,
         stats: {

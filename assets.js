@@ -1,16 +1,26 @@
+import { portraitCloth } from "./portrait-cloth.js";
+import { carry, legsFor } from "./pose.js";
 import { parkLift, liftFinish } from "./forklift.js";
-import { flintFinish } from "./patina.js";
-import { outfit } from "./outfitting.js";
+import { finishBarrier } from "./barrier-surface.js";
+import { finishHelmetGlass } from "./helmet-glass.js";
+import { finishOperatorSurface } from "./operator-surface.js";
+import {
+  batchWeapon,
+  detailVss,
+  detailSidearm,
+  detailPump,
+} from "./weapon-detail.js";
 import { scenery } from "./district.js";
+import { cartonPrint } from "./freight-label.js";
 import * as T from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { clone } from "three/addons/utils/SkeletonUtils.js";
 
 import { KTX2Loader } from "three/addons/loaders/KTX2Loader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
-const loader = new GLTFLoader();
+
+const suits = ["swat", "swat-remastered"];
 const names = [
-  "wooden_crate_01",
   "concrete_road_barrier_02",
   "Barrel_01",
   "utility_box_01",
@@ -21,17 +31,32 @@ const names = [
   "forklift",
   "kestrel",
   "onyx",
-  "breach",
+  "shotgun",
+  "680",
   "scarl",
   "mp5a5",
   "vss",
   "optics",
   "actor",
-  "suit",
+  ...suits,
   ...Object.keys(scenery),
 ];
 const models = new Map();
+const props = new Map();
+export const operatorSuit = (index) => suits[index % suits.length];
+
+export async function lobbyOperatorMaps(suit, signal) {
+  const response = await fetch(`/ridge/${suit}-lobby.glb`, { signal });
+  if (!response.ok) return new Map();
+  const bytes = await response.arrayBuffer();
+  if (signal.aborted) return new Map();
+  const { parser } = await new GLTFLoader().parseAsync(bytes, "");
+  const materials = await parser.getDependencies("material");
+  return new Map(materials.map((m) => [m.name, m]));
+}
+
 export async function loadAssets(renderer, onProgress) {
+  const loader = new GLTFLoader();
   let completed = 0;
   const liftBake = fetch("/lift.bin")
     .then((r) => (r.ok ? r.arrayBuffer() : null))
@@ -43,10 +68,11 @@ export async function loadAssets(renderer, onProgress) {
   await Promise.all(
     names.map(async (name) => {
       const path =
-        name in scenery || ["actor", "suit"].includes(name)
+        name in scenery || name === "actor" || suits.includes(name)
           ? "/ridge/" + name + ".glb"
           : [
-                "breach",
+                "shotgun",
+                "680",
                 "scarl",
                 "kestrel",
                 "onyx",
@@ -73,65 +99,63 @@ export async function loadAssets(renderer, onProgress) {
             );
         });
       }
-      if (name === "suit") {
-        // Rebind the rigid headset to the skull in local coordinates. Its
-        // exported mesh has a vertical offset even in the original rest pose.
-        const head = model.scene.getObjectByName("mixamorigHead_06");
-        const original = model.scene.getObjectByName("Object_111");
-        model.scene.updateMatrixWorld(true);
-        const inv = head.matrixWorld.clone().invert(),
-          v = new T.Vector3();
-        const geom = original.geometry.clone(),
-          attr = geom.attributes.position;
-        for (let i = 0; i < attr.count; i++) {
-          original
-            .getVertexPosition(i, v)
-            .applyMatrix4(original.matrixWorld)
-            .applyMatrix4(inv);
-          attr.setXYZ(i, v.x, v.y - 0.249, v.z);
-        }
-        geom.computeVertexNormals();
-        geom.computeBoundingSphere();
-        head.add(new T.Mesh(geom, original.material));
-        original.removeFromParent();
-      }
+      if (name === "vss") detailVss(model.scene);
+      if (name === "680") detailPump(model.scene);
+      if (name === "kestrel") detailSidearm(model.scene);
+      if (name === "vss" || name === "kestrel") batchWeapon(model.scene);
+      if (name === "swat-remastered") model.scene.traverse(fitBelt);
+      // The sidearm rigs retain their source names. Use one identifier in
+      // both views so a remote equip doesn't replace the prop every frame.
+      if (name === "kestrel" || name === "onyx")
+        model.scene.getObjectByName("MuzzleSocket").parent.name = "Gun_" + name;
       if (name === "forklift")
         model.scene = parkLift(model.scene, await liftBake);
       models.set(name, model);
       onProgress(++completed / names.length);
     }),
   );
-  // Reuse just the skinned gloves and their animation anchors. Keep the
-  // imported scene intact so its PBR materials and moving nodes are shared.
-  const scene = clone(models.get("scarl").scene);
-  const prop = scene.getObjectByName("Gun_scarl");
-  prop.name = "Gun_breach";
-  const origin = prop.getObjectByName("MuzzleSocket"),
-    port = prop.getObjectByName("EjectionPort");
-  const art = models.get("breach").scene;
-  flintFinish(art);
-  art.rotation.y = Math.PI;
-  art.scale.setScalar(1.84);
-  art.position.set(0, 0.003, 0.321);
-  prop.clear().add(art, origin, port);
-  origin.position.set(0, 0.09, -0.949);
-  port.position.set(0.035, 0.095, 0.008);
-  scene.getObjectByName("GripL").position.set(0, 0.036, -0.36);
-  art.getObjectByName("shell").visible = false;
-  models.set("breach", { scene });
+  // The new pump's vertical grip travels with its slide. Both character and
+  // viewmodel poses consume these contacts, in the unscaled gun space.
+  const shotgun = models.get("shotgun").scene;
+  const gun = shotgun.getObjectByName("Gun_shotgun");
+  const muzzle = gun.getObjectByName("MuzzleSocket");
+  const port = gun.getObjectByName("EjectionPort");
+  muzzle.position.set(0, 0.128, -1.011);
+  port.position.set(0.036, 0.131, 0.183);
+  shotgun.getObjectByName("GripL").position.set(0, -0.139, -0.349);
+  shotgun.getObjectByName("GripR").position.set(0, -0.05, 0.569);
+  gun.clear().add(models.get("680").scene, muzzle, port);
+  // Freeze pristine action transforms before the first-person rig starts
+  // moving. Remote equips must never inherit an in-progress reload.
+  for (const name of ["scarl", "mp5a5", "vss", "shotgun", "kestrel", "onyx"]) {
+    props.set(
+      name,
+      models
+        .get(name)
+        .scene.getObjectByName("Gun_" + name)
+        .clone(),
+    );
+  }
   ktx.dispose();
 }
 
 // Fit scanned objects to the same volumes used by movement and ray casting.
-export function placeModels(parent, name, transforms, oxide) {
+export function placeModels(parent, name, transforms, oxide, finish) {
   const source = models.get(name).scene;
-  const bounds = new T.Box3().setFromObject(source);
+  // The galvanized bin is exported sideways with a non-axis-aligned local
+  // frame. Its rotated *box* reaches 16 cm below the physical metal. Fit
+  // this pair to the actual vertices so both rolled rims rest on the ground.
+  const bounds = new T.Box3().setFromObject(source, name === "metal_trash_can");
   const size = bounds.getSize(new T.Vector3()),
     center = bounds.getCenter(new T.Vector3());
+  const finished = new Set();
   source.traverse((o) => {
     if (!o.isMesh) return;
     if (name === "forklift" && o.geometry.hasAttribute("exposurePair"))
       liftFinish(o.material, oxide, bounds);
+    if (name === "Barrel_01") drumFinish(o.material, oxide);
+    if (name === "cardboard_box_01")
+      cartonPrint(o.material, size, center, o.matrixWorld);
     // A tiny beacon or dial with physical transmission forces Three to
     // render every opaque object again, even in the puddle reflection.
     // Keep the roughness and environment highlights on these glass inserts.
@@ -144,6 +168,12 @@ export function placeModels(parent, name, transforms, oxide) {
       o.material.opacity = name === "forklift" ? 0.78 : 0.29;
       o.material.depthWrite = false;
       o.material.forceSinglePass = true;
+    }
+    if (!finished.has(o.material)) {
+      finish?.(name, o.material);
+      if (name === "concrete_road_barrier_02" && o.material.userData.stone)
+        finishBarrier(o.material);
+      finished.add(o.material);
     }
     const instances = new T.InstancedMesh(
       o.geometry,
@@ -207,22 +237,140 @@ function retarget(source, actor) {
   return result;
 }
 
+// The remastered belt has a soft utility pouch well in front of the plate.
+// A single shared shape key compresses its fabric when lying on it. Work
+// in fractions of bind height so the source armature scale cancels out.
+function fitBelt(mesh) {
+  if (!mesh.isSkinnedMesh || mesh.material.name !== "Body.001") return;
+  const geometry = mesh.geometry;
+  const { position, skinIndex } = geometry.attributes;
+  const torso = mesh.skeleton.bones.map((b) => /Hips|Spine/.test(b.name));
+  const delta = new T.BufferAttribute(new Float32Array(position.count * 3), 3);
+  const height = geometry.boundingBox.max.y;
+  for (let i = 0; i < position.count; i++) {
+    if (!torso[skinIndex.getX(i)]) continue;
+    const z = position.getZ(i),
+      y = position.getY(i) / height;
+    if (z < height * 0.087 || y < 0.56 || y > 0.85) continue;
+    const mask =
+      T.MathUtils.smoothstep(y, 0.56, 0.63) -
+      T.MathUtils.smoothstep(y, 0.792, 0.85);
+    delta.setZ(i, -(z - 0.087 * height) * 0.524 * mask);
+  }
+  delta.name = "Pressure";
+  geometry.morphAttributes.position = [delta];
+  geometry.morphTargetsRelative = true;
+  mesh.updateMorphTargets();
+}
+
+// A saccade precedes the corresponding head turn by a fraction of a
+// second. Keep the two eyes coupled. The lash strip is a separate skin.
+function eyeMotion(parts, index, portrait) {
+  const { smoothstep: ease } = T.MathUtils;
+  const blink = (t) => ease(t, 0, 0.066) - ease(t, 0.091, 0.203);
+  return (phase, time, calm, relaxed, reload, shot, dead, age, attention) => {
+    const beat = (phase + 2.63 * index) % (14.28 + 0.36 * (index % 5));
+    const down = Math.max(
+      attention,
+      (ease(time, 3.669, 3.76) - ease(time, 4.76, 4.872)) * calm,
+    );
+    const check =
+      (ease(time, 7.09, 7.2) - ease(time, 8.34, 8.44)) * calm * relaxed;
+    const scan = (portrait ? 1 : relaxed) * calm;
+    const sideways =
+      (ease(beat, 1.3, 1.37) -
+        ease(beat, 2.38, 2.46) -
+        0.86 * (ease(beat, 5.51, 5.59) - ease(beat, 7.16, 7.22))) *
+      scan;
+    const gaze =
+      0.48 * sideways +
+      0.57 * down -
+      0.89 * check +
+      0.064 * Math.sin(phase * 2.35);
+    const dip =
+      0.86 * down +
+      0.5 * (ease(reload, 0.041, 0.14) - ease(reload, 0.59, 0.79));
+    const lid = Math.max(
+      blink(beat - 2.37),
+      blink(beat - 5.39),
+      blink(beat - 10.72),
+      0.71 * blink(beat - 11.074),
+      0.23 * dip,
+      0.24 * (1 - ease(shot, 0.018, 0.112)),
+    );
+    const close = dead ? ease(age, 0, 0.16) : 0;
+    for (const [weights, eye] of parts) {
+      weights[eye.Blink] = Math.max(close, lid);
+      if (eye.GazeRight !== undefined) {
+        weights[eye.GazeRight] = gaze * (1 - close);
+        weights[eye.GazeUp] = (-dip + 0.095 * sideways) * (1 - close);
+      }
+    }
+  };
+}
+
+// Linear reflectance multipliers applied to the two artists' very different
+// albedos. Each row addresses hardware, fatigues, plates and webbing. Keep the
+// original occlusion and wear and share one program between all four kits.
+const fabrics = [
+  [0.46, 0.51, 0.54, 0.81, 1.05, 1.29, 0.54, 0.59, 0.68, 0.86, 0.87, 0.78],
+  [1.32, 1.38, 1.44, 2.08, 2.52, 2.68, 1.21, 1.38, 1.47, 2.66, 2.63, 2.14],
+  [0.42, 0.45, 0.41, 1.02, 1.13, 0.72, 0.57, 0.64, 0.43, 1.39, 1.14, 0.72],
+  [1.44, 1.32, 1.19, 3.26, 2.57, 1.7, 1.38, 1.21, 0.92, 3.96, 2.87, 1.65],
+].map((row) => new Float32Array(row));
+function fieldFinish(mesh, index) {
+  const m = mesh.material;
+  if (mesh.geometry.attributes._garment) {
+    m.onBeforeCompile = (shader) => {
+      shader.uniforms.fabricDye = { value: fabrics[index % 4] };
+      shader.vertexShader =
+        "attribute float _garment; uniform vec3 fabricDye[4];\n" +
+        shader.vertexShader.replace(
+          "#include <color_vertex>",
+          `#include <color_vertex>
+          vColor.rgb *= fabricDye[int(_garment)];`,
+        );
+    };
+  } else if (m.name === "pouch") {
+    m.color.setRGB(...fabrics[index % 4].subarray(9));
+  } else if (m.name === "helmet" || m.name === "gloves") {
+    m.color.multiplyScalar(1.46);
+  }
+}
+
 export function createActor(root, index, body, portrait = false) {
   const data = models.get("actor");
-  const actor = clone(models.get("suit").scene);
+  const suit = operatorSuit(index);
+  const actor = clone(models.get(suit).scene);
+  const spill = portrait ? null : { value: new T.Vector4(0, 0, 0, 0) };
+  let pouch;
+  const face = [];
   actor.scale.multiplyScalar(1.035);
   actor.traverse((o) => {
     if (o.name.startsWith("mixamorig"))
       o.name = o.name.replace(/_0[0-9]+$/, "");
     if (!o.isMesh) return;
+    if (o.morphTargetDictionary?.Pressure === 0)
+      pouch = o.morphTargetInfluences;
+    if (o.morphTargetDictionary?.Blink !== undefined)
+      face.push([o.morphTargetInfluences, o.morphTargetDictionary]);
     o.castShadow = o.receiveShadow = true;
     o.frustumCulled = false;
     o.material = o.material.clone();
+    if (portrait)
+      o.geometry = portraitCloth(
+        o.geometry,
+        suit === "swat" ? o.skeleton : null,
+      );
+    fieldFinish(o, index);
+    finishOperatorSurface(o, spill);
+    finishHelmetGlass(o.material);
     if (o.material.map) o.material.map.anisotropy = 4;
   });
-  outfit(actor, index, portrait);
+
   root.add(actor);
   const mixer = new T.AnimationMixer(actor);
+  const look = eyeMotion(face, index, portrait);
 
   function load(name, legOnly = false) {
     const source = data.animations.find((c) => c.name.split("@")[0] === name);
@@ -253,15 +401,16 @@ export function createActor(root, index, body, portrait = false) {
   death.setLoop(T.LoopOnce, 1);
   death.clampWhenFinished = true;
   death.stop();
-  const hand = actor.getObjectByName("mixamorigRightHand");
-  const support = actor.getObjectByName("mixamorigLeftHand");
-  const rightFoot = actor.getObjectByName("mixamorigRightToeBase"),
-    leftFoot = actor.getObjectByName("mixamorigLeftToeBase");
-  const chest = actor.getObjectByName("mixamorigSpine2");
-  const spine = actor.getObjectByName("mixamorigSpine");
-  const head = actor.getObjectByName("mixamorigHead");
-  const tmp = new T.Vector3(),
-    v = new T.Vector3(),
+  const bone = (part) => actor.getObjectByName("mixamorig" + part);
+  const chest = bone("Spine2"),
+    spine = bone("Spine"),
+    head = bone("Head"),
+    hips = bone("Hips");
+  const legs = legsFor(root, actor, suit === "swat-remastered");
+  let hold,
+    inspection = 0,
+    release = 0;
+  const v = new T.Vector3(),
     inverse = new T.Matrix4();
   let relaxed = 0,
     reverse = 0,
@@ -272,30 +421,14 @@ export function createActor(root, index, body, portrait = false) {
     fallen = false,
     age = 0,
     motionTime = (index * 1.71) % (Math.PI * 2);
-  const legs = ["Left", "Right"].map((side) =>
-    ["UpLeg", "Leg", "Foot"].map((part) =>
-      actor.getObjectByName("mixamorig" + side + part),
-    ),
-  );
-  const basePose = [
-    ...legs.flat(),
-    spine,
-    chest,
-    head,
-    ...(portrait
-      ? ["Right", "Left"].flatMap((side) =>
-          ["Arm", "ForeArm", "Hand"].map((part) =>
-            actor.getObjectByName("mixamorig" + side + part),
-          ),
-        )
-      : []),
-  ]
-    .filter(Boolean)
-    .map((bone) => [bone, bone.quaternion.clone()]);
-  function local(bone, out) {
-    return out.setFromMatrixPosition(bone.matrixWorld).applyMatrix4(inverse);
-  }
-  return (
+  const basePose = [];
+  actor.traverse((joint) => {
+    if (joint.isBone) basePose.push([joint, joint.quaternion.clone()]);
+  });
+  let lastCrawl = 0,
+    lastLow = 0,
+    hurry = 0;
+  const animate = (
     dt,
     speed = 0,
     lateral = 0,
@@ -308,13 +441,20 @@ export function createActor(root, index, body, portrait = false) {
     lookPitch = 0,
     low = 0,
     prone = 0,
+    reload = 0,
+    shot = 1,
+    reloadMotion,
+    inspect = 0,
+    slideOpen = false,
   ) => {
     if (dt === 0) {
       relaxed = reverse = turnLead = stride = fast = side = age = 0;
       motionTime = (index * 1.71) % (Math.PI * 2);
       fallen = false;
       death.stop();
-      actor.position.y = 0;
+      lastCrawl = lastLow = hurry = 0;
+      inspection = release = 0;
+      actor.position.set(0, 0, 0);
     }
     if (dead && !fallen) {
       fallen = true;
@@ -323,10 +463,20 @@ export function createActor(root, index, body, portrait = false) {
     }
     if (dead) age += dt;
     if (!dead) motionTime += dt;
-    const fall = T.MathUtils.smoothstep(age, 0, 0.19);
+    // A downed prone player slumps in place. Blending straight to the
+    // standing death clip would lever the entire torso back onto its feet.
+    const slump =
+      dead && lastCrawl > 0.54 ? T.MathUtils.smoothstep(age, 0, 0.37) : 0;
+    const fall = slump ? 0 : T.MathUtils.smoothstep(age, 0, 0.19);
     const damp = T.MathUtils.damp;
     stride = damp(stride, Math.min(speed / 1.15, 1), 13, dt);
-    fast = damp(fast, T.MathUtils.smoothstep(speed, 1.38, 1.85), 10, dt);
+    fast = damp(
+      fast,
+      T.MathUtils.smoothstep(speed, 1.5, 3.2) * (1 - 0.9 * low),
+      10,
+      dt,
+    );
+    hurry = damp(hurry, T.MathUtils.smoothstep(speed, 3.35, 5.3), 9, dt);
     side = damp(side, T.MathUtils.clamp(lateral / 0.78, -1, 1), 14, dt);
     relaxed = damp(relaxed, patrol ? 1 : 0, patrol ? 3 : 8, dt);
     reverse = damp(
@@ -358,28 +508,62 @@ export function createActor(root, index, body, portrait = false) {
     right.setEffectiveWeight((1 - fall) * Math.max(-side, 0) * 1.9);
     death.setEffectiveWeight(fall);
     for (const [bone, base] of basePose) bone.quaternion.copy(base);
-    mixer.update(dt);
+    mixer.update(slump ? 0 : dt);
     for (const [bone, base] of basePose) base.copy(bone.quaternion);
     // Subtle secondary motion breaks up the perfectly looped animation poses.
     // Restore the sampled pose on the next frame, even for unkeyed bones.
     const idleAmount = (1 - stride) * (1 - fall);
     const walkAmount = stride * (1 - fall);
     const phase = motionTime;
-    // Remote players share the walking clips. Bend both knees for a low
-    // stance and rotate the whole skeleton around the torso for crawling.
-    const crawl = dead ? 0 : prone;
-    const bend = dead ? 0 : low * (1 - crawl);
-    if (bend > 0)
-      for (const [thigh, knee, foot] of legs) {
-        thigh.rotateX(-1.12 * bend);
-        knee.rotateX(2.18 * bend);
-        foot.rotateX(-1.06 * bend);
-      }
-    actor.rotation.x = crawl * 1.47;
-    actor.position.z = -1.23 * crawl;
+    // Let the eyes lead a small weight shift. Start each actor on a
+    // different beat. Firing, moving or going prone suppresses the gesture.
+    const time = (phase + index * 2.311) % (10.86 + 0.44 * (index % 4));
+    // The local view can interrupt an inspection between two snapshots.
+    // Release the last pose in place instead of unwinding it backwards.
+    if (inspect) {
+      inspection = inspect / 127;
+      release = 1;
+    } else release = Math.max(0, release - dt * 10);
+    if (dead || reload || shot < 0.2) release = 0;
+    const attention = release * (1 - prone) * idleAmount;
+    const progress = Math.abs(inspection);
+    const examine =
+      attention *
+      (T.MathUtils.smoothstep(progress, 0.025, 0.17) -
+        T.MathUtils.smoothstep(progress, 0.825, 0.99));
+    const calm =
+      idleAmount *
+      (1 - examine) *
+      (1 - prone) *
+      T.MathUtils.smoothstep(shot, 0.52, 0.97) *
+      (reload ? 0 : 1);
+    const glance =
+      calm *
+      (T.MathUtils.smoothstep(time, 3.8, 4.21) -
+        T.MathUtils.smoothstep(time, 4.86, 5.32));
+    const adjust =
+      calm *
+      (portrait ? 1 : 0.27 + 0.65 * relaxed) *
+      (T.MathUtils.smoothstep(time, 4.12, 4.52) -
+        T.MathUtils.smoothstep(time, 4.97, 5.58));
+    const watch =
+      relaxed *
+      idleAmount *
+      (T.MathUtils.smoothstep(time, 7.23, 7.61) -
+        T.MathUtils.smoothstep(time, 8.48, 9.02));
+    look(phase, time, calm, relaxed, reload, shot, dead, age, examine);
+    if (!dead) {
+      lastCrawl = prone;
+      lastLow = low;
+    }
+    const crawl = lastCrawl * (1 - fall);
+    const bend = lastLow * (1 - lastCrawl) * (1 - fall);
+    actor.rotation.set(crawl * 1.521 + slump * 0.084, 0, -0.21 * slump, "XYZ");
+    actor.position.set(0, 0, 0);
     if (spine) {
       spine.rotateX(
-        0.012 * Math.sin(phase * 1.7) * idleAmount +
+        (-0.32 + 0.22 * slump) * crawl +
+          0.012 * Math.sin(phase * 1.7) * idleAmount +
           0.018 * Math.sin(phase * 8.5) * walkAmount,
       );
       spine.rotateZ(
@@ -392,20 +576,33 @@ export function createActor(root, index, body, portrait = false) {
       chest.rotateX(
         -0.62 * lookPitch * (1 - fall) +
           0.28 * bend -
-          0.29 * crawl +
+          0.49 * crawl +
           0.009 * Math.sin(phase * 1.7 + 0.5) * idleAmount -
           0.014 * Math.sin(phase * 8.5) * walkAmount,
       );
-      chest.rotateY(turnLead * 0.26 * (1 - fall));
+      chest.rotateY(
+        turnLead * 0.26 * (1 - fall) + 0.051 * adjust - 0.08 * watch,
+      );
       chest.rotateZ(
         0.012 * Math.sin(phase * 0.7 + index * 2) * idleAmount -
           0.018 * side * walkAmount,
       );
     }
     if (head) {
-      head.rotateX(-0.72 * crawl - 0.19 * bend);
+      head.rotateX(
+        (portrait ? 0.23 : 0.063) * glance +
+          0.33 * examine +
+          0.32 * slump -
+          0.731 * crawl -
+          0.19 * bend -
+          (portrait ? 0 : 0.25 * (1 - crawl) * (1 - fall)),
+      );
       head.rotateY(
-        turnLead * 0.69 * (1 - fall) +
+        (portrait ? 0.126 * Math.sin(phase * 0.84 + index) : 0) +
+          (0.154 + 0.182 * relaxed) * glance +
+          0.12 * examine -
+          0.41 * watch +
+          turnLead * 0.69 * (1 - fall) +
           0.025 * Math.sin(phase * 0.53 + index) * idleAmount,
       );
       head.rotateZ(
@@ -418,40 +615,100 @@ export function createActor(root, index, body, portrait = false) {
       chest.rotateX(-0.15 * flinch);
       chest.rotateZ((index % 2 ? 1 : -1) * 0.09 * flinch);
     }
-    root.updateWorldMatrix(true, false);
-    actor.updateMatrixWorld(true);
+    // Pivot about the pelvis, rather than swinging the legs up from the
+    // toes. Keep the vertical component of the original stride and breathing.
+    hips.updateWorldMatrix(true, false);
     inverse.copy(root.matrixWorld).invert();
-    const floor =
-      Math.min(local(rightFoot, v).y, local(leftFoot, tmp).y) -
-      actor.position.y;
-    const target =
-      (1 - fall) *
-      T.MathUtils.lerp(
-        T.MathUtils.clamp(0.045 - floor, -0.105 - 0.58 * bend, 0.115),
-        0.22,
-        crawl,
-      );
-    const previousY = actor.position.y;
-    actor.position.y = dt ? damp(actor.position.y, target, 24, dt) : target;
-    if (!dead) {
-      local(hand, v);
-      local(support, tmp);
-      body.position.copy(v);
-      body.position.y += 0.025 + actor.position.y - previousY;
-      body.position.z += 0.055;
-      body.rotation.y = T.MathUtils.clamp((tmp.x - v.x) * 1.5, -0.24, 0.24);
-      body.rotation.x = T.MathUtils.clamp(
-        (v.y - tmp.y - 0.105) * 1.5,
-        -0.16,
-        0.18,
-      );
+    v.setFromMatrixPosition(hips.matrixWorld).applyMatrix4(inverse);
+    actor.position.y =
+      (-0.027 - 0.519 * bend) * (1 - fall) + crawl * (0.231 - v.y + 0.027);
+    if (pouch) pouch[0] = T.MathUtils.smoothstep(crawl, 0.456, 0.717);
+    if (crawl > 0) {
+      // The remastered vest has deeper front pouches. Rock over the
+      // kneepads before settling on the plate and elbows.
+      const rollover =
+        T.MathUtils.smoothstep(crawl, 0.49, 0.785) -
+        T.MathUtils.smoothstep(crawl, 0.827, 1);
+      actor.position.y +=
+        0.019 * rollover - 0.021 * T.MathUtils.smoothstep(crawl, 0.913, 1);
+    }
+    actor.position.z = -0.106 * bend + (-0.305 - v.z) * crawl;
+    actor.updateMatrixWorld(true);
+    if (!dead || slump) {
+      if (legs(bend, crawl, stride, dt, lateral, forward))
+        actor.updateMatrixWorld(true);
+      if (body.visible)
+        hold?.(
+          phase,
+          relaxed,
+          hurry,
+          lookPitch,
+          crawl,
+          reload,
+          shot,
+          adjust,
+          reloadMotion,
+          inspection,
+          attention,
+          slideOpen,
+        );
     }
   };
+  animate.spill = spill;
+  animate.equip = (rig, prop) => {
+    inspection = release = 0;
+    hold = carry(root, body, rig, prop, index, portrait);
+  };
+  return animate;
+}
+
+export function weaponProp(art) {
+  const prop = props.get(art).clone();
+  prop.traverse((o) => {
+    if (o.isMesh) {
+      o.frustumCulled = true;
+      o.castShadow = !o.material.transparent;
+      o.raycast = () => {};
+    }
+  });
+  return prop;
 }
 
 export function viewAssets(art = "scarl") {
   return {
     rig: models.get(art).scene,
     optics: models.get("optics").scene.clone(),
+  };
+}
+
+// Break up identical red drums with chipped enamel and oxidized seams.
+// Stable across the instance compaction used for the reflection camera.
+function drumFinish(material, oxide) {
+  material.side = T.FrontSide;
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.drumOxide = { value: oxide };
+    shader.vertexShader =
+      "varying float drumID;\n" +
+      shader.vertexShader.replace(
+        "#include <begin_vertex>",
+        "#include <begin_vertex>\n drumID=sin(dot(instanceMatrix[3].xz,vec2(1.91,.45)));",
+      );
+    shader.fragmentShader =
+      "varying float drumID; uniform sampler2D drumOxide;\n" +
+      shader.fragmentShader.replace(
+        "#include <map_fragment>",
+        `
+ #include <map_fragment>
+ vec2 cyl=vec2(dot(lightPosition.xz,vec2(.84,1.)),lightPosition.y);
+ vec3 flake=texture2D(drumOxide,cyl*1.23).rgb;
+ float spot=texture2D(drumOxide,cyl*4.29).r;
+ float rim=exp(-abs(fract(cyl.y*2.75)-.5)*15.);
+ float corrosion=smoothstep(.22,.41,.42*flake.r+.59*spot+.126*rim+.18*exp(-cyl.y*6.));
+ float redPaint=smoothstep(.04,.18,diffuseColor.r-diffuseColor.g);
+ vec3 faded=mix(diffuseColor.rgb,vec3(.39,.69,.66)*diffuseColor.r,step(.32,drumID)*redPaint);
+ diffuseColor.rgb=mix(faded*(.58+flake.g*.8),vec3(.198,.062,.025)*(.39+1.6*flake.r),corrosion);
+ diffuseColor.rgb*=.4+.6*smoothstep(0.,.31,cyl.y);
+ `,
+      );
   };
 }

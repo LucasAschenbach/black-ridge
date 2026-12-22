@@ -181,14 +181,9 @@ export function maintenanceRig({
         0.021,
         6,
       );
-  // The inner gallery fascia is a shallow rolled channel with bolted brackets.
-  for (const y of [4.38, 4.59]) b(metal, 17.35, y, -7, 0.19, 0.04, 11.96);
   for (let i = 0; i < 8; i++) {
     const u = -12.25 + i * 1.5;
     pipe(metal, [19.17, 3.32, u], [17.55, 4.4, u], 0.054, 6);
-    b(gold, 17.297, 4.49, u, 0.065, 0.201, 0.137);
-    for (const y of [4.421, 4.55])
-      pipe(steel, [17.218, y, u], [17.265, y, u], 0.024, 6);
   }
 
   // Torn roller shutter. Its lowest bent corner stays above 2.6 metres.

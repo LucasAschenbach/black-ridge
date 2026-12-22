@@ -6,7 +6,9 @@ import * as T from "three";
 const plan = document.createElement("canvas");
 plan.width = 2048;
 plan.height = 1536;
-const ctx = plan.getContext("2d", { alpha: false });
+const ctx = plan.getContext("2d");
+ctx.fillStyle = "#000";
+ctx.fillRect(0, 0, plan.width, plan.height);
 ctx.translate(1024, 768);
 ctx.scale(32, 32);
 export function paintLine(x, z, w, d, a = 0, white = false) {
@@ -29,7 +31,8 @@ export function floorFinish(shader) {
 
 export const paintGLSL = `
  vec2 m=lightPosition.xz;
- vec3 marking=texture2D(pavingPlan,m/vec2(64.,48.)+.5).rgb;
+ vec4 planTexel=texture2D(pavingPlan,m/vec2(64.,48.)+.5);
+ vec3 marking=planTexel.rgb;
  float tooth=texture2D(map,m*1.76).r;
  float erosion=texture2D(map,m*.37).g;
  float pigment=smoothstep(.04,.31,tooth*.7+erosion*.9);
@@ -39,17 +42,7 @@ export const paintGLSL = `
  diffuseColor.rgb*=1.-marking.b*.84;
 `;
 
-export function finishSlab(material) {
-  material.onBeforeCompile = (shader) => {
-    floorFinish(shader);
-    shader.fragmentShader = shader.fragmentShader.replace(
-      "#include <map_fragment>",
-      "#include <map_fragment>\n" + paintGLSL,
-    );
-  };
-}
-
-export function serviceMarkings() {
+export function serviceMarkings(containers) {
   let seed = 681;
   const random = () =>
     (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
@@ -101,5 +94,62 @@ export function serviceMarkings() {
       0.008 + random() * 0.047,
     );
   }
+  // Inverse alpha stores the damp soil that builds up at the skirt.
+  // Leave some alpha to preserve painted RGB in the premultiplied canvas.
+  ctx.globalCompositeOperation = "destination-out";
+  const loose = ctx.createRadialGradient(0, 0, 0.026, 0, 0, 1);
+  loose.addColorStop(0, "#000b");
+  loose.addColorStop(0.46, "#0005");
+  loose.addColorStop(1, "#0000");
+  ctx.fillStyle = loose;
+  function collect(x, z, w, d, a) {
+    ctx.save();
+    ctx.translate(x, z);
+    ctx.rotate(a);
+    ctx.scale(w, d);
+    ctx.fillRect(-1, -1, 2, 2);
+    ctx.restore();
+  }
+  for (const [x, z] of containers) {
+    for (const side of [-1, 1]) {
+      // Windrows along the lower rail and small eddies around its feet.
+      // Accumulate scattered cores, never an outline of the bounding box.
+      for (let j = 0; j < 20; j++) {
+        const end = j >= 14;
+        const along = end ? (j - 14) * 0.535 - 1.3 : (j - 6.5) * 0.454;
+        const r = 0.34 + random() * 0.81;
+        collect(
+          x + (end ? side * (3.25 + random() * 0.15) : along),
+          z + (end ? along : side * (1.51 + random() * 0.14)),
+          0.46 + 0.54 * random(),
+          r,
+          (end ? Math.PI / 2 : 0) + (random() - 0.5) * 0.84,
+        );
+      }
+      for (const sign of [-1, 1]) {
+        for (let i = 0; i < 9; i++)
+          collect(
+            x + 3.26 * sign + (random() - 0.5) * 1.12,
+            z + side * (1.48 + random() ** 2 * 0.99),
+            0.29 + 0.57 * random(),
+            0.18 + 0.31 * random(),
+            random() * 3.14,
+          );
+      }
+    }
+  }
+  for (const [x, z, w, d] of [
+    [-32.23, -15, 0.36, 9.3],
+    [-32.22, 7, 0.54, 9],
+    [-21.45, -8.6, 1.3, 0.52],
+    [-19.1, 7.99, 0.64, 1.84],
+    [-1.4, 23.28, 5.1, 0.69],
+    [5.16, 16.81, 1.45, 0.62],
+    [6.71, 0.12, 1.57, 0.82],
+    [-15.84, 9.68, 1.59, 0.66],
+    [-24.55, -23.2, 5.68, 0.74],
+  ])
+    collect(x, z, w, d, 0);
+  ctx.globalCompositeOperation = "source-over";
   mask.needsUpdate = true;
 }

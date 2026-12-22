@@ -1,4 +1,92 @@
 import * as T from "three";
+import {
+  spatialGeometry,
+  spatialInstances,
+  sectorVisibility,
+} from "./spatial.js";
+
+// On a cold driver both the first texture upload and the first depth copy
+// can wait seconds for previous commands. Let the browser paint in between.
+const nextPoll = () => new Promise((resolve) => setTimeout(resolve, 16));
+export async function finishCapture(renderer) {
+  const gl = renderer.getContext();
+  const fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+  if (!fence) return;
+  gl.flush();
+  try {
+    do {
+      await nextPoll();
+    } while (gl.clientWaitSync(fence, 0, 0) === gl.TIMEOUT_EXPIRED);
+  } finally {
+    gl.deleteSync(fence);
+  }
+}
+
+// Link all variants together. Compiling while drawing would have the
+// driver block on one program at a time, including on the cube faces.
+export async function prepareGraphics(renderer, passes, progress) {
+  const gl = renderer.getContext(),
+    previous = renderer.getRenderTarget();
+  const textures = new Set();
+  const queue = (t) => {
+    if (
+      t?.isTexture &&
+      t.image &&
+      !t.isRenderTargetTexture &&
+      !t.isDepthTexture
+    )
+      textures.add(t);
+  };
+  try {
+    for (const [scene, camera, output] of passes) {
+      renderer.setRenderTarget(output);
+      for (const m of renderer.compile(scene, camera)) {
+        // Built-in maps are copied into uniforms late, on the first draw.
+        for (const t of Object.values(m)) queue(t);
+        for (const { value } of Object.values(
+          renderer.properties.get(m).uniforms || {},
+        ))
+          queue(value);
+      }
+    }
+  } finally {
+    renderer.setRenderTarget(previous);
+  }
+  // At large program counts even asking for COMPLETION_STATUS_KHR can
+  // block on command submission. Keep the loader painting through it.
+  await finishCapture(renderer);
+  const pending = new Set(renderer.info.programs),
+    count = pending.size;
+  while (pending.size) {
+    if (gl.isContextLost())
+      throw new Error("Graphics context lost during loading");
+    for (const program of pending) {
+      if (program.isReady && !program.isReady()) continue;
+      pending.delete(program);
+    }
+    progress("Preparing materials", 68 + 15 * (1 - pending.size / count));
+    if (pending.size) await nextPoll();
+  }
+  // Reading even one link log while other programs are queued can serialize
+  // the entire batch on Metal. Defer reflection until all links are ready.
+  await finishCapture(renderer);
+  for (const program of renderer.info.programs) {
+    program.getUniforms?.();
+    program.getAttributes?.();
+  }
+  let start = performance.now(),
+    done = 0;
+  for (const tex of textures) {
+    renderer.initTexture(tex);
+    done++;
+    if (performance.now() - start > 12) {
+      progress("Loading textures", 83 + (9 * done) / textures.size);
+      if (globalThis.scheduler?.yield) await scheduler.yield();
+      else await new Promise((resolve) => setTimeout(resolve, 0));
+      start = performance.now();
+    }
+  }
+}
 
 // Build the sun depth buffer from the static level at lobby capture time.
 // Keep an immutable copy on the GPU. Before adding the next poses, restore
@@ -27,12 +115,17 @@ export function cacheSun(renderer, sun, cast, pool) {
     new T.ShaderMaterial({
       uniforms: {
         saved: { value: backup.depthTexture },
-        radius: { value: 3 / (shadow.camera.right - shadow.camera.left) },
+        radius: {
+          value: new T.Vector2(
+            3 / (shadow.camera.right - shadow.camera.left),
+            3 / (shadow.camera.top - shadow.camera.bottom),
+          ),
+        },
       },
       depthFunc: T.AlwaysDepth,
       colorWrite: false,
       vertexShader: `attribute vec2 centerUV;
-  uniform float radius;
+  uniform vec2 radius;
   void main(){gl_Position=vec4((centerUV+position.xy*radius)*2.-1.,0.,1.);}`,
       fragmentShader: `uniform highp sampler2D saved;
   void main(){gl_FragDepth=texelFetch(saved,ivec2(gl_FragCoord.xy),0).r;gl_FragColor=vec4(0.);}`,
@@ -74,35 +167,30 @@ export function cacheSun(renderer, sun, cast, pool) {
   };
 }
 
-// Static props are batched by material across the entire map. Compact the
-// visible instances in-place per pass. Restore full CPU data before raycasts.
-export function createCulling(world, pool) {
-  const batches = [],
-    frustum = new T.Frustum(),
+// Keep separate lists of visible geometry for the mirror and the eye.
+// The original meshes stay available for raycasts and the static sun map.
+export function createCulling(world, pool, yard, solids = []) {
+  const multipart = [];
+  const frustum = new T.Frustum(),
     matrix = new T.Matrix4(),
     sphere = new T.Sphere();
+  const visibility = sectorVisibility(frustum, solids);
   world.updateMatrixWorld(true);
   world.traverse((o) => {
-    if (!o.isInstancedMesh || o.count < 2 || o.instanceColor || o.morphTexture)
+    if (!o.isInstancedMesh) {
+      if (o.isMesh && (o.parent === yard || o.userData.stationDetail)) {
+        const part = spatialGeometry(o);
+        if (part) multipart.push(part);
+      }
       return;
-    if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere();
-    o.computeBoundingSphere();
-    const full = o.instanceMatrix.array.slice(),
-      bounds = [];
-    for (let i = 0; i < o.count; i++) {
-      o.getMatrixAt(i, matrix);
-      bounds.push(
-        o.geometry.boundingSphere
-          .clone()
-          .applyMatrix4(matrix)
-          .applyMatrix4(o.matrixWorld),
-      );
     }
-    o.instanceMatrix.setUsage(T.DynamicDrawUsage);
-    batches.push({ o, full, bounds, visible: o.visible });
+    // Effects own their transforms and draw counts at runtime.
+    if (!o.frustumCulled || o.count === 0 || o.morphTexture) return;
+    o.computeBoundingSphere();
+    multipart.push(spatialInstances(o));
   });
   const hidden = [];
-  function begin(camera) {
+  function begin(camera, pass = 0) {
     camera.updateMatrixWorld();
     frustum.setFromProjectionMatrix(
       matrix.multiplyMatrices(
@@ -120,30 +208,13 @@ export function createCulling(world, pool) {
           f.root.visible = false;
         }
       }
-    for (const batch of batches) {
-      const { o, full, bounds } = batch;
-      batch.visible = o.visible;
-      if (!o.visible) continue;
-      let count = 0;
-      for (let i = 0; i < bounds.length; i++)
-        if (frustum.intersectsSphere(bounds[i])) {
-          if (i !== count)
-            o.instanceMatrix.array.copyWithin(count * 16, i * 16, i * 16 + 16);
-          count++;
-        }
-      o.count = count;
-      o.visible = count > 0;
-      if (count) o.instanceMatrix.needsUpdate = true;
-    }
+    visibility.prepare(camera);
+    for (const part of multipart) part.select(visibility, pass);
   }
   function end() {
     for (const root of hidden) root.visible = true;
     hidden.length = 0;
-    for (const { o, full, bounds, visible } of batches) {
-      if (o.count !== bounds.length) o.instanceMatrix.array.set(full);
-      o.count = bounds.length;
-      o.visible = visible;
-    }
+    for (const part of multipart) part.restore();
   }
   return { begin, end };
 }

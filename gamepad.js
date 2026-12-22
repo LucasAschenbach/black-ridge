@@ -19,7 +19,7 @@ const bindings = [
   "ShiftLeft",
   "KeyZ",
   null,
-  null,
+  "KeyI",
 ];
 const hints = [
   "LS Move",
@@ -32,6 +32,8 @@ const hints = [
   "RT Fire",
   "X Reload",
   "Y Swap",
+  "↑ Field kit",
+  "↓ Inspect",
   "LB/RB Lean",
   "View Stats",
   "Menu Pause",
@@ -94,7 +96,17 @@ function menu(dx, dy, accept, back, start) {
   }
   nearest.focus();
 }
-export function controller({ key, trigger, look, swap, pause, skip, move }) {
+export function controller({
+  key,
+  trigger,
+  look,
+  swap,
+  pause,
+  skip,
+  move,
+  field,
+  openKit,
+}) {
   let index = null,
     last = 0,
     held = new Set(),
@@ -170,10 +182,12 @@ export function controller({ key, trigger, look, swap, pause, skip, move }) {
     if (pressed || x || y || rx || ry) show(true);
     if (!mask && !held.size && !x && !y && !rx && !ry) {
       direction = "";
+      if (active && !finale) move(0, 0);
       return;
     }
-    if (!active || finale) {
+    if (!active || finale || field?.active) {
       if (held.size) release();
+      if (active && field?.active) move(x, -y);
       if (finale) {
         if (pressed & 513) skip();
         return;
@@ -183,7 +197,7 @@ export function controller({ key, trigger, look, swap, pause, skip, move }) {
           ? 1
           : mask & 16384
             ? -1
-            : Math.abs(x) > 0.55
+            : !field?.active && Math.abs(x) > 0.55
               ? Math.sign(x)
               : 0;
       const dy =
@@ -191,18 +205,34 @@ export function controller({ key, trigger, look, swap, pause, skip, move }) {
           ? 1
           : mask & 4096
             ? -1
-            : Math.abs(y) > 0.55
+            : !field?.active && Math.abs(y) > 0.55
               ? Math.sign(y)
               : 0;
       const dir = dx + ":" + dy;
       if (
-        pressed & 515 ||
+        pressed & (field?.active ? 523 : 515) ||
         ((dx || dy) && (dir !== direction || now >= repeat))
       ) {
         repeat = now + (dir === direction ? 145 : 350);
-        menu(dx, dy, pressed & 1, pressed & 2, pressed & 512);
+        if (field?.active)
+          field.gamepad(
+            dx,
+            dy,
+            pressed & 1,
+            pressed & 2,
+            pressed & 512,
+            pressed,
+          );
+        else menu(dx, dy, pressed & 1, pressed & 2, pressed & 512);
       }
       direction = dir;
+      return;
+    }
+    if (pressed & 4096 && openKit) {
+      release();
+      openKit(true);
+      direction = "0:-1";
+      repeat = now + 400;
       return;
     }
     if (pressed & 512) {

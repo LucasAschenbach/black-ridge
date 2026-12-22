@@ -1,4 +1,6 @@
 import { wetness } from "./wetness.js";
+import { weaponAudio } from "./weapon-audio.js";
+const puddleFile = "puddle-steps.ogg";
 const files = [
   "02-footstep.ogg",
   "03-footstep.ogg",
@@ -23,11 +25,15 @@ const files = [
   ...Array.from({ length: 6 }, (_, i) => "water_splash-0" + (i + 1) + ".ogg"),
   "kestrel.ogg",
   "onyx.ogg",
+  puddleFile,
 ];
-export function foley(ctx, master, cue) {
+const puddleBank = files.indexOf(puddleFile);
+const puddleSlot = 0.4;
+export function foley(ctx, master, cue, reflections) {
   const buffers = [];
   const bus = ctx.createGain();
   bus.connect(master);
+  const weapons = weaponAudio(ctx, bus, reflections);
   const wind = ctx.createGain();
   wind.gain.value = 0.11;
   wind.connect(bus);
@@ -53,7 +59,6 @@ export function foley(ctx, master, cue) {
     gain.gain.value = level;
     send.connect(tap).connect(wall).connect(gain).connect(side).connect(bus);
   }
-  let reloadSources = [];
   function play(
     index,
     volume = 1,
@@ -83,7 +88,7 @@ export function foley(ctx, master, cue) {
       .connect(
         src.loop
           ? wind
-          : index < 4 || (index >= 18 && index < 26)
+          : index < 4 || (index >= 18 && index < 26) || index === puddleBank
             ? surfaces
             : bus,
       );
@@ -91,7 +96,7 @@ export function foley(ctx, master, cue) {
     else src.start(ctx.currentTime + delay);
     return src;
   }
-  const ready = Promise.all(
+  const legacyReady = Promise.all(
     files.map(async (file, i) => {
       try {
         const res = await fetch("/audio/" + file);
@@ -119,6 +124,9 @@ export function foley(ctx, master, cue) {
       }
     }),
   );
+  const ready = Promise.all([legacyReady, weapons.ready]).then((groups) =>
+    groups.flat(),
+  );
   let step = 0,
     indoors = false,
     enemyPhase = new Map(),
@@ -128,20 +136,19 @@ export function foley(ctx, master, cue) {
     breathWait = 0,
     breathLevel = 0,
     lastRun = 0;
-  // Short, offset reflections use the same sample bank as the direct sound.
-  function shot(sample = 8, heavy = false) {
+  function shot(kit, heavy = false) {
+    if (weapons.shot(kit, heavy)) return;
+    const sample = (typeof kit === "object" ? kit?.sample : kit) ?? 8;
+    heavy ||= typeof kit === "object" && kit?.profile?.pellets > 1;
+    // Keep an audible report while the recorded bank is still loading.
     if (heavy) {
-      play(11, 0.29, 1.26, 0, 0.15);
-      play(13, 0.36, 0.98, 0, 0.33);
       play(27, 0.64, random(0.65, 0.72));
-      play(10, 0.42, 0.75, 0, 0.046);
-      noiseBurst({ volume: 0.38, low: 380, high: 90, duration: 0.36 });
     }
     const variation = 0.965 + Math.random() * 0.07;
     play(
       buffers[sample] ? sample : 8,
       heavy ? 0.55 : 0.76,
-      heavy ? 0.82 * variation : variation,
+      heavy ? 0.86 * variation : variation,
     );
     play(
       10,
@@ -255,7 +262,12 @@ export function foley(ctx, master, cue) {
   }
   const boot = takes([0, 1, 2, 3, 18, 19]),
     otherBoot = takes([0, 1, 2, 3, 18, 19]);
-  const splash = takes([21, 22, 24]),
+  // Distinct heel strikes for walking and running through shallow water.
+  const bankGroup = (base) =>
+    takes(Array.from({ length: 8 }, (_, i) => base + i));
+  const wetGravel = bankGroup(0),
+    wetWalk = bankGroup(8),
+    wetRun = bankGroup(16),
     wash = takes([20, 23, 25]);
   let damp = 0,
     drip = 2;
@@ -269,36 +281,40 @@ export function foley(ctx, master, cue) {
     landing = false,
   ) {
     const wet = point ? wetness(point.x, point.z) : 0;
-    const water = player ? Math.max(wet, damp * 0.35) : wet;
-    if (player) damp = Math.max(wet, damp * 0.42);
+    // Water on the sole muffles dry contacts for a step or two. Spray needs
+    // water at the contact point, so stepping out of the puddle ends it.
+    const sole = player ? Math.max(wet, damp * 0.38) : wet;
+    if (player) damp = Math.max(wet, damp * 0.43);
+    const blend = buffers[puddleBank]
+      ? Math.min(1, Math.max(0, (wet - 0.1) / 0.66))
+      : 0;
+    const depth = Math.min(1, Math.max(0, (wet - 0.33) / 0.59));
     const index = player ? boot() : otherBoot();
-    const cutoff = clear ? random(5400, 10200) * (1 - water * 0.36) : 1050;
+    const cutoff = clear ? random(5400, 10200) * (1 - sole * 0.36) : 1050;
     play(
       index,
-      gain * random(0.84, 1.07) * (1 - 0.32 * water),
+      gain * random(0.84, 1.07) * (1 - 0.28 * sole - 0.45 * blend),
       random(0.83, 1.03) + speed * 0.07,
       pan,
       0,
       cutoff,
     );
-    if (water > 0.06) {
+    if (blend) {
+      const pool = Math.random() < depth;
+      const take = !pool
+        ? wetGravel()
+        : speed > 0.56 || landing
+          ? wetRun()
+          : wetWalk();
       play(
-        splash(),
-        gain * water * 0.27,
-        random(0.78, 1.18),
+        puddleBank,
+        gain * blend * (0.5 + 0.18 * speed + (landing ? 0.12 : 0)),
+        random(0.96, 1.04) + speed * 0.055 - (landing ? 0.04 : 0),
         pan,
-        random(0.004, 0.024),
-        cutoff,
+        0,
+        clear ? 9150 + speed * 1300 : 1250,
+        { start: take * puddleSlot, duration: puddleSlot - 0.025 },
       );
-      if (player && (landing || Math.random() < water * 0.52))
-        play(
-          wash(),
-          gain * water * (landing ? 0.27 : 0.13),
-          random(0.96, 1.4),
-          -pan,
-          random(0.05, 0.12),
-          4900,
-        );
     }
     if (player) {
       noiseBurst({
@@ -309,7 +325,7 @@ export function foley(ctx, master, cue) {
         high: 90,
         attack: 0.006,
       });
-      if (Math.random() < 0.33 + speed * 0.27)
+      if (Math.random() < (0.33 + speed * 0.27) * (1 - 0.8 * blend))
         noiseBurst({
           duration: 0.13,
           volume: gain * 0.049,
@@ -366,10 +382,17 @@ export function foley(ctx, master, cue) {
       play(4, 0.19 * gain, 0.86, pan, 0.37, clear ? 3500 : 900);
     }
   }
+  function cancelReload() {
+    weapons.cancel();
+  }
   return {
     ready,
     play,
     shot,
+    handling(kit, event, delay = 0, strength = 1) {
+      if (weapons.handling(kit, event, delay, strength)) return;
+      if (event === "draw") play(14, 0.3 * strength, 1.06, 0, delay);
+    },
     reaction,
     get pulse() {
       return Math.max(
@@ -391,32 +414,22 @@ export function foley(ctx, master, cue) {
       thump(0, 100, volume, 0.21);
       thump(0.145, 124, volume * 0.64, 0.15);
     },
-    other(distance, clear, id, pan) {
-      cue?.(
-        "audibleShot",
-        id,
-        pan,
-        Math.min(0.56, 6 / (distance + 6)) * (clear ? 1 : 0.55),
-      );
+    other(distance, clear, id, pan, kit) {
+      const gain = Math.min(0.56, 6 / (distance + 6)) * (clear ? 1 : 0.55);
+      cue?.("audibleShot", id, pan, gain);
+      if (weapons.other(kit, distance, clear, pan, gain)) return;
       play(
         distance > 16 ? 9 : 10,
-        Math.min(0.56, 6 / (distance + 6)) * (clear ? 1 : 0.55),
+        gain,
         0.83 + (id % 4) * 0.055 + Math.random() * 0.06,
         pan,
         0,
         clear ? 0 : 1450,
       );
     },
-    cancelReload() {
-      for (const source of reloadSources) source?.stop();
-      reloadSources = [];
-    },
-    reload() {
-      reloadSources = [
-        play(11, 0.64, 1, 0, 0.27),
-        play(12, 0.7, 1.05, 0, 1.18),
-        play(13, 0.52, 0.98, 0, 1.44),
-      ];
+    cancelReload,
+    nearbyHandling(kit, event, source, strength = 1) {
+      weapons.handling(kit, event, 0, strength, source);
     },
     skid(point) {
       const wet = point ? wetness(point.x, point.z) : 0;
@@ -456,6 +469,7 @@ export function foley(ctx, master, cue) {
       );
     },
     reset() {
+      cancelReload();
       currentBreath?.stop();
       currentBreath = undefined;
       strain = coughCooldown = breathWait = breathLevel = lastRun = 0;
@@ -484,6 +498,7 @@ export function foley(ctx, master, cue) {
     },
     hurt(fatal) {
       if (fatal) {
+        cancelReload();
         currentBreath?.stop();
         currentBreath = undefined;
         return;
@@ -587,6 +602,7 @@ export function foley(ctx, master, cue) {
     },
     room(inside) {
       indoors = inside;
+      weapons.room(inside);
       send.gain.setTargetAtTime(inside ? 1 : 0, ctx.currentTime, 0.085);
       wind.gain.setTargetAtTime(inside ? 0.024 : 0.11, ctx.currentTime, 0.45);
     },

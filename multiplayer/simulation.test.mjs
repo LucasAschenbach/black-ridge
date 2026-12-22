@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { Simulation, open } from "./simulation.js";
+import { Simulation, blocks, open, sceneryOccludes } from "./simulation.js";
 import { Player, maskOf } from "./player.js";
 import { Connection } from "./client.js";
+import { Ray, Vector3 } from "three";
+import { forkliftCollision, vehicles } from "../forklift-collision.js";
 const command = (s, a, extra = {}) => ({
   seq: a.lastSeq + 1,
   life: a.life,
@@ -26,6 +28,33 @@ function place(a, x, z) {
 function advance(s, n) {
   for (let i = 0; i < n; i++) s.advance();
 }
+test("the server passes shots through the cab and players over the exposed forks", () => {
+  assert.equal(open(-29.36, -17, 0.2), true);
+  assert.equal(open(-29, -19, 0.2), false);
+  assert.equal(open(-29, -17.51, 0.39), true);
+  assert.equal(open(-29, -20.83, 0.2), false);
+  const cabRay = new Ray(new Vector3(-32, 1.65, -19.2), new Vector3(1, 0, 0));
+  assert.equal(sceneryOccludes(cabRay, 6), false);
+  const guardRay = new Ray(new Vector3(-32, 2.29, -19.2), new Vector3(1, 0, 0));
+  assert.equal(sceneryOccludes(guardRay, 6), true);
+});
+test("multiplayer and training use the same exported lift collision snapshot", () => {
+  const expected = forkliftCollision(vehicles);
+  for (const shape of expected) {
+    assert(blocks.some((b) =>
+      ["x", "z", "w", "d", "h"].every((k) => Math.abs(b[k] - shape[k]) < 1e-10) &&
+      (b.minY ?? 0) === (shape.minY ?? 0) && !!b.walkable === !!shape.walkable
+    ), `missing exported forklift collision shape ${JSON.stringify(shape)}`);
+  }
+});
+test("oblique lift shots pass through the cab and stop at the guard", () => {
+  const ray = (y0, y1) => {
+    const r = new Ray(new Vector3(-32, y0, -19.2), new Vector3(1, (y1-y0)/4, 0).normalize());
+    return sceneryOccludes(r, 6);
+  };
+  assert.equal(ray(1.42, 1.8), false);
+  assert.equal(ray(2.1, 2.45), true);
+});
 test("Eight seats, balanced teams, disconnect cleanup and bot replacement", () => {
   const s = full(),
     a = s.actors[0];
@@ -221,6 +250,238 @@ test("burst catchup preserves tap and newest movement without extra simulation s
   s.advance();
   assert.equal(steps, 1);
   assert.equal(a.ack, 5);
+});
+test("a bounded inspection pose cannot change movement or delay firing", () => {
+  const s = full(),
+    control = full();
+  const a = s.actors[0],
+    b = control.actors[0];
+  const pose = (inspect, flags = 0) => {
+    assert.ok(s.input(a, command(s, a, { inspect, flags })));
+    assert.ok(control.input(b, command(control, b, { flags })));
+    s.advance();
+    control.advance();
+    assert.deepEqual(a.player.save(), b.player.save());
+    return s.snapshot().actors[0].inspect;
+  };
+  for (const n of [1, 37, 113, -32, -109]) assert.equal(pose(n), n);
+  for (const n of [null, 0, "1", 999, -128, 0.3, NaN])
+    assert.equal(pose(n), undefined);
+  assert.equal(pose(92), 92);
+  assert.equal(pose(96, 4), undefined);
+  assert.equal(a.shots, 1);
+  assert.equal(pose(101, 1), undefined);
+  s.deploy(a);
+  assert.equal(s.snapshot().actors[0].inspect, undefined);
+});
+test("damage interrupts a check in the hit snapshot and rejects stale poses in flight", () => {
+  const s = full();
+  const [shooter, target] = s.actors;
+  const phase = () => s.snapshot().actors[target.idx].inspect;
+  assert.ok(s.input(target, command(s, target, { inspect: 15 })));
+  s.advance();
+  assert.equal(phase(), 15);
+  s.hurt(shooter, target, 18);
+  assert.equal(phase(), undefined);
+  // The target may have already sent a few frames before hearing about the hit.
+  for (const inspect of [16, 17, 18]) {
+    assert.ok(s.input(target, command(s, target, { inspect })));
+    s.advance();
+    assert.equal(phase(), undefined);
+  }
+  advance(s, 65);
+  assert.ok(s.input(target, command(s, target, { inspect: -1 })));
+  s.advance();
+  assert.equal(phase(), -1);
+});
+test("public reload motion shows only the performed action", () => {
+  const s = new Simulation();
+  const { player, idx } = s.join(3);
+  const visible = () => s.snapshot().actors[idx];
+  assert.equal(visible().reloadMotion, undefined);
+  player.loading = 1;
+  player.ammo[0] = player.kits[0].mag - 1;
+  assert.deepEqual(visible().reloadMotion, { shells: 1 });
+  player.ammo[0] = 0;
+  player.reserve[0] = 2;
+  assert.deepEqual(visible().reloadMotion, { shells: 2 });
+  player.slot = 1;
+  assert.deepEqual(visible().reloadMotion, { chamber: false });
+  player.ammo[1] = 0;
+  assert.equal(visible().slideOpen, true);
+  assert.deepEqual(visible().reloadMotion, { chamber: true });
+  player.loading = 0;
+  assert.equal(visible().reloadMotion, undefined);
+  player.ammo[1] = 1;
+  assert.equal(visible().slideOpen, undefined);
+});
+test("multiplayer shotgun commits reserve on each contact and saves its original clock", () => {
+  const player = new Player(3, open);
+  const kit = player.kits[0];
+  player.ammo[0] = kit.mag - 2;
+  player.reserve[0] = 4;
+  assert.ok(Math.abs(player.loadingDuration - 0.9) < 1e-8);
+  const input = {
+    seq: 1,
+    tick: 0,
+    mask: 0,
+    press: 1 << 10,
+    flags: 0,
+    yaw: 0,
+    pitch: 0,
+  };
+  player.advance(input);
+  assert.ok(player.loading > 0);
+  assert.ok(player.loading < player.loadingDuration);
+  assert.equal(player.ammo[0], kit.mag - 2);
+  assert.equal(player.reserve[0], 4);
+  const idle = { ...input, press: 0 };
+  for (let n = 1; n < 25; n++) player.advance(idle);
+  assert.equal(player.ammo[0], kit.mag - 1);
+  assert.equal(player.reserve[0], 3);
+  assert.deepEqual(player.reloadMotion, { shells: 2 });
+  assert.ok(Math.abs(player.loadingDuration - 0.9) < 1e-8);
+  const predicted = new Player(3, open);
+  predicted.restore(player.save());
+  for (let n = 0; player.loading && n < 100; n++) {
+    player.advance(idle);
+    predicted.advance(idle);
+    assert.deepEqual(predicted.ammo, player.ammo);
+    assert.deepEqual(predicted.reserve, player.reserve);
+    assert.equal(predicted.loadingDuration, player.loadingDuration);
+  }
+  assert.equal(player.ammo[0], kit.mag);
+  assert.equal(player.reserve[0], 2);
+});
+test("an interrupted short-reserve B-6 reload keeps only rounds already seated", () => {
+  const player = new Player(3, open);
+  player.ammo[0] = 0;
+  player.reserve[0] = 3;
+  const idle = { mask: 0, press: 0, flags: 0, yaw: 0, pitch: 0 };
+  player.advance({ ...idle, press: maskOf({ KeyR: true }) });
+  for (let n = 0; n < 47; n++) player.advance(idle);
+  assert.equal(player.ammo[0], 2);
+  assert.deepEqual(player.reloadMotion, { shells: 3 });
+  player.advance({ ...idle, press: maskOf({ Digit2: true }) });
+  for (let n = 0; n < 70; n++) player.advance(idle);
+  assert.equal(player.slot, 1);
+  assert.equal(player.ammo[0], 2);
+  assert.equal(player.reserve[0], 1);
+  assert.equal(player.loading, 0);
+});
+test("the B-6 can fire between shells or after the first empty-tube contact", () => {
+  const idle = { mask: 0, press: 0, flags: 0, yaw: 0, pitch: 0 };
+  for (const [initial, at, seated] of [
+    [0, 3, 1],
+    [1, 4, 0],
+    [1, 25, 1],
+    [0, 47, 2],
+  ]) {
+    const player = new Player(3, open);
+    player.ammo[0] = initial;
+    player.reserve[0] = 9;
+    player.advance({ ...idle, press: maskOf({ KeyR: true }) });
+    for (let n = 1; n < at; n++) player.advance(idle);
+    assert.equal(player.advance({ ...idle, flags: 6 }), undefined);
+    const predicted = new Player(3, open);
+    predicted.restore(player.save());
+    const shots = [];
+    for (let n = 0; n < 100; n++) {
+      const shot = player.advance(idle);
+      assert.equal(!!predicted.advance(idle), !!shot);
+      if (shot) shots.push(n);
+    }
+    assert.equal(shots.length, 1);
+    assert.ok(shots[0] >= 6 && shots[0] < 31);
+    assert.equal(player.loading, 0);
+    assert.equal(player.ammo[0], initial + seated - 1);
+    assert.equal(player.reserve[0], 9 - seated);
+    assert.deepEqual(player.save(), predicted.save());
+  }
+});
+test("a held pump trigger cannot start another load or fire again after emptying the tube", () => {
+  const player = new Player(3, open);
+  const fire = { mask: 0, press: 0, flags: 2, yaw: 0, pitch: 0 };
+  player.ammo[0] = 1;
+  assert.ok(player.advance({ ...fire, flags: 6 }));
+  for (let n = 0; n < 60; n++) assert.equal(player.advance(fire), undefined);
+  assert.equal(player.loading, 0);
+  assert.equal(player.ammo[0], 0);
+  player.advance({ ...fire, flags: 0 });
+  player.advance({ ...fire, flags: 6 });
+  let shots = 0;
+  for (let n = 0; n < 160; n++) if (player.advance(fire)) shots++;
+  assert.equal(shots, 1);
+  assert.equal(player.ammo[0], 0);
+  assert.equal(player.reserve[0], 29);
+  assert.equal(player.loading, 0);
+});
+test("a pre-shell snapshot restores its own remaining rounds before inferring reload length", () => {
+  const player = new Player(3, open);
+  player.ammo[0] = 2;
+  player.reserve[0] = 3;
+  player.loading = 0.9;
+  const saved = player.save();
+  saved.state.splice(-2);
+  const restored = new Player(3, open);
+  restored.restore(saved);
+  assert.equal(restored.loadingCount, 3);
+  assert.deepEqual(restored.reloadMotion, { shells: 3 });
+  assert.equal(restored.aimHeld, 0);
+  assert.equal(restored.ammo[0], 2);
+  assert.equal(restored.reserve[0], 3);
+  // Two of the three contacts have passed at this point on the old clock.
+  player.loading = 0.35;
+  const halfway = player.save();
+  halfway.state.splice(-2);
+  restored.restore(halfway);
+  assert.equal(restored.ammo[0], 4);
+  assert.equal(restored.reserve[0], 1);
+  restored.restore(restored.save());
+  assert.equal(restored.ammo[0], 4);
+  const idle = { mask: 0, press: 0, flags: 0, yaw: 0, pitch: 0 };
+  for (let n = 0; n < 60; n++) restored.advance(idle);
+  assert.equal(restored.ammo[0], 5);
+  assert.equal(restored.reserve[0], 0);
+});
+test("fresh aim or reload can end a top-up without firing or losing the next shell", () => {
+  const idle = { mask: 0, press: 0, flags: 0, yaw: 0, pitch: 0 };
+  const load = { ...idle, press: maskOf({ KeyR: true }) };
+  for (const cancel of [load, { ...idle, flags: 1 }]) {
+    const player = new Player(3, open);
+    player.ammo[0] = 1;
+    player.advance(load);
+    for (let n = 0; n < 28; n++) player.advance(idle);
+    assert.equal(player.advance(cancel), undefined);
+    assert.equal(player.loading, 0);
+    for (let n = 0; n < 28; n++) assert.equal(player.advance(idle), undefined);
+    assert.equal(player.ammo[0], 2);
+    assert.equal(player.reserve[0], 29);
+    player.advance(load);
+    assert.equal(player.loadingCount, 4);
+  }
+  const rifle = new Player(0, open);
+  rifle.ammo[0]--;
+  rifle.advance(load);
+  rifle.advance({ ...idle, flags: 7 });
+  assert.ok(rifle.loading > 0);
+});
+test("remote reload playback advances between packets without winding backwards across interruptions", () => {
+  const state = full().snapshot().actors[0];
+  const halfway = (from, to, patch) => {
+    const latest = { tick: 30, actors: [{ ...state, loading: to, ...patch }] };
+    const net = Object.assign(Object.create(Connection.prototype), {
+      frames: [{ tick: 27, actors: [{ ...state, loading: from }] }, latest],
+      latest,
+      received: 100,
+    });
+    return net.sample(125)[0].loading;
+  };
+  assert.equal(halfway(1, 0.95), 0.975);
+  assert.equal(halfway(0, 1.8), 1.8);
+  assert.equal(halfway(0.7, 0), 0);
+  assert.equal(halfway(1, 0.5, { slot: 1 }), 0.5);
+  assert.equal(halfway(1, 0.5, { life: state.life + 1 }), 0.5);
 });
 test("steady interpolation saves two ticks and never reverses during jitter", () => {
   const net = Object.assign(Object.create(Connection.prototype), {

@@ -3,7 +3,7 @@ import * as T from "three";
 // Hand-painted traces of the crew who kept the station running.
 // Transparent canvas decals are kept just proud of the concrete face and are
 // added before the scene's geometry batching pass.
-export function markings(yard) {
+export function markings({ yard, box, rod, mesh, metal, dark, galvanized }) {
   // Atlas all of the painted details into a single transparent yard batch.
   const atlas = document.createElement("canvas");
   atlas.width = 2048;
@@ -33,11 +33,15 @@ export function markings(yard) {
     draw(g, 512, 320);
     // Transparent gutters prevent paint from bleeding at lower mip levels.
     atlas.getContext("2d").drawImage(c, 512 * u + 6, 320 * v + 6, 500, 308);
-    return (x, y, z, w, h, rot, flat = false) => {
+    return (x, y, z, w, h, rot, flat = false, v0 = 0, v1 = 1) => {
       const plane = new T.PlaneGeometry(w, h);
       const uv = plane.attributes.uv;
       for (let i = 0; i < uv.count; i++)
-        uv.setXY(i, (u + uv.getX(i)) / 4, (2 - v + uv.getY(i)) / 3);
+        uv.setXY(
+          i,
+          (u + uv.getX(i)) / 4,
+          (2 - v + v0 + (v1 - v0) * uv.getY(i)) / 3,
+        );
       const o = new T.Mesh(plane, material);
       o.position.set(x, y, z);
       o.rotation.set(flat ? -Math.PI / 2 : 0, rot, 0, "YXZ");
@@ -84,34 +88,23 @@ export function markings(yard) {
     }
     g.restore();
   });
-  // Old flow arrows brushed directly onto the turbine annex: a quiet local cue.
-  paint(-14.012, 3.05, -18.8, 2.5, 1.28, -Math.PI / 2, (g, W, H) => {
-    g.lineCap = "round";
-    g.lineJoin = "round";
-    g.strokeStyle = "rgba(190,139,67,.72)";
-    g.lineWidth = 23;
-    g.beginPath();
-    g.moveTo(70, 95);
-    g.lineTo(300, 95);
-    g.lineTo(270, 67);
-    g.moveTo(300, 95);
-    g.lineTo(270, 124);
-    g.stroke();
-    g.strokeStyle = "rgba(62,73,61,.72)";
-    g.lineWidth = 15;
-    g.beginPath();
-    g.moveTo(105, 208);
-    g.lineTo(412, 208);
-    g.stroke();
-    g.font = "bold 35px sans-serif";
-    g.fillStyle = "rgba(62,73,61,.8)";
-    g.fillText("INTAKE  →", 105, 195);
-    // Scuffed paint flecks, deterministic irregularity.
-    for (let i = 0; i < 55; i++) {
-      let q = (i * 137.5) % 512,
-        r = (i * 83.7) % 320;
-      g.clearRect(q, r, 2 + (i % 5) * 2, 2 + (i % 3) * 2);
-    }
+  // The intake crew stencilled the route toward the inspection entrance.
+  paint(-14.012, 3.16, -18.72, 3.32, 1.25, -Math.PI / 2, (g) => {
+    g.fillStyle = "rgba(222,212,182,.85)";
+    g.font = "900 86px Arial";
+    g.fillText("INTAKE", 31, 163, 303);
+    g.font = "bold 33px monospace";
+    g.fillText("SERVICE ACCESS", 34, 214);
+    g.fillStyle = "rgba(187,151,82,.89)";
+    g.fill(new Path2D("M356 109H429V84L475 132L429 178V152H356Z"));
+    // Narrow gaps left by the stencil bridges.
+    g.clearRect(28, 132, 307, 6);
+    g.clearRect(394, 100, 6, 60);
+    // Keep wear on this stamp independent from the other atlas entries.
+    const previousSeed = seed;
+    seed = 44937;
+    distress(g, 4400);
+    seed = previousSeed;
   });
   // A small, partly lost recruiting poster beside the service bridge, away
   // from the numbered facade plaques and the player's main sight line.
@@ -210,7 +203,6 @@ export function markings(yard) {
     }
     distress(g, 3100);
   });
-  tag(-6.986, 1.59, 7.18, 3.44, 1.95, Math.PI / 2);
   tag(5.3, 1.32, -23.482, 3.1, 1.72, 0);
   const forms = stamp((g) => {
     for (let i = 0; i < 8; i++) {
@@ -280,86 +272,174 @@ export function markings(yard) {
   freight(11, 1.42, 10.396, 1.48, 1.04, 0);
   freight(-5.98, 1.42, -7.604, 1.48, 1.04, 0);
 
-  // Shift crew's kingfisher, on the apron side of Freight.
-  paint(-8.53, 1.85, 9.514, 2.94, 2.05, 0, (g) => {
-    g.globalAlpha = 0.85;
-    g.fillStyle = "#cf5c30";
-    g.beginPath();
-    g.arc(268, 152, 121, 0, Math.PI * 2);
-    g.fill();
-    for (let i = 0; i < 45; i++)
-      g.fillRect(190 + random() * 151, 224, random() * 4, random() * 75);
-    for (const [color, path] of [
-      [
-        "#16232a",
-        "M20 38L184 74 266 131 335 82 467 46 400 119 345 148 359 181 477 260 337 207 301 229 229 195 100 208 144 177 72 146 153 139 65 104 141 112Z",
-      ],
-      ["#478481", "M276 137L342 91 438 60 367 108 304 140 395 110 342 137Z"],
-      [
-        "#e5d5ad",
-        "M319 190L263 177 178 110 71 60 176 85 278 152 324 157 347 184 330 181 318 212 297 218 258 197Z",
-      ],
-      ["#498f91", "M102 112L192 128 252 181 140 190 178 171 116 151 206 163Z"],
-      ["#d78148", "M225 179L284 194 299 214Z"],
-      ["#e5d5ad", "M354 188L426 234 343 195Z"],
-      ["#16232a", "M286 164L321 167 338 180 303 177Z"],
-      ["#edb253", "M312 169L321 170 318 175 312 174Z"],
-    ]) {
-      g.fillStyle = color;
-      g.fill(new Path2D(path));
-    }
-    distress(g, 4700);
+  // Pair the concrete stencil and the enamel plate in one atlas cell.
+  const loadingBay = stamp((g) => {
+    g.save();
+    g.translate(256, 96);
+    g.scale(1.47, 1);
+    g.textAlign = "center";
+    g.font = "900 212px Arial, sans-serif";
+    g.fillStyle = "rgba(231,221,193,.87)";
+    g.fillText("02", 0, 76);
+    g.clearRect(-61, -88, 5, 176);
+    g.clearRect(56, -88, 5, 176);
+    g.restore();
+    g.fillStyle = "#b68a48";
+    g.fillRect(6, 201, 500, 112);
+    g.fillStyle = "#191d1e";
+    g.fillRect(11, 205, 490, 78);
+    g.fillStyle = "#e1c689";
+    g.textAlign = "center";
+    g.font = "bold 63px Arial, sans-serif";
+    g.fillText("FREIGHT", 256, 267);
+    g.fillStyle = "#433222";
+    g.font = "bold 16px monospace";
+    g.fillText("S O U T H   /   R E C E I V I N G", 256, 303);
+    distress(g, 2400);
   });
+  const signX = -9.26;
+  loadingBay(-6.986, 1.86, 7.61, 1.89, 1.56, Math.PI / 2, false, 0.4, 1);
+  box(yard, dark, signX, 2.56, 9.537, 1.59, 0.667, 0.08, 0.018);
+  loadingBay(signX, 2.56, 9.581, 1.6, 0.666, 0, false, 0, 0.392);
+  for (const x of [signX - 0.704, signX + 0.704])
+    for (const y of [2.4, 2.757])
+      rod(yard, galvanized, [x, y, 9.564], [x, y, 9.596], 0.021, 6);
 
-  // The same crew's smaller diving bird, just above the spillway channel.
-  paint(23.58, 1.98, 5.56, 4.28, 2.65, Math.PI, (g) => {
-    g.globalAlpha = 0.79;
+  // The feed turns below the disconnect, then climbs into the cooler.
+  for (const d of [0, 0.092]) {
+    const x = -7.3 - d,
+      y = 1.19 + d,
+      tail = -9.49 + d;
+    const run = new T.CurvePath();
+    const p = (a, b) => new T.Vector3(a, b, 9.578);
+    const line = (a, b, c, e) => run.add(new T.LineCurve3(p(a, b), p(c, e)));
+    line(tail, 0.022, tail, y - 0.14);
+    run.add(
+      new T.QuadraticBezierCurve3(
+        p(tail, y - 0.14),
+        p(tail, y),
+        p(tail + 0.14, y),
+      ),
+    );
+    line(tail + 0.14, y, x - 0.15, y);
+    run.add(
+      new T.QuadraticBezierCurve3(p(x - 0.15, y), p(x, y), p(x, y + 0.15)),
+    );
+    line(x, y + 0.15, x, 3.89);
+    mesh(yard, new T.TubeGeometry(run, 72, 0.03, 8), galvanized, 0, 0, 0);
+    for (const yy of [1.73, 2.93, 3.62]) {
+      box(yard, metal, x, yy, 9.549, 0.089, 0.048, 0.105);
+      rod(yard, dark, [x, yy - 0.028, 9.578], [x, yy + 0.028, 9.578], 0.04, 8);
+    }
+  }
+  for (const x of [-9.1, -8.34, -7.67])
+    box(yard, metal, x, 1.236, 9.56, 0.051, 0.24, 0.12);
+  for (const x of [-7.985, -7.831])
+    rod(yard, dark, [x, 1.239, 9.578], [x, 1.63, 9.578], 0.031, 8);
+  box(yard, dark, -7.908, 1.806, 9.589, 0.449, 0.629, 0.182, 0.025);
+  box(yard, galvanized, -7.908, 1.806, 9.696, 0.421, 0.587, 0.047, 0.013);
+  box(yard, metal, -7.908, 1.806, 9.719, 0.363, 0.536, 0.02);
+  box(yard, dark, -7.783, 1.784, 9.74, 0.043, 0.134, 0.046);
+  for (let i = 0; i < 4; i++)
+    box(yard, dark, -7.936, 2.009 - i * 0.03, 9.735, 0.224, 0.011, 0.02);
+
+  // The painted bay beside the warning plate. Position the bird close to
+  // the concrete face so both details pick up the wall's seams and light.
+  paint(22.67, 1.93, 5.572, 3.94, 2.43, Math.PI, (g) => {
+    g.globalAlpha = 0.71;
+    g.shadowBlur = 4;
     for (const [color, path] of [
       [
-        "#D9480F",
+        "#9d4c30",
         "M274 44L290 2L306 44ZM398 134L452 150L398 166ZM182 134L128 150L182 166ZM377 82L403 37L358 63ZM203 82L177 37L222 63ZM377 218L403 263L358 237ZM203 218L177 263L222 237Z",
       ],
       [
-        "#F7931E",
+        "#be8038",
         "M180 150a110 110 0 1 0 220 0a110 110 0 1 0 -220 0ZM236 230h16v52a8 8 0 0 1 -16 0ZM300 240h14v66a7 7 0 0 1 -14 0ZM340 220h12v40a6 6 0 0 1 -12 0Z",
       ],
       [
-        "#111111",
+        "#2e312b",
         "M92 286L134 236L132 228L152 206L179 190L204 165L250 143L288 129L352 80L350 110L378 120L310 160L279 203L238 235L195 254L163 263L148 262ZM199 176L227 93L258 53L350 18L328 47L358 46L326 80L356 84L320 102L344 116L300 128L306 146L262 168ZM240 192L300 180L382 190L446 226L402 228L422 244L378 240L388 258L338 242L296 232Z",
       ],
       [
-        "#0D47A1",
+        "#294c72",
         "M246 196L300 186L380 196L430 222L392 222L410 238L372 234L380 250L340 236L300 226Z",
       ],
       [
-        "#1E88E5",
+        "#3d7399",
         "M140 242L138 230L156 211L182 196L207 171L253 149L292 135L346 91L344 114L367 121L305 155L274 198L235 229L193 248L163 257L150 256Z",
       ],
       [
-        "#C2410C",
+        "#995745",
         "M150 256L163 257L193 248L235 229L274 198L305 155L300 147L270 172L252 184L228 196L205 221L186 228L167 244ZM146 246L172 230L196 222L190 230L166 240Z",
       ],
       [
-        "#29B6F6",
+        "#5197a4",
         "M205 172L232 96L262 58L338 26L318 52L346 50L318 76L344 82L310 100L332 112L294 124L300 140L262 160Z",
       ],
       [
-        "#B3E5FC",
+        "#afbbb0",
         "M214 160L236 104L252 84L240 120L226 156ZM262 64L326 34L300 52L270 74ZM244 140L276 100L300 92L268 124Z",
       ],
       [
-        "#111111",
+        "#2e312b",
         "M161 224a7 7 0 1 0 14 0a7 7 0 1 0 -14 0ZM148 238L164 220L172 228Z",
       ],
       [
-        "#FFFFFF",
+        "#c7c0a9",
         "M160 250L186 246L181 234ZM187 221L199 203L214 208ZM170 220a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0 -5 0Z",
       ],
     ]) {
       g.fillStyle = color;
+      g.shadowColor = color + "48";
       g.fill(new Path2D(path));
     }
-    distress(g, 4100);
+    g.shadowBlur = 0;
+    g.shadowColor = "transparent";
+    g.globalCompositeOperation = "destination-out";
+    g.fillStyle = "#000";
+    let grain = 78;
+    const wear = () =>
+      (grain = (Math.imul(grain, 1664525) + 1013904223) >>> 0) / 4294967296;
+    // Fine, irregular pores where the spray failed to reach the substrate,
+    // with deeper losses where rain runs down the painted surface.
+    for (let i = 0; i < 6300; i++) {
+      const x = wear() * 512,
+        y = wear() * 320;
+      const worn =
+        (Math.sin(x * 0.11) + Math.cos(x * 0.045 + y * 0.13)) * 0.25 + 0.5;
+      const size = 0.38 + worn * wear() ** 3 * 3.2;
+      g.globalAlpha = 0.1 + wear() * 0.58 * worn;
+      g.beginPath();
+      g.ellipse(
+        x,
+        y,
+        size,
+        size * (0.32 + wear()),
+        wear() * Math.PI,
+        0,
+        Math.PI * 2,
+      );
+      g.fill();
+    }
+    // Broad, faint washouts soften the painted fill where the wall takes rain.
+    for (let i = 0; i < 230; i++) {
+      const x = wear() * 512,
+        y = wear() * 320;
+      const radius = 3 + wear() ** 2 * 26;
+      const runoff = g.createRadialGradient(x, y, 0, x, y, radius);
+      runoff.addColorStop(0, "#0003");
+      runoff.addColorStop(1, "#0000");
+      g.globalAlpha = 0.8;
+      g.fillStyle = runoff;
+      g.fillRect(x - radius, y - radius, radius * 2, radius * 2);
+    }
+    g.globalAlpha = 1;
+    const damp = g.createLinearGradient(0, 205, 0, 320);
+    damp.addColorStop(0, "#0000");
+    damp.addColorStop(1, "#0008");
+    g.fillStyle = damp;
+    g.fillRect(0, 205, 512, 115);
   });
 
   // The turbine foundation was marked before the new feed was installed.

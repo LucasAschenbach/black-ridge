@@ -34,19 +34,21 @@
         </div>
         <div id="scope" hidden aria-hidden="true">
           <svg viewBox="0 0 500 500">
-            <circle
-              cx="250"
-              cy="250"
-              r="245"
-              fill="none"
-              stroke="#0d1319"
-              stroke-width="10"
-            />
-            <path
-              stroke="#15191a"
-              stroke-width="1.15"
-              d="M0 250h242m16 0h242M250 0v242m0 16v242M228 246v8m44-8v8m-66-8v8m88-8v8m-49 18h10m-10 22h10m-10 22h10"
-            />
+            <g fill="#0b1010" stroke="#0b1010">
+              <g fill="none">
+                <circle cx="250" cy="250" r="248" stroke-width="5"/>
+                <circle cx="250" cy="250" r="240" stroke-width=".8" opacity=".8"/>
+                <path stroke-width=".92" d="M22 250h221m14 0h221M250 21v222m0 14v221"/>
+                <path stroke-width="1.25" d="M230 246v8m-20-10v12m-20-10v8m-20-10v12m-20-10v8m-20-10v12M270 246v8m20-10v12m20-10v8m20-10v12m20-10v8m20-10v12M246 230h8m-10-20h12m-10-20h8M246 270h8m-11 20h14m-11 20h8m-11 20h14m-11 20h8m-11 20h14"/>
+                <path stroke-width=".9" d="M161 319v-5q21-2 64-14v19m-64 0h64m-48-7v4m16-8v4m16-8v4"/>
+              </g>
+              <path d="M5 247h76l16 3-16 3H5M495 247h-76l-16 3 16 3h76M247 495v-83l3-14 3 14v83"/>
+              <g stroke="none" font-family="Arial,sans-serif" font-weight="400" font-size="7.5" letter-spacing="0">
+                <text x="263" y="293">2</text><text x="263" y="333">4</text>
+                <text x="263" y="373">6</text><text x="158" y="328">10</text>
+                <text x="190" y="328">6</text><text x="221" y="328">2</text>
+              </g>
+            </g>
             <circle
               id="focusArc"
               cx="250"
@@ -60,7 +62,8 @@
               stroke="#ffbe65"
               stroke-width="1.4"
             />
-            <circle cx="250" cy="250" r="2" fill="#ff5940" />
+            <circle cx="250" cy="250" r="3.1" fill="#ff432a" opacity=".22" />
+            <circle cx="250" cy="250" r="1.38" fill="#ff5238" />
           </svg>
         </div>
         <div id="damage"></div>
@@ -204,6 +207,8 @@
             ><span><kbd>Q E</kbd>Lean</span> <span><kbd>LMB</kbd>Fire</span
             ><span><kbd>RMB</kbd>Aim</span><span><kbd>R</kbd>Reload</span
             ><span><kbd>1 2</kbd>Swap</span
+            ><span><kbd>I</kbd>Inspect</span
+            ><span><kbd>B</kbd>Field kit</span
             ><span><kbd>Tab</kbd>Map + stats</span>
           </div>
         </footer>

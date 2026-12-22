@@ -27,14 +27,45 @@ export function wetness(x, z) {
   if (Math.abs(x + 13) < 6 && Math.abs(z - 3) < 6.5) return 0;
   const u = x * 0.55,
     v = z * 0.32;
-  const film = ramp(
-    0.51,
-    0.655,
-    noise(u, v, 1) * 0.58 +
-      noise(u, v, 3.2) * 0.22 +
-      noise(u, v, 9.4) * 0.12 +
-      noise(u, v, 30) * 0.08,
+  // Mirror the large pools in the material. Tiny crests and individual
+  // aggregate grains are below the contact patch of a boot.
+  const apron =
+    1 -
+    ramp(-2, 1.9, Math.max(Math.abs(x - 8.1) - 8.5, Math.abs(z - 7.5) - 6.1));
+  const channel = 1 - ramp(-31.9, -29.4, x);
+  const runnel = 1 - ramp(0.2, 0.8, Math.abs(z - 4.58));
+  const drainage =
+    1 - ramp(0.72, 2.4, Math.hypot((x - 1.6) * 1.26, (z - 8.4) * 0.52));
+  const grade =
+    noise(u, v, 1) * 0.54 +
+    noise(u, v, 3.2) * 0.24 +
+    noise(u, v, 9.4) * 0.14 +
+    noise(u, v, 30) * 0.08;
+  const forecourt =
+    1 -
+    ramp(
+      -1,
+      1.7,
+      Math.max(Math.abs(x - 0.36) - 4.4, Math.abs(z + 8.78) - 4) +
+        1.4 * (grade - 0.5),
+    );
+  const lowPlace = Math.max(
+    channel,
+    forecourt * (0.88 + 0.34 * runnel),
+    apron * (0.91 + 0.14 * runnel + 0.31 * drainage),
   );
+  const film = ramp(0.418, 0.588, grade + lowPlace * 0.123);
+  if (Math.abs(x - 13) < 6.5 && Math.abs(z + 7) < 6) {
+    // The screed has its own slope. Use mean stone height where the GPU
+    // samples the normal and roughness scans.
+    const level =
+      0.56 * noise(u, v, 0.94) +
+      0.19 * noise(u, v, 3.1) +
+      0.08 * noise(u, v, 11);
+    const drain = 1 - ramp(0.06, 1.43, Math.abs(x - 13.24));
+    const runoff = 1 - ramp(0.28, 2.4, Math.abs(z + 9.32));
+    return ramp(0.386, 0.553, level + 0.184 + drain * 0.087 + runoff * 0.071);
+  }
   const edge = Math.max(Math.abs(x - 16.5) - 9, Math.abs(z + 7) - 5);
   if (edge > 2.5) return film;
   const pool = 1 - ramp(-1, 1.7, edge + 1.6 * (noise(u, v, 2) - 0.5));

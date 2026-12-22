@@ -16,7 +16,14 @@ export function createVisor(renderer) {
   const radar = live(el("map")),
     tape = live(el("tape")),
     instruments = live(atlas);
-  const H = 228;
+  // Stack the left instruments, kill feed, and right weapon readout in
+  // a narrow texture. A shot used to upload the entire empty center too.
+  const H = 228,
+    atlasW = 360,
+    half = 255;
+  atlas.width = Math.round(atlasW * 1.4);
+  atlas.height = Math.round(2 * half * 1.4);
+  c.setTransform(atlas.width / atlasW, 0, 0, atlas.height / (2 * half), 0, 0);
   const uniforms = {
     sceneLight: { value: instruments },
     lit: { value: false },
@@ -64,9 +71,19 @@ export function createVisor(renderer) {
         if(uv.y>.5 ? (x>178. && abs(dx)>260.) : (x>290. && x<size.x-355.)) discard;
         vec2 q=vec2(uv.x,uv.y<.5?y*.5/strip:1.-y*.5/strip);
         vec2 pos=vec2(x,(1.-q.y)*size.y);
-        vec4 ink=texture2D(instruments,q);
+        vec2 src=pos;
+        if(uv.y<.5){
+          if(x<290.){
+            if(pos.y>=size.y*.5+80.)discard;
+            src.y+=${half - H}.;
+          }else{
+            if(pos.y<size.y*.5+60.)discard;
+            src+=vec2(${atlasW}.-size.x,${2 * (half - H)}.);
+          }
+        }
+        vec4 ink=texture2D(instruments,vec2(src.x/${atlasW}.,1.-src.y/${2 * half}.));
         ink.rgb*=ink.a;
-        if(pos.y>size.y*.5 && pos.y<size.y*.5+80. && x<290.)ink*=feed;
+        if(uv.y<.5 && x<290.)ink*=feed;
         vec2 m=(pos-vec2(24.,8.))/141.;
         if(all(greaterThanEqual(m,vec2(0.))) && all(lessThanEqual(m,vec2(1.)))){
           vec4 map=texture2D(radar,vec2(m.x,1.-m.y)*(286./300.)+7./300.);
@@ -133,6 +150,7 @@ export function createVisor(renderer) {
     sway,
     elapsed,
     lastPoint,
+    display = 0,
   }) => {
     if (el("hud").style.display === "none") return;
     const scale = Math.min(
@@ -145,12 +163,7 @@ export function createVisor(renderer) {
       screenH = innerHeight / scale;
     if (W !== width) {
       width = W;
-      atlas.width = Math.round(W * 1.4);
-      atlas.height = Math.round(H * 2 * 1.4);
-      instruments.dispose();
-      c.setTransform(atlas.width / W, 0, 0, atlas.height / (2 * H), 0, 0);
       uniforms.size.value.set(W, 2 * H);
-      signature = "";
     }
     const aspect = innerWidth / innerHeight,
       tx = Math.min(0.495, aspect * 0.44),
@@ -167,7 +180,7 @@ export function createVisor(renderer) {
     uniforms.lit.value = !!radiance;
     uniforms.curved.value = curved;
     uniforms.strip.value = H / screenH;
-    uniforms.fade.value = 1 - 0.28 * zoom;
+    uniforms.fade.value = 1 - 0.28 * zoom - 0.34 * display;
     uniforms.feed.value = T.MathUtils.clamp(4 - elapsed + lastPoint, 0, 1);
     // Use angular velocity, independent of the body camera and render rate.
     // Bound travel in design pixels so the map stays on-screen.
@@ -245,12 +258,12 @@ export function createVisor(renderer) {
         kit = weapon;
       }
       signature = key;
-      c.clearRect(0, 0, W, 2 * H);
+      c.clearRect(0, 0, atlasW, 2 * half);
       c.save();
       c.shadowOffsetY = 1;
       fieldDisplay(c, {
-        W,
-        H,
+        W: atlasW,
+        H: half,
         operator,
         weapon,
         slot,

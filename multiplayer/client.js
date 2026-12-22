@@ -37,10 +37,13 @@ export class Connection {
       if (this.closed) return;
       this.seq = Math.max(this.seq, f.ack);
       this.latest = f;
-      this.recording?.frame(f);
+      this.recording?.frame(
+        f,
+        room.localSimulation ? room.checkpoint : undefined,
+      );
       const now = performance.now();
       // Reserve one snapshot interval plus a bounded margin for arrival jitter.
-      if (this.received != null) {
+      if (!room.localSimulation && this.received != null) {
         const deviation = Math.min(50, Math.abs(now - this.received - 50));
         this.jitter = (this.jitter ?? 0) * 0.875 + deviation * 0.125;
       }
@@ -88,7 +91,7 @@ export class Connection {
     for (const i of this.pending) this.player.advance(i);
     return fresh;
   }
-  advance(dt, keys, yaw, pitch, aim, fire, sounds, fx) {
+  advance(dt, keys, yaw, pitch, aim, fire, sounds, fx, inspect = 0) {
     const mask = maskOf({
       ...keys,
       KeyC: keys.KeyC || keys.ControlLeft || keys.ControlRight,
@@ -109,28 +112,38 @@ export class Connection {
         yaw,
         pitch,
       };
+      if (inspect && !i.flags) i.inspect = inspect;
+      // Include a pending change until the authoritative frame acknowledges
+      // it. Unmodified games and old servers use the original input shape.
+      if (
+        this.latest.state.build !== undefined &&
+        this.build !== undefined &&
+        (this.build !== this.player.build ||
+          this.build !== this.latest.state.build)
+      )
+        i.build = this.build;
       this.release();
       this.pending.push(i);
       this.recording?.input(i);
       this.room.send("input", i);
-      const before = this.player.loading,
-        swap = this.player.swap;
+      const swap = this.player.swap;
       const shot = this.player.advance(i, sounds);
       if (shot) fx(shot);
-      if (!before && this.player.loading) sounds.reload();
       if (!swap && this.player.swap) {
         sounds.cancelReload();
-        sounds.foley("cloth", 0.65);
+        sounds.handling?.(this.player.kits[this.player.slot], "stow");
       }
     }
   }
   // Render between two authoritative frames, never across a life boundary.
   sample(now) {
+    // Local simulation publishes each tick. Network rooms send every third tick.
+    const delay = this.room?.localSimulation
+      ? 1
+      : 3 + Math.min(2, (this.jitter ?? 0) * 0.12);
     const tick = Math.min(
       this.latest.tick,
-      this.latest.tick -
-        (3 + Math.min(2, (this.jitter ?? 0) * 0.12)) +
-        (now - this.received) * 0.06,
+      this.latest.tick - delay + (now - this.received) * 0.06,
     );
     // Never play the world backwards when a snapshot arrives late.
     this.displayTick = Math.max(this.displayTick ?? 0, tick);
@@ -154,6 +167,16 @@ export class Connection {
       const result = { ...v };
       for (const k of ["x", "z", "y", "eye", "lean", "pitch", "low", "prone"])
         result[k] = u[k] + (v[k] - u[k]) * t;
+      // The timer counts down. Never interpolate from an idle zero into
+      // a fresh reload, which would play the whole action backwards.
+      if (u.slot === v.slot && v.loading && u.loading >= v.loading)
+        result.loading = u.loading + (v.loading - u.loading) * t;
+      if (
+        u.slot === v.slot &&
+        u.inspect * v.inspect > 0 &&
+        Math.abs(v.inspect) >= Math.abs(u.inspect)
+      )
+        result.inspect = u.inspect + (v.inspect - u.inspect) * t;
       const delta = v.yaw - u.yaw;
       result.yaw = u.yaw + Math.atan2(Math.sin(delta), Math.cos(delta)) * t;
       return result;

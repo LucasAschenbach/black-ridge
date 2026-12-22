@@ -1,7 +1,15 @@
 import { Vector3, MathUtils } from "three";
 import { Motion } from "../movement.js";
 import { roster } from "../loadouts.js";
-import { advanceFocus, profiles, spread } from "../combat.js";
+import {
+  advanceFocus,
+  profiles,
+  spread,
+  reloadDuration,
+  reloadTransfer,
+  advanceReload,
+} from "../combat.js";
+import { validBuild, fitKit, forSlot } from "../attachments.js";
 
 export const step = 1 / 60;
 export const actions = [
@@ -39,6 +47,7 @@ export function validInput(i) {
     Number.isInteger(i.flags) &&
     i.flags >= 0 &&
     i.flags < 8 &&
+    (i.build === undefined || validBuild(i.build)) &&
     Number.isFinite(i.yaw) &&
     Math.abs(i.yaw) < 1e5 &&
     Number.isFinite(i.pitch) &&
@@ -57,6 +66,8 @@ const fields = [
   "burst",
   "gap",
   "queued",
+  "loadingCount",
+  "aimHeld",
 ];
 // The same deterministic step runs on the server and during prediction/replay.
 // Audio and effects run only on the first client pass.
@@ -65,6 +76,7 @@ export class Player {
     this.motion = motion;
     this.eye = new Vector3();
     this.kits = [roster[index], roster[index].secondary];
+    this.build = 0;
     this.motion.pace = this.kits[0].pace;
     this.reset(0, 0);
   }
@@ -75,10 +87,19 @@ export class Player {
     this.ammo = this.kits.map((k) => k.mag);
     this.reserve = this.kits.map((k, i) => k.mag * (i ? 2 : 5));
   }
+  fit(build) {
+    if (build === this.build || !validBuild(build)) return;
+    if (!this.build) this.stock = this.kits;
+    this.build = build;
+    this.kits = build
+      ? this.stock.map((kit, slot) => fitKit(kit, forSlot(build, slot)))
+      : this.stock;
+  }
   save() {
     const m = this.motion;
     return {
       state: fields.map((k) => this[k]),
+      build: this.build,
       ammo: this.ammo.slice(),
       reserve: this.reserve.slice(),
       eye: this.eye.toArray(),
@@ -98,10 +119,52 @@ export class Player {
       },
     };
   }
+  // Only the visible action is public. Stowed ammunition and reserve
+  // counts stay private to the player.
+  get reloadMotion() {
+    if (!this.loading) return;
+    const slot = this.slot,
+      kit = this.kits[slot];
+    if (kit.art === "shotgun")
+      return {
+        shells:
+          this.loadingCount ||
+          Math.min(this.reserve[slot], kit.mag - this.ammo[slot]),
+      };
+    return { chamber: this.ammo[slot] === 0 };
+  }
+  get loadingDuration() {
+    const kit = this.kits[this.slot];
+    return reloadDuration(
+      kit,
+      this.loadingCount ||
+        Math.min(this.reserve[this.slot], kit.mag - this.ammo[this.slot]),
+    );
+  }
   restore(data) {
+    this.fit(data.build ?? 0);
     fields.forEach((k, i) => (this[k] = data.state[i]));
     this.ammo = data.ammo.slice();
     this.reserve = data.reserve.slice();
+    this.aimHeld ??= 0;
+    if (this.loadingCount == null) {
+      // Older snapshots moved all rounds at the end. Preserve the fraction
+      // of the old reload and credit contacts that are already in the past.
+      const slot = this.slot,
+        kit = this.kits[slot];
+      const count = this.loading
+        ? Math.min(this.reserve[slot], kit.mag - this.ammo[slot])
+        : 0;
+      this.loadingCount = count;
+      if (count && kit.art === "shotgun") {
+        const oldDuration = (1.85 * count) / kit.mag;
+        const total = reloadDuration(kit, count);
+        this.loading = total * Math.min(1, this.loading / oldDuration);
+        const seated = reloadTransfer(kit, count, total, this.loading);
+        this.ammo[slot] += seated;
+        this.reserve[slot] -= seated;
+      }
+    }
     this.eye.fromArray(data.eye);
     const { body, velocity, heading, vault, open, ...values } = data.motion;
     const m = this.motion;
@@ -118,6 +181,19 @@ export class Player {
       : null;
   }
   advance(i, sounds = silence) {
+    if (
+      i.build !== undefined &&
+      i.build !== this.build &&
+      validBuild(i.build) &&
+      !this.swap &&
+      !this.loading &&
+      !this.motion.vault &&
+      !i.flags
+    ) {
+      this.fit(i.build);
+      this.focus = this.queued = this.zoom = 0;
+      this.cool = Math.max(this.cool, 0.22);
+    }
     const m = this.motion,
       keys = {},
       pressed = {};
@@ -130,6 +206,8 @@ export class Player {
     }
     const aim = !!(i.flags & 1),
       fire = !!(i.flags & 2);
+    const aimPressed = aim && !this.aimHeld;
+    this.aimHeld = +aim;
     if (i.flags & 4) this.queued = 0.14;
     if (
       !this.swap &&
@@ -137,7 +215,7 @@ export class Player {
       (this.slot ? pressed.Digit1 : pressed.Digit2)
     ) {
       this.swap = 0.48;
-      this.loading = this.queued = 0;
+      this.loading = this.loadingCount = this.queued = 0;
     }
     if (this.swap) {
       const before = this.swap;
@@ -154,23 +232,49 @@ export class Player {
     if (this.gap >= 0.225) this.burst = 0;
     this.cool = Math.max(fire ? -0.024 : 0, this.cool - step);
     this.kick = Math.max(0, this.kick - step * 0.42);
-    this.recovery *= Math.exp(-step * (p === profiles.assault ? 7 : 4.8));
+    this.recovery *= Math.exp(
+      -step * ((p.base ?? p) === profiles.assault ? 7 : 4.8),
+    );
+    const stop =
+      this.loading && (pressed.KeyR || (aimPressed && this.ammo[slot] > 0));
+    // Holding the pump trigger after the last shot is not a second press.
+    // Match solo's dry-fire input, including the lockout during the stroke.
+    const dry =
+      !this.ammo[slot] &&
+      (kit.art === "shotgun"
+        ? this.queued > 0 && this.cool <= 0
+        : fire || this.queued > 0);
     if (
       !this.swap &&
       !this.loading &&
       !m.vault &&
       this.reserve[slot] &&
       this.ammo[slot] < kit.mag &&
-      (pressed.KeyR || (!this.ammo[slot] && (fire || this.queued)))
-    )
-      this.loading = 1.85;
-    if (
-      this.loading &&
-      (this.loading = Math.max(0, this.loading - step)) === 0
+      (pressed.KeyR || dry)
     ) {
-      const n = Math.min(this.reserve[slot], kit.mag - this.ammo[slot]);
-      this.ammo[slot] += n;
-      this.reserve[slot] -= n;
+      this.loadingCount = Math.min(
+        this.reserve[slot],
+        kit.mag - this.ammo[slot],
+      );
+      this.loading = reloadDuration(kit, this.loadingCount);
+    }
+    if (this.loading) {
+      const next = advanceReload(
+        kit,
+        this.loadingCount,
+        this.loading,
+        step,
+        this.ammo[slot],
+        this.queued,
+        this.cool,
+        stop,
+      );
+      this.loading = next.loading;
+      this.cool = next.cool;
+      this.queued = next.queued;
+      this.ammo[slot] += next.put;
+      this.reserve[slot] -= next.put;
+      if (!this.loading) this.loadingCount = 0;
     }
     const ready = !this.swap && !this.loading && !m.vault;
     this.zoom = MathUtils.damp(

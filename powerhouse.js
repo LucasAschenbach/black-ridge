@@ -1,9 +1,12 @@
+import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
+import { plinthFinish, returnStands } from "./steam-header.js";
+import { impeller, bearingStamp } from "./impeller.js";
 import { paintLine } from "./floor-paint.js";
 import * as T from "three";
 
 // Upper structure is open between the trusses. Mullions cast real shadows.
 export function roof(
-  { yard, world, box, rod, metal, sheet, wall, gold, label },
+  { yard, world, box, rod, metal, sheet, windows, gold, label },
   x,
   z,
   w,
@@ -24,60 +27,8 @@ export function roof(
   });
   const lintel = h - 4.4,
     top = h - 0.32;
-  const glass = new T.MeshStandardMaterial({
-    color: 0xa4bcc0,
-    roughness: 0.28,
-    metalness: 0.25,
-    transparent: true,
-    opacity: 0.23,
-    depthWrite: false,
-  });
-  // Low-frequency water marks continue across the mullions. Dust gathers
-  // at the edges of each individual pane and varies with viewing angle.
-  glass.onBeforeCompile = (shader) => {
-    shader.uniforms.depositMap = { value: sheet.map };
-    shader.uniforms.dirtMap = { value: wall.map };
-    shader.vertexShader =
-      "varying vec2 paneUV; varying vec3 panePoint;\n" +
-      shader.vertexShader.replace(
-        "#include <begin_vertex>",
-        `
-      #include <begin_vertex>
-      paneUV=uv; panePoint=position;`,
-      );
-    shader.fragmentShader =
-      "uniform sampler2D dirtMap, depositMap; varying vec2 paneUV; varying vec3 panePoint;\n" +
-      shader.fragmentShader.replace(
-        "#include <opaque_fragment>",
-        `
-      vec2 panel=vec2(panePoint.x+panePoint.z,panePoint.y);
-      vec2 border=min(paneUV,1.-paneUV);
-      float rim=exp(-19.*min(border.x,border.y));
-      float stain=texture2D(dirtMap,panel*vec2(.42,.13)).r;
-      float runs=texture2D(dirtMap,panel*vec2(2.1,.15)).g;
-      float dirt=clamp(rim*.62+smoothstep(.19,.66,stain*.6+runs*.4),0.,1.);
-      diffuseColor.a=.105+.42*dirt;
-      outgoingLight=mix(outgoingLight,vec3(.33,.3,.24),dirt*.39);
-      {
-        // Caked salts on the lower edges, with narrow paths scoured by rain.
-        vec2 st=panel*vec2(.31,.28);
-        float dust=texture2D(depositMap,st).g;
-        float trail=texture2D(depositMap,st*vec2(4.,.55)).r;
-        float crust=texture2D(dirtMap,panel*.77).r;
-        float lip=exp(-9.*fract((panel.y-4.55)/(panePoint.x>0.?.738:1.0325)));
-        float pane=fract(sin(dot(floor(panel*vec2(1.23,1.35)),vec2(15.17,71.8)))*215.4);
-        float scale=smoothstep(.15,.41,dust*.57+trail*.22+.26*rim+.21*lip+crust*.58+pane*.104);
-        float film=smoothstep(.07,.46,stain*.36+crust*.33+runs*.31);
-        vec3 soot=vec3(.026,.034,.036)+dust*.11;
-        vec3 haze=vec3(.52,.56,.58)+vec3(1.,.79,.44)*film;
-        outgoingLight=mix(haze,soot,scale);
-        diffuseColor.a=clamp(.17+film*.24+.84*scale,0.,.97);
-      }
-      #include <opaque_fragment>`,
-      );
-  };
   const pane = (...a) => {
-    const o = beam(glass, ...a);
+    const o = beam(windows, ...a);
     o.castShadow = false;
   };
   for (const side of [-1, 1]) {
@@ -114,13 +65,79 @@ export function roof(
     beam(sheet, x, 4.26, zz, w, 0.53, 0.28);
     beam(sheet, xx, 4.26, z, 0.26, 0.53, d);
     beam(sheet, x + side * (w / 2 - 1.1), h, z, 2.35, 0.2, d + 0.42);
-    for (let j = 0; j < 3; j++)
-      bar(
-        [xx - side * (0.42 + 0.25 * j), h - 1.7, n],
-        [xx - side * (0.42 + 0.25 * j), h - 1.7, s],
+    const mainY = h - 1.7;
+    for (let j = 0; j < 3; j++) {
+      const px = xx - side * (0.42 + 0.25 * j),
+        pipe = j === 0 ? gold : rust;
+      const straight = rod(
+        yard,
+        pipe,
+        [px, mainY, n + 0.56],
+        [px, mainY, s - 0.56],
         0.093,
-        j === 0 ? gold : rust,
+        16,
       );
+      for (let i = 1; i < 4; i++) {
+        const zz = n + (d * i) / 4;
+        rod(
+          yard,
+          metal,
+          [px, mainY, zz - 0.037],
+          [px, mainY, zz + 0.037],
+          0.118,
+          18,
+        );
+        beam(metal, px, mainY - 0.131, zz, 0.287, 0.065, 0.103);
+        for (const k of [-1, 1]) {
+          const a = px + k * 0.128;
+          bar([a, mainY - 0.153, zz], [a, h - 1.3, zz], 0.016);
+          bar([a, mainY - 0.16, zz], [a, mainY - 0.123, zz], 0.027, sheet);
+        }
+      }
+      for (const k of [-1, 1]) {
+        // The elbow drops into the header at the end-wall frame.
+        const turn = z + k * (d / 2 - 0.56),
+          port = turn + k * 0.36;
+        const bend = new T.CubicBezierCurve3(
+          new T.Vector3(px, mainY, turn),
+          new T.Vector3(px, mainY, turn + k * 0.199),
+          new T.Vector3(px, mainY - 0.161, port),
+          new T.Vector3(px, mainY - 0.36, port),
+        );
+        yard.add(
+          new T.Mesh(
+            new T.TubeGeometry(bend, 12, 0.093, 16),
+            straight.material,
+          ),
+        );
+        rod(
+          yard,
+          pipe,
+          [px, mainY - 0.359, port],
+          [px, mainY - 0.638, port],
+          0.093,
+          16,
+        );
+        rod(
+          yard,
+          sheet,
+          [px, mainY - 0.526, port],
+          [px, mainY - 0.483, port],
+          0.115,
+          18,
+        );
+      }
+    }
+    for (const k of [-1, 1]) {
+      const zz = z + k * (d / 2 - 0.2),
+        y = mainY - 0.64,
+        cap = xx - side * 1.1;
+      rod(yard, rust, [cap, y, zz], [xx - side * 0.096, y, zz], 0.125, 20);
+      rod(yard, metal, [cap, y, zz], [cap - side * 0.062, y, zz], 0.158, 18);
+      beam(metal, xx - side * 0.143, y - 0.241, zz, 0.348, 0.104, 0.202);
+      beam(metal, xx - side * 0.072, y, zz + k * 0.084, 0.144, 0.604, 0.173);
+      bar([xx, y - 0.34, zz], [xx - side * 0.27, y - 0.211, zz], 0.041);
+    }
   }
   for (let j = 0; j <= 4; j++) {
     const zz = n + (d * j) / 4;
@@ -166,25 +183,56 @@ export function roof(
   });
   for (const sign of [-1, 1]) {
     const zz = z + sign * d * 0.26;
-    for (const dx of [-1.36, 1.36])
-      bar([x + dx, h - 1.3, zz], [x + dx, 5.67, zz], 0.017);
-    beam(metal, x, 5.64, zz, 3, 0.16, 0.32);
-    beam(orange, x, 5.54, zz, 2.84, 0.055, 0.19);
-    const light = new T.PointLight(east ? 0xffb45e : 0xffd39b, 11, 7, 1.8);
-    light.position.set(x, 5.22, zz);
+    // Keep the inspection light under the gallery on the north side.
+    // The hoist can then travel through the unobstructed central bay.
+    const inset = east && sign < 0;
+    const u = inset ? bx : x;
+    const mount = inset ? 4.415 : h - 1.3;
+    const y = inset ? 4.08 : 5.64;
+
+    for (const dx of [-1.36, 1.36]) {
+      const px = inset ? u : u + dx,
+        pz = inset ? zz + dx : zz;
+      bar([px, mount, pz], [px, y + 0.03, pz], 0.017);
+    }
+    beam(metal, u, y, zz, inset ? 0.32 : 3, 0.16, inset ? 3 : 0.32);
+    beam(
+      orange,
+      u,
+      y - 0.1,
+      zz,
+      inset ? 0.11 : 2.84,
+      0.031,
+      inset ? 2.77 : 0.14,
+    );
+    const light = new T.PointLight(
+      east ? 0xffcf95 : 0xffd39b,
+      inset ? 1.25 : 8.3,
+      7,
+      1.8,
+    );
+    light.position.set(u, y - 0.42, zz);
     world.add(light);
+    const cableZ = z + sign * d * 0.25;
+    beam(metal, lo + 0.12, 6.21, cableZ, 0.257, 0.439, 0.315);
+    beam(metal, hi - 0.12, 6.83, cableZ, 0.257, 0.384, 0.315);
     for (let j = 0; j < 3; j++) {
+      const pz = cableZ + (j - 1) * 0.084,
+        leftY = 6.1 + j * 0.115,
+        rightY = 6.76 + j * 0.066;
       const curve = new T.QuadraticBezierCurve3(
-        new T.Vector3(lo, 6 + j * 0.13, zz),
-        new T.Vector3(x, 3.84 + j * 0.29, zz - 0.9),
-        new T.Vector3(hi, 6.83, zz + 0.5),
+        new T.Vector3(lo + 0.245, leftY, pz),
+        new T.Vector3(x, 3.92 + j * 0.29, pz - 0.17),
+        new T.Vector3(hi - 0.245, rightY, pz),
       );
       const cable = new T.Mesh(new T.TubeGeometry(curve, 24, 0.022, 5), rust);
       yard.add(cable);
+      bar([lo + 0.218, leftY, pz], [lo + 0.275, leftY, pz], 0.033, sheet);
+      bar([hi - 0.218, rightY, pz], [hi - 0.275, rightY, pz], 0.033, sheet);
     }
   }
-  label(east ? "04" : "02", lo + 1.95, 2.43, s + 0.05, 2.75, 2.42, "#233335");
-  beam(gold, x, 4.28, s + 0.18, w, 0.15, 0.055);
+  if (east) label("04", lo + 1.95, 2.43, s + 0.05, 2.75, 2.42, "#233335");
+  beam(metal, x, 4.28, s + 0.18, w, 0.15, 0.055);
 }
 export function spillway({
   yard,
@@ -258,7 +306,7 @@ export function spillway({
         long ? 0.29 : 0.16,
       );
     }
-    for (const y of [0.29, 3.6]) b(gold, 19.58, y, z, 0.27, 0.12, 0.54);
+    for (const y of [0.29, 3.6]) b(metal, 19.58, y, z, 0.27, 0.12, 0.54);
   }
   for (const z of [-14, -3, 3]) {
     paintLine(23, z, 6.8, 0.11);
@@ -282,13 +330,13 @@ export function turbine({
   wall,
   metal,
   gold,
-  label,
   blocks,
 }) {
   const teal = surface("rusty_metal_sheet", 0x54a8aa, 0.42),
     iron = surface("rusty_metal_03", 0xb18d70, 0.51),
     black = 0x101719;
-  const vanes = surface("rusty_metal_03", 0x91abb6, 0.67);
+  const vanes = surface("rusty_metal_03", 0x9caeb2, 0.65);
+  vanes.defines = { ...vanes.defines, IMPELLER: 1 };
   for (const coating of [teal, iron, vanes]) {
     coating.onBeforeCompile = (shader) => {
       shader.fragmentShader = shader.fragmentShader
@@ -314,6 +362,14 @@ export function turbine({
         diffuseColor.rgb+=vec3(.18,.16,.13)*smoothstep(.46,.59,chip);
         diffuseColor.rgb*=mix(vec3(1.),vec3(.51,.28,.13),pitting*wear);
         diffuseColor.rgb*=1.-.49*exp(-abs(lightPosition.y-.64)*6.);
+        #ifdef IMPELLER
+          // The bright lip wears back to the alloy. Fines collect behind
+          // the roll and in the two recessed roots of each stationary blade.
+          float leading=1.-smoothstep(.043,.142,abs(vMapUv.x-.457)+.023*patina);
+          float root=smoothstep(.265,.495,abs(vMapUv.y-.5));
+          diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.39,.337,.249),leading*(.9-.48*wear));
+          diffuseColor.rgb*=.64+.57*smoothstep(.024,.34,vMapUv.x)-.51*root;
+        #endif
         // Interrupted safety bands on the cast barrel.
         if(lightPosition.x<12. && lightPosition.z < -8.97){
           float band=1.-smoothstep(.019,.028,abs(abs(lightPosition.y-2.65)-.055));
@@ -325,12 +381,18 @@ export function turbine({
           "#include <roughnessmap_fragment>",
           `
         float roughnessFactor=clamp(.17+patina*.36+wear*.1+chip*.34,.26,.86);
+        #ifdef IMPELLER
+          roughnessFactor=mix(roughnessFactor*.91,.232+.09*chip,leading);
+        #endif
       `,
         )
         .replace(
           "#include <metalnessmap_fragment>",
           `
         float metalnessFactor=mix(metalness,.09,wear);
+        #ifdef IMPELLER
+          metalnessFactor=mix(metalnessFactor,.73,leading);
+        #endif
       `,
         );
     };
@@ -363,21 +425,13 @@ export function turbine({
   drum(black, 1.47, -0.28, -0.26);
   ring(teal, 1.57, 0.137, -0.2);
   ring(iron, 1.38, 0.042, -0.14);
+  const rotor = new T.Mesh(impeller(36), vanes);
+  rotor.position.set(x, y, z);
+  yard.add(rotor);
   for (let i = 0; i < 36; i++) {
     const a = (i * Math.PI) / 18,
       c = Math.cos(a),
       s = Math.sin(a);
-    const blade = box(
-      yard,
-      i % 3 ? vanes : iron,
-      x + 0.897 * c,
-      y + 0.897 * s,
-      z - 0.167,
-      0.97,
-      0.13,
-      0.095,
-    );
-    blade.rotation.set(0.48, 0, a + 0.24, "ZXY");
     const px = x + 1.57 * c,
       py = y + 1.57 * s;
     rod(yard, metal, [px, py, z - 0.1], [px, py, z + 0.014], 0.051, 6);
@@ -386,7 +440,9 @@ export function turbine({
   drum(metal, 0.46, 0.01, 0.105);
   drum(teal, 0.345, 0.105, 0.14);
   ring(gold, 0.38, 0.022, 0.116);
-  label("04", x, y, z + 0.15, 0.47, 0.34);
+  const stamp = bearingStamp();
+  stamp.position.set(x, y, z + 0.143);
+  yard.add(stamp);
   for (const side of [-1, 1]) {
     const sx = x + side * 1.49;
     box(yard, metal, sx, 0.665, -10.6, 0.61, 0.09, 3.81);
@@ -446,25 +502,11 @@ export function turbine({
       rod(yard, metal, [px, y + 0.075, pz], [px, y + 0.16, pz], 0.054, 6);
     }
   }
-  for (const pz of [-10.88, -3.04]) {
-    solid(wall, 18, 0.24, pz, 2.2, 0.48, 2.54);
-    for (let i = 0; i < 2; i++) {
-      const px = 17.5 + i * 0.94,
-        k = pz < -7 ? -1 : 1;
-      const tube = new T.CatmullRomCurve3(
-        [
-          [px, 0.42, pz],
-          [px, 2.27, pz],
-          [px, 2.93, pz + k * 0.23],
-          [px, 3.14, pz + k * 0.81],
-          [px, 3.14, pz + k * 2.0],
-        ].map((v) => new T.Vector3(...v)),
-      );
-      yard.add(
-        new T.Mesh(new T.TubeGeometry(tube, 26, 0.398, 24), i ? teal : iron),
-      );
-      for (const h of [0.55, 1.91, 2.1])
-        rod(yard, metal, [px, h, pz], [px, h + 0.13, pz], 0.46, 32);
-    }
+  const footing = plinthFinish(wall);
+  for (const pz of returnStands) {
+    const slab = solid(wall, 18, 0.24, pz, 2.2, 0.48, 2.54);
+    slab.geometry = new RoundedBoxGeometry(2.2, 0.48, 2.54, 1, 0.027);
+    slab.scale.setScalar(1);
+    slab.material = footing;
   }
 }

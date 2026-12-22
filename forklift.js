@@ -1,5 +1,6 @@
 import * as T from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { serviceHardware } from "./lift-hardware.js";
 
 // This model is parked. Collapse its articulated parts into one instanced
 // draw per material. Expand quantized coordinates before applying transforms.
@@ -44,6 +45,12 @@ export function parkLift(source, data) {
 
   const parked = new T.Group();
   for (const [m, gs] of groups) {
+    if (m.name === "bolt") {
+      const hardware = serviceHardware(new T.Box3().setFromObject(source));
+      if (!gs[0].hasAttribute("uv"))
+        for (const part of hardware) part.deleteAttribute("uv");
+      gs.push(...hardware);
+    }
     const merged = gs.length === 1 ? gs[0] : mergeGeometries(gs);
     parked.add(new T.Mesh(merged, m));
   }
@@ -55,7 +62,7 @@ export function parkLift(source, data) {
 function fleetSheet() {
   const canvas = document.createElement("canvas");
   canvas.width = 1024;
-  canvas.height = 512;
+  canvas.height = 704;
   const ctx = canvas.getContext("2d");
   for (const [i, id] of ["18", "32", "07", "24"].entries()) {
     ctx.save();
@@ -76,19 +83,73 @@ function fleetSheet() {
     ctx.clearRect(360, 30, 5, 200);
     ctx.restore();
   }
+  // The bottle data plate shares the fleet-number atlas.
+  ctx.translate(0, 512);
+  ctx.fillStyle = "#cdc7ae";
+  ctx.fillRect(6, 7, 623, 178);
+  ctx.fillStyle = "#812717";
+  ctx.fillRect(12, 13, 611, 43);
+  ctx.fillStyle = "#f1e7cd";
+  ctx.font = "bold 32px Arial";
+  ctx.fillText("WARNING     •     LP GAS", 28, 46);
+  ctx.fillStyle = "#252821";
+  ctx.font = "bold 26px Arial";
+  ctx.fillText("BR  /  LIFT SERVICES", 24, 91);
+  ctx.font = "bold 18px Arial";
+  for (const [j, line] of [
+    "TARE   15.6 KG      TW  31.7",
+    "CAPACITY   33.5 LB",
+    "TESTED    06   86",
+  ].entries())
+    ctx.fillText(line, 25, 118 + 23 * j);
+  ctx.fillRect(313, 65, 3, 111);
+  ctx.font = "bold 32px monospace";
+  ctx.fillText("L 8518973", 351, 104);
+  for (let i = 0; i < 78; i++) {
+    const w = 1 + ((i * 31) % 7);
+    if (i % 3) ctx.fillRect(330 + 3.6 * i, 116, w, 46);
+  }
+  ctx.translate(757, 96);
+  ctx.rotate(Math.PI / 4);
+  ctx.fillStyle = "#ede1ba";
+  ctx.fillRect(-65, -65, 130, 130);
+  ctx.fillStyle = "#c62c13";
+  ctx.fillRect(-61, -61, 122, 122);
+  ctx.rotate(-Math.PI / 4);
+  ctx.fillStyle = "#fce4c5";
+  ctx.fill(
+    new Path2D(
+      "M -21 3 Q -34 -8 -17 -34 Q -17 -17 -11 -22 Q -3 -28 -5 -60 Q 24 -41 16 -18 L 26 -31 Q 37 -10 19 3 L 9 3 Q 13 -4 3 -18 Q 0 -7 -8 -2 L -6 3 Z",
+    ),
+  );
+  ctx.font = "bold 17px Arial";
+  ctx.fillText("FLAMMABLE", -53, 23);
+  ctx.font = "bold 23px Arial";
+  ctx.fillText("2", -6, 54);
   const texture = new T.CanvasTexture(canvas);
   texture.colorSpace = T.SRGBColorSpace;
   texture.anisotropy = 4;
   return texture;
 }
 export function liftFinish(material, oxide, bounds) {
+  if (material.name === "chrome") {
+    material.color.setHex(0xb07936);
+    material.metalness = 0.69;
+    material.roughness = 0.39;
+  }
   const body = material.name === "forklift_body0";
   const rubber = material.name === "tyre";
   const rim = material.name === "rim";
-  if (!(body || rubber || rim)) return;
+  const fastener = material.name === "bolt";
+  const lens = material.name === "lamp" || material.name === "red";
+  if (!(body || rubber || rim || fastener || lens)) return;
   if (rim) {
-    material.color.setHex(0x484742);
+    material.color.setHex(0x74746b);
     material.metalness = 0.53;
+  }
+  if (lens) {
+    material.emissiveIntensity = 0.12;
+    material.roughness = 0.22;
   }
   const sheet = body ? fleetSheet() : null;
   const origin = bounds.getCenter(new T.Vector3());
@@ -96,83 +157,167 @@ export function liftFinish(material, oxide, bounds) {
   const fit = new T.Vector3(1.48, 2.52, 4.15).divide(
     bounds.getSize(new T.Vector3()),
   );
-  material.customProgramCacheKey = () => "lift-" + material.name;
+  material.customProgramCacheKey = () => "lift-yard-" + material.name;
   material.onBeforeCompile = (shader) => {
     shader.uniforms.oxideLift = { value: oxide };
+    shader.uniforms.liftOrigin = { value: origin };
+    shader.uniforms.liftFit = { value: fit };
     shader.vertexShader =
-      "attribute vec2 exposurePair; varying vec2 liftAO;\n" +
+      "uniform vec3 liftOrigin,liftFit;attribute vec2 exposurePair; varying vec2 liftAO; varying vec3 localLift;\n" +
       shader.vertexShader.replace(
         "#include <begin_vertex>",
-        "#include <begin_vertex>\n liftAO=exposurePair;",
+        `
+        #include <begin_vertex>
+        liftAO=exposurePair;
+        localLift=(position-liftOrigin)*liftFit;
+      `,
       );
     if (body) {
-      shader.uniforms.liftOrigin = { value: origin };
-      shader.uniforms.liftFit = { value: fit };
       shader.uniforms.fleet = { value: sheet };
       shader.vertexShader =
-        "uniform vec3 liftOrigin,liftFit;varying vec3 localLift;varying float unitIndex;\n" +
+        "varying float unitIndex;\n" +
         shader.vertexShader.replace(
           "liftAO=exposurePair;",
-          `
-      liftAO=exposurePair;
-      localLift=(position-liftOrigin)*liftFit;
-      unitIndex=dot(step(vec3(-20.,0.,12.),vec3(instanceMatrix[3].x)),vec3(1.));
-    `,
+          "liftAO=exposurePair; unitIndex=dot(step(vec3(-20.,0.,12.),vec3(instanceMatrix[3].x)),vec3(1.));",
         );
       shader.fragmentShader =
-        "uniform sampler2D fleet;varying vec3 localLift;varying float unitIndex;\n" +
+        "uniform sampler2D fleet;varying float unitIndex;\n" +
         shader.fragmentShader;
     }
     shader.fragmentShader =
-      "uniform sampler2D oxideLift; varying vec2 liftAO;\n" +
+      "uniform sampler2D oxideLift; varying vec2 liftAO; varying vec3 localLift;\n" +
       shader.fragmentShader
         .replace(
           "#include <map_fragment>",
           `
-      #include <map_fragment>
-      vec3 lp=lightPosition;
-      vec2 plane=vec2(lp.x+lp.z,lp.y-.24*lp.z+.18*lp.x);
-      float stain=texture2D(oxideLift,plane*vec2(1.48,.63)).r;
-      float fleck=texture2D(oxideLift,plane*3.86).g;
-      float dust=(1.-smoothstep(.08,.81,lp.y+.33*(stain-.24)));
-      float recess=1.-liftAO.x;
-      float scratch=smoothstep(.33,.51,fleck+.17*liftAO.y+.09*stain);
-      float polish=0.;
-      ${
-        body
-          ? `
-      float yellow=smoothstep(.12,.48,diffuseColor.r-diffuseColor.b);
-      vec3 painted=diffuseColor.rgb;
-      painted=mix(painted,painted*vec3(1.,.72,.44),yellow*.83);
-      float chip=smoothstep(.33,.53,fleck+.24*liftAO.y+.06*stain);
-      polish=scratch*chip;
-      vec2 labelUV=.5+vec2(-sign(localLift.x)*(localLift.z+1.49)/.72,(localLift.y-.946)/.36);
-      vec2 tile=vec2(mod(unitIndex,2.),floor(unitIndex*.5));
-      vec4 ink=texture2D(fleet,(tile+clamp(labelUV,.01,.99))*.5);
-      painted=mix(painted,ink.rgb,step(.56,abs(localLift.x))*ink.a*(.66-.45*scratch));
-      painted*=mix(.65,1.14,smoothstep(.02,.31,stain));
-      painted=mix(painted,vec3(.118,.054,.023),chip*(.4+.58*yellow));
-      diffuseColor.rgb=mix(painted,vec3(.33,.31,.26),polish*.76);
-      `
-          : `diffuseColor.rgb+=vec3(.018,.017,.016)*stain;`
-      }
-      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.132,.103,.071),dust*(.08+.51*stain));
-      diffuseColor.rgb*=1.-.53*recess;
-    `,
+        #include <map_fragment>
+        vec3 lp=lightPosition;
+        vec2 plane=${fastener ? "vec2(localLift.z-.42*localLift.x,localLift.y+.37*localLift.x)*4.7" : "vec2(lp.x+lp.z,lp.y-.24*lp.z+.18*lp.x)"};
+        float stain=texture2D(oxideLift,plane*vec2(1.48,.63)).r;
+        float fleck=texture2D(oxideLift,plane*3.86).g;
+        float dust=1.-smoothstep(.08,.81,lp.y+.33*(stain-.24));
+        float recess=1.-liftAO.x;
+        float scratch=smoothstep(.33,.51,fleck+.17*liftAO.y+.09*stain);
+        float polish=0., damp=0.;
+        ${body ? bodySurface : rubber || rim ? wheelSurface(rubber) : lens ? lensSurface : boltSurface}
+        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.132,.103,.071),dust*(.045+.32*stain));
+        diffuseColor.rgb*=1.-.49*recess;
+      `,
         )
         .replace(
           "#include <roughnessmap_fragment>",
           `
-     #include <roughnessmap_fragment>
-     roughnessFactor=clamp(${body ? "roughnessFactor*.55+.155" : "roughnessFactor*.91"}+.16*stain+.15*dust+.12*recess-.18*polish,.22,.93);
-    `,
+        #include <roughnessmap_fragment>
+        roughnessFactor=clamp(${body ? "roughnessFactor*.55+.155" : "roughnessFactor"}+.14*stain+.12*dust+.09*recess-.18*polish,.22,.93);
+        roughnessFactor=mix(roughnessFactor,.23+.23*stain,damp);
+      `,
         )
         .replace(
           "#include <metalnessmap_fragment>",
           `
-     #include <metalnessmap_fragment>
-     metalnessFactor=mix(metalnessFactor,.77,polish);
-    `,
+        #include <metalnessmap_fragment>
+        ${rubber || lens ? "" : "metalnessFactor=mix(metalnessFactor,.74,polish);"}
+      `,
         );
   };
 }
+
+const bodySurface = `
+  float yellow=smoothstep(.12,.48,diffuseColor.r-diffuseColor.b);
+  vec3 painted=diffuseColor.rgb;
+  painted=mix(painted,painted*vec3(1.,.72,.44),yellow*.83);
+  float chip=smoothstep(.33,.53,fleck+.24*liftAO.y+.06*stain);
+  polish=scratch*chip;
+  vec2 labelUV=.5+vec2(-sign(localLift.x)*(localLift.z+1.49)/.72,(localLift.y-.946)/.36);
+  vec2 tile=vec2(mod(unitIndex,2.),floor(unitIndex*.5));
+  vec4 ink=texture2D(fleet,vec2(0.,3./11.)+(tile+clamp(labelUV,.01,.99))*vec2(.5,4./11.));
+  painted=mix(painted,ink.rgb,step(.56,abs(localLift.x))*ink.a*(.66-.45*scratch));
+  painted*=mix(.65,1.14,smoothstep(.02,.31,stain));
+  painted=mix(painted,vec3(.118,.054,.023),chip*(.4+.58*yellow));
+  painted=mix(painted,vec3(.33,.31,.26),polish*.76);
+
+  vec3 bodyN=normalize(cross(dFdx(localLift),dFdy(localLift)));
+  float flank=smoothstep(.52,.595,abs(localLift.x))*smoothstep(.53,.87,abs(bodyN.x));
+  float counter=flank*(1.-smoothstep(-1.00,-.92,localLift.z));
+  float belt=abs(localLift.y-(1.247-.15*(1.-smoothstep(-2.01,-1.89,localLift.z))));
+  float heel=abs(localLift.z+2.01);
+  float edge=(1.-smoothstep(.003,.040,min(belt,heel)+.030*(.23-stain)));
+  float scuff=smoothstep(.15,.295,.46*stain+fleck)*edge*counter;
+  painted=mix(painted,vec3(.24,.219,.174),scuff*.67);
+  float boltDistance=min(abs(localLift.z+1.815),abs(localLift.z+1.032));
+  float rustTail=(1.-smoothstep(.004,.023,boltDistance+.004*(stain-.2)))*
+    max(0.,max(1.-abs(localLift.y-1.087)/.046,1.-abs(localLift.y-.717)/.051));
+  painted*=mix(vec3(1.),vec3(.85,.51,.28),rustTail*counter*.64);
+  vec2 cylinder=localLift.yz-vec2(1.5265,-1.73255);
+  float tank=step(abs(localLift.x),.422)*step(length(cylinder),.19);
+  float strap=1.-smoothstep(.021,.025,abs(abs(localLift.x)-.231));
+  float run=1.-smoothstep(.024,.043,abs(abs(localLift.x)-.231));
+  vec3 bottle=vec3(.227,.246,.242)*(.67+.66*stain);
+  bottle=mix(bottle,vec3(.112,.047,.015),chip*.78);
+  bottle*=1.-.49*run;
+  bottle=mix(bottle,vec3(.045,.047,.05)*(.55+.7*fleck),strap);
+  vec2 wrapUV=vec2(.427-localLift.x/.423,.52+cylinder.x/.079);
+  vec4 decal=texture2D(fleet,clamp(wrapUV,.003,.997)*vec2(1.,3./11.));
+  float decalMask=decal.a*step(.038,-cylinder.y)*tank*(1.-.58*chip);
+  painted=mix(painted,bottle,tank);
+  painted=mix(painted,decal.rgb*.92,decalMask);
+  float skyward=max(0.,bodyN.y);
+  damp=clamp(skyward*(.62+.31*stain)+counter*(.17+.54*stain)+.25*tank,0.,.92);
+  polish=clamp(polish+scuff+.24*tank,0.,1.)*(1.-decalMask);
+  diffuseColor.rgb=painted;
+`;
+
+function wheelSurface(rubber) {
+  return `
+    bool front=localLift.z>-.48;
+    vec2 axle=localLift.zy-(front?vec2(.302,.3755):vec2(-1.289,.307));
+    vec2 radial=axle/(front?vec2(.360,.376):vec2(.290,.303));
+    float rr=length(radial), aa=max(.002,fwidth(rr));
+    float wheelAngle=atan(radial.y,radial.x+.00001);
+    float side=smoothstep(front?.567:.503,front?.628:.557,abs(localLift.x));
+    ${
+      rubber
+        ? `
+    float bead=1.-smoothstep(.006,.010+aa,min(abs(rr-.598),abs(rr-.657)));
+    float shoulder=smoothstep(.79,.88,rr)*(1.-smoothstep(.962,.992,rr));
+    float tooth=sin(wheelAngle*54.+rr*35.);
+    float ribs=smoothstep(-.4,.4,tooth)*(1.-smoothstep(.5,2.1,fwidth(wheelAngle)*54.));
+    float rubberRelief=side*(.66*bead+.70*ribs*shoulder);
+    diffuseColor.rgb=max(diffuseColor.rgb*1.14,vec3(.018,.021,.022));
+    diffuseColor.rgb+=vec3(.054,.050,.041)*rubberRelief+vec3(.025,.023,.019)*stain;
+    damp=clamp(.19+side*.21+shoulder*.29+bead*.15+.31*stain,0.,.85);
+    `
+        : `
+    float flange=1.-smoothstep(.005,.023+aa,min(abs(rr-.538),abs(rr-.291)));
+    float worn=side*(.23+.72*flange)*smoothstep(.075,.31,stain+.4*fleck);
+    diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.33,.287,.205),worn);
+    diffuseColor.rgb*=1.-side*(1.-smoothstep(.27,.47,rr))*.23;
+    polish=.14+.74*worn;
+    damp=.19+.36*worn+.21*stain;
+    `
+    }
+  `;
+}
+
+const lensSurface = `
+  float opt=sin((localLift.x+localLift.z)*750.);
+  diffuseColor.rgb*=.70+.17*opt*(1.-smoothstep(.0012,.008,fwidth(localLift.z+localLift.x)));
+  damp=.65;
+`;
+
+const boltSurface = `
+  float top=clamp(normalize(cross(dFdx(localLift),dFdy(localLift))).y,0.,1.);
+  diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.27,.237,.17),.25+.54*top);
+  diffuseColor.rgb*=mix(.48,1.,liftAO.x);
+  polish=.25+.42*top;
+  damp=.29+.18*stain;
+  if(localLift.y>1.3){
+    float valve=step(.453,localLift.x);
+    float wheel=valve*step(1.612,localLift.y);
+    vec3 plate=mix(vec3(.214,.246,.248),vec3(.385,.22,.07),valve);
+    plate=mix(plate,vec3(.38,.028,.012),wheel);
+    float chip=smoothstep(.41,.589,stain+.6*fleck);
+    diffuseColor.rgb=mix(plate,vec3(.081,.036,.014),chip)*(.43+.55*liftAO.x+.29*stain);
+    polish=.46+.22*valve-.35*wheel;
+  }
+`;

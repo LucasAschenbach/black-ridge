@@ -13,6 +13,22 @@ import {
 } from "./match.js";
 import { simulate, world as sector } from "./tools/simulate.mjs";
 import { makeBrain } from "./bots.js";
+test("lift cab clearance respects pillar gaps and overhead height", () => {
+  const cab = [
+    { x: -0.56, z: 0, w: 0.075, d: 0.1, h: 2.34 },
+    { x: 0.56, z: 0, w: 0.075, d: 0.1, h: 2.34 },
+    { x: 0, z: 0, w: 0.54, d: 0.79, minY: 1.9, h: 2.1 },
+  ];
+  assert.equal(clearPath({ x: -2, z: 0 }, { x: 2, z: 0 }, cab), false);
+  assert.equal(
+    clearPath({ x: -2, z: 0, eye: 1.65 }, { x: 2, z: 0, eye: 1.65 }, [cab[2]]),
+    true,
+  );
+  assert.equal(
+    clearPath({ x: -2, z: 0, eye: 2.05 }, { x: 2, z: 0, eye: 2.05 }, [cab[2]]),
+    false,
+  );
+});
 test("point scoring pauses on a contest and splits a rotation exactly", () => {
   const game = hardpoint();
   const blue = { team: 0, p: game.zone, hp: 1 },

@@ -1,21 +1,145 @@
 import * as T from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { freightVents } from "./vapour.js";
+
+// Reuse the yard's scans. Set the repeats before merging the little parts so
+// the tread on a metre of pipe stays the same size around a curved elbow.
+// The finish attribute distinguishes painted, bare metal and rubber parts.
+function fitterUV(g, code, seed) {
+  const { uv, normal } = g.attributes;
+  const p = g.parameters;
+  const data = new Uint8Array(uv.count);
+  data.fill(code);
+  g.setAttribute("finish", new T.Uint8BufferAttribute(data, 1, true));
+  const tau = Math.PI * 2;
+  let w = 1,
+    h = 1;
+  if (g.type === "CylinderGeometry") {
+    w = tau * p.radiusTop;
+    h = p.height;
+  }
+  if (g.type === "TorusGeometry") {
+    w = tau * p.radius;
+    h = tau * p.tube;
+  }
+  if (g.type === "TubeGeometry") {
+    w = p.path.getLength();
+    h = tau * p.radius;
+  }
+  const dx = (seed * 0.618) % 1,
+    dy = (seed * 0.423) % 1;
+  for (let i = 0; i < uv.count; i++) {
+    let sx = w,
+      sy = h;
+    if (g.type === "BoxGeometry") {
+      sx = normal.getX(i) ? p.depth : p.width;
+      sy = normal.getY(i) ? p.depth : p.height;
+    }
+    if (g.type === "CylinderGeometry" && Math.abs(normal.getY(i)) > 0.9)
+      sx = sy = 2 * p.radiusTop;
+    uv.setXY(i, dx + 0.62 * sx * uv.getX(i), dy + 0.62 * sy * uv.getY(i));
+  }
+}
+
+function equipment(wear, relief, oxide) {
+  const material = new T.MeshStandardMaterial({
+    vertexColors: true,
+    map: wear,
+    normalMap: relief,
+    normalScale: new T.Vector2(0.72, 0.72),
+  });
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.scaleOxide = { value: oxide };
+    shader.vertexShader =
+      "attribute float finish; varying float coating;\n" +
+      shader.vertexShader.replace(
+        "#include <begin_vertex>",
+        "#include <begin_vertex>\n coating=finish;",
+      );
+    shader.fragmentShader =
+      "uniform sampler2D scaleOxide; varying float coating;\n" +
+      shader.fragmentShader
+        .replace("#include <map_fragment>", "")
+        .replace(
+          "#include <color_fragment>",
+          `
+        #include <color_fragment>
+        vec3 grain=texture2D(map,vMapUv).rgb;
+        vec3 oxide=texture2D(scaleOxide,vMapUv*2.2).rgb;
+        float seal=1.-step(.25,coating);
+        float steel=smoothstep(.55,1.,coating);
+        float pit=grain.r*.77+oxide.r*.39;
+        float wear=(1.-seal)*smoothstep(.728,.804,pit);
+        float exposed=(1.-seal)*smoothstep(.627,.706,pit);
+        float base=1.-smoothstep(.0,.54,lightPosition.y);
+        diffuseColor.rgb*=clamp(.47+.72*grain.g+.23*grain.b-oxide.r*.27,.33,1.16);
+        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.27,.247,.203),exposed*.58);
+        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.27,.088,.024)*(.32+oxide.r),wear);
+        diffuseColor.rgb*=1.-base*.46;
+      `,
+        )
+        .replace(
+          "#include <roughnessmap_fragment>",
+          `
+        float roughnessFactor=clamp(.21+.48*grain.b-.185*steel+.23*seal-.092*exposed+.27*wear,.197,.91);
+      `,
+        )
+        .replace(
+          "#include <metalnessmap_fragment>",
+          `
+        float metalnessFactor=clamp(.23+.53*steel+.45*exposed-.23*seal-.62*wear,0.,.9);
+      `,
+        );
+  };
+  return material;
+}
+
+// The sheet curls over the inlet. Vary pitch as the chord widens, leaving
+// a narrow, uneven band of reflected window light behind the wire guard.
+function impellerBlade() {
+  const g = new T.PlaneGeometry(1, 1, 3, 7);
+  const { position, uv } = g.attributes;
+  for (let i = 0; i < uv.count; i++) {
+    const u = uv.getX(i),
+      v = uv.getY(i),
+      r = 0.13 + 0.556 * u;
+    const chord = 0.51 - 0.17 * u + 0.08 * Math.sin(u * 3.14);
+    const a = chord * (v - 0.5) + u * u * 0.235;
+    const x = (v - 0.5) * (0.101 - 0.045 * u) + 0.033 * Math.sin(v * 3.14);
+    position.setXYZ(i, x, r * Math.cos(a), r * Math.sin(a));
+    uv.setXY(i, u * 0.556, v * 0.238);
+  }
+  g.computeVertexNormals();
+  return g;
+}
 
 // Freight Hall's decommissioned compressor bank. All fittings hug solid
 // equipment and walls or hang above the playable volume.
-export function interior(world) {
+export function interior(world, wear, relief, oxide) {
   const hall = new T.Group();
   hall.name = "Freight / compressor gallery";
   world.add(hall);
   const iron = 0x4c5353,
     rubber = 0x191b1c,
     zinc = 0xaaa594,
-    red = 0xa34629,
-    teal = 0x468483,
+    red = 0x96381c,
+    teal = 0x377465,
     amber = 0xe79a32;
   const pieces = [],
     lamps = [];
   function part(g, color, x, y, z, rx = 0, ry = 0, rz = 0, lit = false) {
+    if (!lit)
+      fitterUV(
+        g,
+        color === rubber
+          ? 0
+          : color === zinc
+            ? 255
+            : color === iron
+              ? 191
+              : 110,
+        pieces.length,
+      );
     g.rotateX(rx).rotateY(ry).rotateZ(rz).translate(x, y, z);
     const n = g.attributes.position.count,
       c = new T.Color(color);
@@ -30,7 +154,15 @@ export function interior(world) {
   const pipe = (m, x, y, z, r, h, rx = 0, rz = 0) =>
     part(new T.CylinderGeometry(r, r, h, 16), m, x, y, z, rx, 0, rz);
   const ring = (m, x, y, z, r, s) =>
-    part(new T.TorusGeometry(r, s, 6, 32), m, x, y, z, 0, Math.PI / 2);
+    part(
+      new T.TorusGeometry(r, s, 6, r > 0.53 ? 48 : 32),
+      m,
+      x,
+      y,
+      z,
+      0,
+      Math.PI / 2,
+    );
   const cable = (m, r, ...nodes) => {
     const curve = new T.CatmullRomCurve3(nodes.map((p) => new T.Vector3(...p)));
     part(new T.TubeGeometry(curve, nodes.length * 6, r, 7), m, 0, 0, 0);
@@ -39,12 +171,17 @@ export function interior(world) {
   // A ladder tray along the loading track carries loose wiring and strip
   // fixtures. Suspensions register with the roof trusses at 3.25 m centres.
   for (const z of [-0.25, 3, 6.25]) {
-    for (const x of [-13.95, -9.52]) {
+    for (const x of [-14.62, -9.52]) {
       pipe(iron, x, 5.86, z, 0.018, 3.66);
       box(iron, x, 4.05, z, 0.12, 0.18, 0.19);
     }
-    box(iron, -11.735, 4.01, z, 4.56, 0.105, 0.09);
-    box(iron, -11.735, 4.07, z, 4.56, 0.025, 0.16);
+    box(iron, -12.06, 4.01, z, 5.21, 0.105, 0.09);
+    box(iron, -12.06, 4.07, z, 5.21, 0.025, 0.16);
+    for (const x of [-14.45, -14.15, -13.85]) {
+      pipe(iron, x, 4.19, z, 0.117, 0.07, half);
+      for (const k of [-1, 1])
+        pipe(zinc, x + k * 0.105, 4.112, z, 0.018, 0.065);
+    }
     const y = z === 3 ? 3.42 : 3.68;
     for (const dx of [-0.83, 0.83])
       pipe(zinc, -11.7 + dx, (4 + y) / 2, z, 0.012, 4 - y);
@@ -65,6 +202,10 @@ export function interior(world) {
         lit,
       );
     }
+    for (const side of [-1, 1]) {
+      box(iron, -11.7 + side * 1.04, y - 0.045, z, 0.064, 0.13, 0.288);
+      box(0x6a6b63, -11.7, y - 0.046, z + side * 0.131, 2.1, 0.053, 0.035);
+    }
     for (let i = -4; i <= 4; i++)
       box(iron, -11.7 + i * 0.24, y - 0.088, z, 0.012, 0.015, 0.28);
     cable(
@@ -73,7 +214,7 @@ export function interior(world) {
       [-12.44, y, z],
       [-12.8, y - 0.16, z + 0.1],
       [-13.37, 3.77, z + 0.11],
-      [-13.93, 4.08, z],
+      [-14.62, 4.08, z],
     );
   }
   for (const x of [-9.72, -9.36]) box(iron, x, 4.12, 3, 0.042, 0.15, 12.45);
@@ -86,20 +227,54 @@ export function interior(world) {
       0.034,
       [x, 4.13, 9.18],
       [x, 4.13, 6.25],
-      [x + 0.25, 3.48 + i * 0.12, 4.2],
+      [x, 4.14, 4.2],
       [x, 4.13, 3],
       [x, 4.13, -0.25],
       [x, 4.13, -3.18],
     );
+  }
+  for (const z of [-3.16, 9.16]) box(iron, -9.54, 4.124, z, 0.43, 0.238, 0.255);
+
+  // Carry the lateral feed below the longitudinal mains on its own tray.
+  // One intermediate hanger picks up both of the north roof trusses.
+  const crossZ = -0.66,
+    trayY = 3.64;
+  for (const k of [-1, 1])
+    box(iron, -13, trayY + 0.032, crossZ + k * 0.153, 10.77, 0.09, 0.032);
+  for (let i = 0; i < 44; i++)
+    box(iron, -18.35 + i * 0.247, trayY - 0.005, crossZ, 0.036, 0.023, 0.33);
+  for (const x of [-18.49, -7.49]) {
+    box(iron, x, trayY + 0.064, crossZ, 0.36, 0.36, 0.42);
+    const face = x + (x < -13 ? 0.18 : -0.18);
+    for (const dy of [-0.064, 0.176])
+      for (const dz of [-0.16, 0.16])
+        pipe(zinc, face, trayY + dy, crossZ + dz, 0.017, 0.025, 0, half);
+  }
+  box(iron, -14.82, 7.59, -1.875, 0.13, 0.17, 3.45);
+  for (const [x, top] of [
+    [-17.63, 4.44],
+    [-14.82, 7.58],
+    [-9.54, 4.1],
+  ]) {
+    box(iron, x, trayY - 0.059, crossZ, 0.11, 0.056, 0.454);
+    box(iron, x, top - 0.024, crossZ, 0.144, 0.095, 0.436);
+    for (const k of [-1, 1]) {
+      const z = crossZ + k * 0.197,
+        bottom = trayY - 0.084;
+      pipe(iron, x, (top + bottom) / 2, z, 0.015, top - bottom);
+      pipe(zinc, x, bottom + 0.006, z, 0.028, 0.043);
+    }
+  }
+  for (let i = 0; i < 4; i++) {
+    const z = crossZ - 0.105 + i * 0.07;
     cable(
       i === 3 ? red : rubber,
-      0.014 + i * 0.004,
-      [-18.51, 4, -1.7],
-      [-16.34, 3.62 + i * 0.11, -1.5],
-      [-14.25, 4.16, -1.1],
-      [-12.32 + i * 0.24, 3.11 + i * 0.17, -1.45],
-      [-9.55, 4.12, -1.6],
-      [-7.35, 3.84, -1.9],
+      0.023,
+      [-18.4, trayY + 0.035, z],
+      [-16.1, trayY + 0.025, z],
+      [-13, trayY + 0.025, z],
+      [-10, trayY + 0.025, z],
+      [-7.58, trayY + 0.04, z],
     );
   }
 
@@ -115,6 +290,16 @@ export function interior(world) {
       [0.43, 0.083, red],
     ]) {
       pipe(m, x, 2.06, z + dz, r, 4.06);
+      cable(
+        m,
+        r,
+        [x, 3.985, z + dz],
+        [x, 4.102, z + dz],
+        [x - side * 0.096, 4.21, z + dz],
+        [x - side * 0.246, 4.245, z + dz],
+        [x - side * 0.4, 4.245, z + dz],
+      );
+      pipe(zinc, x - side * 0.177, 4.236, z + dz, r + 0.029, 0.049, 0, half);
       for (const y of [0.26, 1.3, 3.22]) {
         pipe(iron, x, y, z + dz, r + 0.043, 0.087);
         pipe(zinc, x, y + 0.033, z + dz, r + 0.047, 0.014);
@@ -170,45 +355,105 @@ export function interior(world) {
     }
   }
 
-  // Two independent fans per bank with skewed blades and welded radial guards.
+  // Bleed pipes join the valve mouths used by the volumetric pass.
+  for (const [x, y, z] of freightVents) {
+    const sign = x < -13 ? -1 : 1;
+    pipe(iron, x + 0.235 * sign, y - 0.23, z, 0.047, 0.47, 0, half);
+    pipe(zinc, x + 0.245 * sign, y - 0.23, z, 0.084, 0.046, 0, half);
+    pipe(iron, x, y - 0.119, z, 0.043, 0.228);
+    pipe(red, x, y - 0.167, z, 0.071, 0.104);
+    pipe(zinc, x, y - 0.035, z, 0.058, 0.061);
+    pipe(rubber, x, y - 0.005, z, 0.042, 0.013);
+    pipe(iron, x, y - 0.23, z, 0.054, 0.108);
+  }
+
+  // Inlet flanges stand proud of the compressor cases. Dish the wire
+  // guards out toward the hubs so the radial supports catch separate rims.
+  const swept = impellerBlade();
   for (const bay of [0, 6]) {
     for (const z of [bay - 0.88, bay + 0.88]) {
-      const x = -16.315,
+      const x = -16.328,
         y = 2.48;
-      pipe(rubber, x - 0.06, y, z, 0.76, 0.045, 0, half);
-      ring(iron, x, y, z, 0.75, 0.068);
-      for (let i = 0; i < 8; i++) {
-        const a = (i * Math.PI) / 4 + 0.24;
-        box(
-          0x747977,
-          x - 0.018,
-          y + Math.cos(a) * 0.397,
-          z + Math.sin(a) * 0.397,
-          0.036,
-          0.59,
-          0.249,
-          a,
+      const drum = (m, offset, radius, length, segments = 40) =>
+        part(
+          new T.CylinderGeometry(radius, radius, length, segments),
+          m,
+          x + offset,
+          y,
+          z,
           0,
           0,
+          half,
         );
+      drum(rubber, -0.109, 0.793, 0.048, 48);
+      ring(iron, x - 0.038, y, z, 0.746, 0.052);
+      ring(0x62584a, x + 0.004, y, z, 0.72, 0.034);
+      ring(zinc, x + 0.02, y, z, 0.7, 0.008);
+      for (let i = 0; i < 8; i++) {
+        const a = (i * Math.PI) / 4;
+        const cy = Math.cos(a),
+          sz = Math.sin(a);
+        part(swept.clone(), 0x575955, x - 0.036, y, z, a + 0.14 * z - 0.39);
         box(
           iron,
-          x + 0.06,
-          y + Math.cos(a) * 0.365,
-          z + Math.sin(a) * 0.365,
+          x + 0.068,
+          y + cy * 0.422,
+          z + sz * 0.422,
           0.018,
-          0.73,
-          0.019,
+          0.621,
+          0.014,
           a,
         );
+        pipe(
+          iron,
+          x + 0.014,
+          y + cy * 0.756,
+          z + sz * 0.756,
+          0.035,
+          0.067,
+          0,
+          half,
+        );
+        part(
+          new T.CylinderGeometry(0.021, 0.021, 0.022, 6),
+          zinc,
+          x + 0.055,
+          y + cy * 0.756,
+          z + sz * 0.756,
+          0,
+          0,
+          half,
+        );
       }
-      pipe(iron, x, y, z, 0.17, 0.168, 0, half);
-      pipe(amber, x + 0.086, y, z, 0.085, 0.012, 0, half);
+      drum(iron, 0.006, 0.162, 0.204);
+      ring(zinc, x + 0.106, y, z, 0.149, 0.007);
+      drum(0x4e3b2b, 0.109, 0.127, 0.014, 32);
+      drum(amber, 0.12, 0.099, 0.017, 32);
+      drum(0xa1602b, 0.13, 0.059, 0.009, 24);
+      drum(zinc, 0.142, 0.03, 0.021, 6);
       for (let i = 1; i <= 8; i++)
-        ring(0x777970, x + 0.062, y, z, 0.11 + i * 0.075, 0.0095);
-      for (const dy of [-0.65, 0.65])
-        for (const dz of [-0.65, 0.65])
-          pipe(zinc, x - 0.048, y + dy, z + dz, 0.034, 0.117, 0, half);
+        ring(
+          i % 3 ? 0x9b9481 : zinc,
+          x + 0.086,
+          y,
+          z,
+          0.159 + i * 0.068,
+          0.007,
+        );
+      for (const dy of [-0.729, 0.729])
+        for (const dz of [-0.73, 0.73]) {
+          pipe(iron, x - 0.067, y + dy, z + dz, 0.052, 0.121, 0, half);
+          part(
+            new T.CylinderGeometry(0.025, 0.025, 0.02, 6),
+            zinc,
+            x + 0.003,
+            y + dy,
+            z + dz,
+            0,
+            0,
+            half,
+          );
+        }
     }
     for (const z of [bay - 1.78, bay, bay + 1.78]) {
       box(iron, -16.36, 1.74, z, 0.098, 3.4, 0.101);
@@ -422,17 +667,38 @@ export function interior(world) {
   box(red, cabinet, 1.42, 9.085, 1.09, 1.33, 0.195);
   box(0x531d16, cabinet, 1.42, 8.973, 0.997, 1.215, 0.045);
   box(0x381e19, cabinet, 1.42, 8.944, 0.89, 0.99, 0.016);
-  for (let i = 0; i < 6; i++)
-    part(
-      new T.TorusGeometry(0.124 + i * 0.048, 0.024, 6, 36),
-      0xb49b78,
-      cabinet,
-      1.453,
-      8.911,
+  const winding = [];
+  for (let i = 0; i <= 160; i++) {
+    const t = i / 160,
+      a = -Math.PI * 10 * t,
+      r = 0.126 + 0.241 * t;
+    winding.push(
+      new T.Vector3(cabinet + r * Math.cos(a), 1.453 + r * Math.sin(a), 8.911),
     );
+  }
+  for (const [x, y, z] of [
+    [0.368, 1.422, 8.909],
+    [0.363, 1.339, 8.889],
+    [0.342, 1.247, 8.867],
+    [0.342, 1.178, 8.867],
+  ])
+    winding.push(new T.Vector3(cabinet + x, y, z));
+  part(
+    new T.TubeGeometry(new T.CatmullRomCurve3(winding), 240, 0.023, 10),
+    0xb49b78,
+    0,
+    0,
+    0,
+  );
   pipe(zinc, cabinet, 1.453, 8.903, 0.117, 0.084, half);
-  pipe(amber, cabinet + 0.34, 1.16, 8.865, 0.037, 0.402);
-  pipe(zinc, cabinet + 0.34, 1.03, 8.865, 0.055, 0.051);
+  pipe(iron, cabinet, 1.453, 8.855, 0.044, 0.017, half);
+  pipe(zinc, cabinet, 1.453, 8.844, 0.025, 0.017, half);
+  const nozzleX = cabinet + 0.342;
+  pipe(zinc, nozzleX, 1.176, 8.867, 0.039, 0.059);
+  pipe(amber, nozzleX, 1.093, 8.867, 0.034, 0.136);
+  pipe(iron, nozzleX, 0.999, 8.867, 0.045, 0.052);
+  box(iron, nozzleX, 1.082, 8.906, 0.13, 0.045, 0.071);
+  pipe(zinc, nozzleX, 1.082, 8.865, 0.036, 0.047);
   for (const dx of [-0.479, 0.479])
     box(red, cabinet + dx, 1.42, 8.829, 0.088, 1.24, 0.067);
   for (const y of [0.881, 1.959])
@@ -469,40 +735,13 @@ export function interior(world) {
   pipe(amber, -13.3, 0.084, -0.41, 0.045, 0.174, 0, half);
   pipe(rubber, -13.395, 0.084, -0.41, 0.049, 0.058, 0, half);
 
-  // Project chipped paint and oxide in world space so neighbouring fittings
-  // use the same weathering scale regardless of their primitive UVs.
-  const wear = new T.TextureLoader().load("/assets/rusty_metal_03_diff.jpg");
-  wear.wrapS = wear.wrapT = T.RepeatWrapping;
-  const steel = new T.MeshStandardMaterial({
-    vertexColors: true,
-    roughness: 0.54,
-    metalness: 0.31,
-  });
-  steel.onBeforeCompile = (shader) => {
-    shader.uniforms.freightWear = { value: wear };
-    shader.vertexShader =
-      "varying vec3 steelP;\n" +
-      shader.vertexShader.replace(
-        "#include <begin_vertex>",
-        "#include <begin_vertex>\nsteelP=position;",
-      );
-    shader.fragmentShader =
-      "varying vec3 steelP; uniform sampler2D freightWear;\n" +
-      shader.fragmentShader.replace(
-        "#include <color_fragment>",
-        `
-      #include <color_fragment>
-      vec3 patina=texture2D(freightWear,vec2(steelP.x+steelP.z,steelP.y+steelP.x*.41)*.65).rgb;
-      diffuseColor.rgb*=clamp(.31+patina*1.57,.25,1.43);
-      diffuseColor.rgb*=.52+.48*smoothstep(.02,.47,steelP.y);
-    `,
-      );
-  };
+  const steel = equipment(wear, relief, oxide);
   for (const [geos, mat] of [
     [pieces, steel],
     [lamps, new T.MeshBasicMaterial({ vertexColors: true })],
   ]) {
     const mesh = new T.Mesh(mergeGeometries(geos), mat);
+    mesh.userData.stationDetail = mat === steel;
     mesh.castShadow = mesh.receiveShadow = mat === steel;
     hall.add(mesh);
   }

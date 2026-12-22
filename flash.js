@@ -18,7 +18,7 @@ function turbulence() {
   return noise;
 }
 
-export function actorFlash(body, prop) {
+export function actorFlash(body, prop, spill, onFlash) {
   const age = { value: 0 },
     seed = { value: 0 };
   const material = new T.ShaderMaterial({
@@ -103,27 +103,37 @@ export function actorFlash(body, prop) {
   patch.raycast = () => {};
   patch.visible = false;
   body.add(patch);
+  const eye = new T.Vector3();
+  let socket;
   function attach(model) {
-    model.updateMatrix();
-    patch.position
-      .copy(model.getObjectByName("MuzzleSocket").position)
-      .applyMatrix4(model.matrix);
+    prop = model;
+    socket = model.getObjectByName("MuzzleSocket");
     patch.visible = false;
+    spill.value.w = 0;
   }
   attach(prop);
   return {
     attach,
     trigger() {
+      // Fitting a barrel extension moves the socket after equip.
+      prop.updateMatrix();
+      patch.position.copy(socket.position).applyMatrix4(prop.matrix);
       seed.value = Math.random() * 120;
       age.value = 0;
       patch.visible = true;
+      // Keep the burst at the point of discharge as recoil moves the gun.
+      patch.updateWorldMatrix(true, false);
+      spill.value.fromArray(patch.matrixWorld.elements, 12).setW(1);
+      onFlash?.(spill.value, eye.setFromMatrixPosition(body.matrixWorld), prop.name.slice(4));
     },
     clear() {
       patch.visible = false;
+      spill.value.w = 0;
     },
     tick(dt) {
       if (!patch.visible) return;
       age.value += dt;
+      spill.value.w = Math.max(0, 1 - age.value * 15) ** 2;
       if (age.value >= 0.31) patch.visible = false;
     },
   };

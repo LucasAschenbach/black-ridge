@@ -225,13 +225,22 @@ export function resetBot(a, p, open, random = Math.random) {
     (a.lives ?? a.round ?? 0) > 0 ? a.brain?.personality : undefined;
   a.brain = makeBrain(a.idx, p, open, random, profile);
 }
+// Shared by prediction, authority, local motion and navigation. Low steel
+// tines still intercept bullets but are below the actor's step height.
+export function traversable(blocks, x, z, r, above = 0) {
+  for (const b of blocks)
+    if (b.h > above && Math.abs(x-b.x)<r+b.w && Math.abs(z-b.z)<r+b.d &&
+        !b.walkable && (b.minY ?? 0)<above+1.85) return false;
+  return true;
+}
 // Use segment/box intervals to avoid frame-dependent gaps along thin walls.
 export function clearPath(p, q, blocks) {
   const dx = q.x - p.x,
     dz = q.z - p.z,
-    dy = (q.eye ?? 1.43) - 1.43;
+    y0 = p.eye ?? 1.43,
+    dy = (q.eye ?? 1.43) - y0;
   for (const b of blocks) {
-    if (b.h <= Math.min(1.43, 1.43 + dy)) continue;
+    if (b.h <= Math.min(y0, y0 + dy)) continue;
     const x = b.x - p.x,
       z = b.z - p.z;
     if ((!dx && Math.abs(x) > b.w) || (!dz && Math.abs(z) > b.d)) continue;
@@ -241,7 +250,10 @@ export function clearPath(p, q, blocks) {
       d = dz ? Math.abs(b.d / dz) : Infinity;
     const enter = Math.max(0, u - w, v - d),
       exit = Math.min(1, u + w, v + d);
-    if (enter < exit && 1.43 + dy * (dy < 0 ? exit : enter) < b.h) return false;
+    if (enter >= exit) continue;
+    const lo = y0 + dy * (dy < 0 ? exit : enter);
+    const hi = y0 + dy * (dy < 0 ? enter : exit);
+    if (lo < b.h && hi >= (b.minY ?? 0)) return false;
   }
   return true;
 }

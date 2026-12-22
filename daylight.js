@@ -1,11 +1,10 @@
 import * as T from "three";
 import { HDRLoader } from "three/addons/loaders/HDRLoader.js";
 
-// The peak radiance in this panorama is at texel (1229,460). Reproject
-// latitude so that the disc clears the crane, leaving the horizon level.
+// The baked panorama shares the yard shadow bearing.
 const azimuth = 2 * Math.PI * (1229 / 2048 - 0.5);
-const elevation = Math.PI * (0.5 - 460 / 1024);
-const bearing = 1.156,
+
+const bearing = 1.316,
   altitude = 0.405;
 export const skyYaw = azimuth + bearing;
 export const sunlight = new T.Vector3(
@@ -14,47 +13,38 @@ export const sunlight = new T.Vector3(
   -Math.sin(bearing) * Math.cos(altitude),
 );
 
+// Project the edge of the storm onto the station along the same vector as
+// the sun. The direct light falls away first on the southern tank farm.
+const run = sunlight.x / sunlight.y,
+  fall = sunlight.z / sunlight.y;
+export const cloudLight = `
+ float stormShadow(vec3 at){
+   vec2 bed=at.xz-at.y*vec2(${run},${fall});
+   float line=bed.y+.36*bed.x+1.64*sin(.4*bed.x+.17*bed.y);
+   return smoothstep(6.7,11.8,line)*smoothstep(-21.,-1.,bed.x);
+ }
+`;
+export function cloudCover(pos) {
+  const x = pos.x - run * pos.y,
+    z = pos.z - fall * pos.y;
+  return (
+    T.MathUtils.smoothstep(
+      z + 0.36 * x + 1.64 * Math.sin(0.4 * x + 0.17 * z),
+      6.7,
+      11.8,
+    ) * T.MathUtils.smoothstep(x, -21, -1)
+  );
+}
+
 export async function evening(world, hands) {
-  const hdr = await new HDRLoader()
-    .setDataType(T.FloatType)
-    .loadAsync("/ridge/evening.hdr");
-  const { width, height, data } = hdr.image;
-  const middle = height / 2,
-    row = width * 4;
-  const output = new Uint16Array(data.length);
-  for (let y = 0; y < height; y++) {
-    const lat = ((middle - y) * Math.PI) / height;
-    const source =
-      lat < 0
-        ? lat
-        : lat < altitude
-          ? (lat * elevation) / altitude
-          : elevation +
-            ((lat - altitude) * (Math.PI / 2 - elevation)) /
-              (Math.PI / 2 - altitude);
-    const sy = T.MathUtils.clamp(
-      middle - (height * source) / Math.PI,
-      0,
-      height - 1,
-    );
-    const a = Math.floor(sy),
-      b = Math.min(a + 1, height - 1),
-      f = sy - a;
-    for (let i = 0; i < row; i++) {
-      const value = data[a * row + i] * (1 - f) + data[b * row + i] * f;
-      output[y * row + i] = T.DataUtils.toHalfFloat(
-        i % 4 === 3 ? 1 : Math.min(24, value),
-      );
-    }
-  }
-  hdr.type = T.HalfFloatType;
-  hdr.image.data = output;
+  const hdr = await new HDRLoader().loadAsync("/ridge/port.hdr");
   hdr.mapping = T.EquirectangularReflectionMapping;
   hdr.needsUpdate = true;
-  world.background = world.environment = hands.environment = hdr;
-  world.backgroundRotation.y = world.environmentRotation.y = skyYaw;
-  world.backgroundIntensity = 0.67;
-  world.environmentIntensity = 0.49;
+  world.environment = hands.environment = hdr;
+  world.environmentRotation.y = skyYaw;
+  // The cloud plate is bright in the upper hemisphere. Keep its
+  // reflection in rough surfaces below the direct sun contribution.
+  world.environmentIntensity = 0.31;
   hands.environmentIntensity = 0.62;
 }
 
@@ -104,8 +94,26 @@ export function puddles(world, renderer, road, uniforms) {
     rotation.copy(view.quaternion);
     target.setSize(width, height);
     mirror.copy(view, false);
+    mirror.layers.enable(3);
     mirror.position.y *= -1;
     view.getWorldDirection(dir);
+    // Only the portion of the reflected frustum below the real horizon
+    // can land on the paving. Account for the player's roll and leave a
+    // guard band for water distortion and the reprojection between frames.
+    const basis = view.matrixWorld.elements,
+      lens = view.projectionMatrix.elements;
+    const horizon =
+      ((Math.abs(basis[1]) / lens[0] - dir.y) * lens[5]) /
+      Math.max(0.0001, basis[5]);
+    const rows = Math.min(
+      height,
+      Math.max(1, Math.ceil(height * (0.5 * horizon + 0.563))),
+    );
+    if (rows <= 1) {
+      uniforms.mirrorOn.value = false;
+      stamp = -Infinity;
+      return;
+    }
     dir.y *= -1;
     mirror.up.set(0, 1, 0).applyQuaternion(view.quaternion);
     mirror.up.y *= -1;
@@ -115,17 +123,29 @@ export function puddles(world, renderer, road, uniforms) {
       mirror.projectionMatrix,
       mirror.matrixWorldInverse,
     );
+    // Restrict both culling and rasterisation. Keeping the original
+    // projective transform for the shader gives identical texture coordinates
+    // even as the lens tilts. No render-target allocation on camera motion.
+    target.viewport.set(0, 0, width, rows);
+    const fraction = rows / height;
+    const p = mirror.projectionMatrix.elements;
+    p[5] /= fraction;
+    p[9] = (p[9] + fraction - 1) / fraction;
+    mirror.projectionMatrixInverse.copy(mirror.projectionMatrix).invert();
     const auto = renderer.shadowMap.autoUpdate;
     renderer.shadowMap.autoUpdate = false;
     slab.visible = false;
     renderer.setRenderTarget(target);
     renderer.clear();
-    cull.begin(mirror);
-    renderer.render(world, mirror);
-    cull.end();
-    renderer.setRenderTarget(null);
-    slab.visible = true;
-    renderer.shadowMap.autoUpdate = auto;
+    cull.begin(mirror, 1);
+    try {
+      renderer.render(world, mirror);
+    } finally {
+      cull.end();
+      renderer.setRenderTarget(null);
+      slab.visible = true;
+      renderer.shadowMap.autoUpdate = auto;
+    }
     uniforms.reflectionMap.value = target.texture;
   };
 }

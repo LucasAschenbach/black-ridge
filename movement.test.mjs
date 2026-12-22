@@ -2,14 +2,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { Vector3 } from "three";
 import { Motion } from "./movement.js";
+import { traversable, clearPath } from "./match.js";
+import { forkliftCollision } from "./forklift-collision.js";
 function simulate(blocks = [], fps = 60) {
-  const open = (x, z, r, above = 0) =>
-    !blocks.some(
-      (b) =>
-        b.h > above &&
-        Math.abs(x - b.x) < r + b.w &&
-        Math.abs(z - b.z) < r + b.d,
-    );
+  const open = (x,z,r,above) => traversable(blocks,x,z,r,above);
   const m = new Motion(open),
     eye = new Vector3();
   const sounds = { play() {}, step() {}, skid() {} };
@@ -20,6 +16,30 @@ function simulate(blocks = [], fps = 60) {
   };
   return { m, eye, advance };
 }
+test("players can cross exposed tines on upright and quarter-turned lifts", () => {
+  for (const turn of [0, Math.PI/2]) {
+    const b = forkliftCollision([[0, 0, 0, 1.48, 2.52, 4.15, turn]]);
+    const {m,advance}=simulate(b);
+    const x=Math.sin(turn), z=Math.cos(turn);
+    m.reset(1.48*x-1.42*z, 1.48*z+1.42*x);
+    advance(.82,{KeyD:true},turn);
+    assert.ok(m.body.x*z - m.body.z*x>1);
+    assert.equal(m.height,0);
+    assert.equal(m.vault,null);
+    assert.equal(traversable(b,.72*x,.72*z,.1),false);
+    assert.equal(traversable(b,-1.79*x,-1.79*z,.21),false);
+  }
+});
+test("cross-cab rays can pass the seat, pillars and overhead guard", () => {
+  const b = forkliftCollision([[0, 0, 0, 1.48, 2.52, 4.15, 0]]);
+  const across=(z,eye,end=eye)=>clearPath({x:-2,z,eye},{x:2,z,eye:end},b);
+  assert(across(-.26,1.58));
+  assert(!across(-.8,1.7)); // seat
+  assert(!across(.65,1.61)); // mast
+  assert(!across(-.26,2.28)); // roof
+  assert(!across(-.26,1.6,2.95)); // crosses the underside
+  assert(!across(1.58,.058)); // a projectile can still hit a fork
+});
 const sprint = { KeyW: true, ShiftLeft: true };
 for (const fps of [30, 60, 144]) {
   test("sprint, slide, jump and land at " + fps + " Hz", () => {

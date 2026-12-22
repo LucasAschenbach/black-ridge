@@ -84,7 +84,7 @@ export const roster = [
     name: "Flint",
     specialty: "One close hit if five pellets connect",
     role: "Breacher",
-    art: "breach",
+    art: "shotgun",
     weapon: "B–6",
     mode: "Pump",
     secondary: kite,

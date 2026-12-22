@@ -1,8 +1,14 @@
 import { roster } from "./loadouts.js";
 export { roster, kits } from "./loadouts.js";
-import { fitPortrait } from "./pose.js";
 import * as T from "three";
-import { createActor, viewAssets } from "./assets.js";
+import { prepareGraphics, finishCapture } from "./rendering.js";
+import {
+  createActor,
+  lobbyOperatorMaps,
+  operatorSuit,
+  viewAssets,
+  weaponProp,
+} from "./assets.js";
 
 import { difficulty } from "./multiplayer/rules.js";
 export { difficulty };
@@ -11,7 +17,7 @@ export const clockText = (t) =>
   [Math.floor(t / 60), Math.floor(t % 60)]
     .map((n) => String(n).padStart(2, "0"))
     .join(":");
-export function lobby() {
+export function lobby(labRun = null) {
   const options = { operator: 0, difficulty: 1, size: 8, limit: 0, mode: 0 };
   const multiplayer =
     import.meta.env.DEV &&
@@ -72,6 +78,14 @@ export function lobby() {
     $("spec").textContent = "0" + (options.operator + 1) + "   /   " + op.role;
     $("kit").innerHTML =
       `<b>1 &nbsp;${op.weapon}</b> ${op.profile.pellets > 1 ? "Shotgun" : op.mode} <em></em> <b>2 &nbsp;${op.secondary.weapon}</b> ${op.secondary.mode} <em></em> ${op.hp} HP <em></em> ${Math.round(op.pace * 100)}% speed`;
+    if (labRun) {
+      $("start").querySelector("h1").textContent = "Bot Lab";
+      $("kicker").textContent = "Local playtest · " + labRun;
+      $("mode").parentElement.hidden = true;
+      $("objectiveHelp").textContent =
+        "Local simulation • Recording controls in Settings → Replays";
+      return;
+    }
     try {
       localStorage.setItem("blackridge.match", JSON.stringify(options));
     } catch {}
@@ -90,12 +104,107 @@ export function lobby() {
         }),
     );
   }
+  if (labRun) {
+    options.mode = 2;
+    if (new URLSearchParams(location.search).has("seat")) {
+      options.operator = 0;
+      for (const b of $("operator").children) b.disabled = true;
+    }
+  }
   refresh();
   return options;
 }
 
+function progress(message, percent) {
+  $("status").textContent = message;
+  $("progress").firstElementChild.style.width = percent + "%";
+}
+
+function operatorDetail(renderer, actors, start) {
+  if (
+    renderer.capabilities.maxTextureSize < 2560 ||
+    navigator.connection?.saveData
+  )
+    return () => {};
+
+  let detail;
+  const discard = (maps) => {
+    for (const m of maps.values()) {
+      for (const tex of [m.map, m.normalMap]) {
+        tex?.dispose();
+        tex?.image?.close?.();
+      }
+      m.dispose();
+    }
+  };
+  function release() {
+    if (!detail) return;
+    clearTimeout(detail.delay);
+    detail.controller.abort();
+    for (const [material, field, original] of detail.swaps)
+      material[field] = original;
+    if (detail.maps) discard(detail.maps);
+    detail = undefined;
+  }
+  new MutationObserver(() => {
+    if (!start.classList.contains("lobby")) release();
+  }).observe(start, { attributes: true, attributeFilter: ["class"] });
+
+  return (id) => {
+    const suit = operatorSuit(id);
+    if (detail?.suit !== suit) {
+      release();
+      const request = {
+        suit,
+        controller: new AbortController(),
+        uploads: [],
+        swaps: [],
+      };
+      detail = request;
+      // Wait until the selection settles. The original actor is visible
+      // immediately and remains usable if the optional maps fail to load.
+      request.delay = setTimeout(async () => {
+        try {
+          const maps = await lobbyOperatorMaps(suit, request.controller.signal);
+          if (detail !== request) {
+            discard(maps);
+            return;
+          }
+          request.maps = maps;
+          request.uploads = [...maps.values()]
+            .flatMap((m) => [m.map, m.normalMap])
+            .filter(Boolean);
+        } catch {
+          // Keep the original textures if the pack is unavailable.
+        }
+      }, 240);
+    }
+    if (!detail.uploads.length) return;
+    // Upload at most one map per lobby frame before swapping the set.
+    const tex = detail.uploads.shift();
+    tex.anisotropy = 4;
+    renderer.initTexture(tex);
+    if (detail.uploads.length) return;
+    actors.forEach(({ root }, i) => {
+      if (operatorSuit(i) !== suit) return;
+      root.traverse(({ isSkinnedMesh, material }) => {
+        if (!isSkinnedMesh) return;
+        const name =
+          material.name === "Balaclava" ? "HeadGear.001" : material.name;
+        const maps = detail.maps.get(name);
+        if (!maps) return;
+        for (const field of ["map", "normalMap"]) {
+          if (!maps[field]) continue;
+          detail.swaps.push([material, field, material[field]]);
+          material[field] = maps[field];
+        }
+      });
+    });
+  };
+}
+
 // Capture the level once and use mip levels for an out-of-focus backdrop.
-export function showcase(renderer, world, camera) {
+export async function showcase(renderer, world, camera, hands, view) {
   const stage = new T.Scene(),
     lens = new T.PerspectiveCamera(31, 1, 0.03, 22);
   const bg = new T.WebGLRenderTarget(1024, 576, {
@@ -107,10 +216,6 @@ export function showcase(renderer, world, camera) {
   location.rotation.set(0.12, -0.08, 0);
   location.aspect = 16 / 9;
   location.updateProjectionMatrix();
-  renderer.setRenderTarget(bg);
-  renderer.clear();
-  renderer.render(world, location);
-  renderer.setRenderTarget(null);
   const sky = new T.Mesh(
     new T.PlaneGeometry(2, 2),
     new T.ShaderMaterial({
@@ -136,7 +241,23 @@ export function showcase(renderer, world, camera) {
   stage.add(new T.HemisphereLight(0xe0f3ff, 0x6d5a4f, 1.05));
   const key = new T.DirectionalLight(0xffe6c8, 3.1),
     rim = new T.DirectionalLight(0xffce83, 6);
-  key.position.set(-3, 4, 2);
+  key.target.position.set(0, 1.34, 0.08);
+  key.position.set(-2.2, 3.73, 2.67);
+  key.castShadow = true;
+  key.shadow.mapSize.set(1024, 1024);
+  key.shadow.intensity = 0.76;
+  Object.assign(key.shadow.camera, {
+    left: -0.93,
+    right: 0.93,
+    top: 0.92,
+    bottom: -0.94,
+    near: 1.75,
+    far: 6.2,
+  });
+  key.shadow.normalBias = 0.0022;
+  key.shadow.bias = -0.00013;
+  key.shadow.radius = 2.5;
+  stage.add(key.target);
   rim.position.set(2, 1, -2);
   stage.add(key, rim);
   const actors = roster.map((op, i) => {
@@ -145,24 +266,39 @@ export function showcase(renderer, world, camera) {
     stage.add(root);
     root.add(body);
     const animate = createActor(root, i, body, true);
-    const prop = viewAssets(op.art)
-      .rig.getObjectByName("Gun_" + op.art)
-      .clone();
-    prop.getObjectByName("MuzzleSocket").clear();
-    const rig = viewAssets(op.art).rig;
-    const align = fitPortrait(root, body, rig, prop, i);
+    const prop = weaponProp(op.art);
+    prop.traverse((o) => {
+      if (o.isMesh) o.castShadow = o.receiveShadow = true;
+    });
     body.add(prop);
-    return { root, animate, align };
+    animate.equip(viewAssets(op.art).rig, prop);
+    return { root, animate };
   });
   // Portraits come from the same posed models and materials as the lobby.
   // Render them once before revealing the menu, with a narrow portrait lens.
   const photo = new T.PerspectiveCamera(19, 1, 0.05, 8);
-  photo.position.set(0, 1.6, 1.62);
-  actors.forEach(({ root, animate, align }, id) => {
+  photo.position.set(0, 1.641, 1.74);
+  // Use the same linear and display targets as their respective draws.
+  await prepareGraphics(
+    renderer,
+    [
+      [world, location, bg],
+      [stage, photo, null],
+      [hands, view, bg],
+    ],
+    progress,
+  );
+  progress("Drawing sector", 93);
+  renderer.setRenderTarget(bg);
+  renderer.clear();
+  renderer.render(world, location);
+  renderer.setRenderTarget(null);
+  await finishCapture(renderer);
+  progress("Preparing operators", 95);
+  actors.forEach(({ root, animate }, id) => {
     actors.forEach((item, i) => (item.root.visible = i === id));
     root.rotation.y = [0.34, -0.42, 0.22, -0.26][id];
     animate(0);
-    align();
     rim.color.set(roster[id].accent);
     renderer.clear();
     renderer.render(stage, photo);
@@ -182,7 +318,9 @@ export function showcase(renderer, world, camera) {
   });
   let selected = -1,
     turn = 0;
+  const streamDetail = operatorDetail(renderer, actors, $("start"));
   return (id, dt, time, centered = false) => {
+    streamDetail(id);
     if (id !== selected) {
       selected = id;
       turn = 0.26;
@@ -192,16 +330,15 @@ export function showcase(renderer, world, camera) {
     turn *= Math.exp(-dt * 8);
     lookX = T.MathUtils.damp(lookX, px, 5, dt);
     lookY = T.MathUtils.damp(lookY, py, 5, dt);
-    const { root, animate, align } = actors[id];
+    const { root, animate } = actors[id];
     root.rotation.y =
       [0.12, 0.23, 0.08, 0.16][id] +
       lookX * 0.18 +
       turn +
       0.036 * Math.sin(time * 0.72);
     animate(dt);
-    align();
     lens.aspect = innerWidth / innerHeight;
-    lens.position.set(lookX * 0.056, 1.31 - lookY * 0.025, 2.74);
+    lens.position.set(lookX * 0.056, 1.357 - lookY * 0.025, 2.84);
     lens.updateProjectionMatrix();
     lens.projectionMatrix.elements[8] =
       centered && innerWidth >= 900 ? -0.13 : innerWidth < 980 ? -0.57 : -0.42;

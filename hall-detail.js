@@ -1,38 +1,7 @@
+import { steamHeaders } from "./steam-header.js";
 import { maintenanceRig } from "./hall-rig.js";
 import * as T from "three";
-
-function pressureDial() {
-  const canvas = document.createElement("canvas");
-  canvas.width = canvas.height = 256;
-  const c = canvas.getContext("2d");
-  c.translate(128, 128);
-  c.fillStyle = "#e1d6b8";
-  c.fillRect(-128, -128, 256, 256);
-  c.font = "bold 18px Arial";
-  c.textAlign = "center";
-  for (let i = 0; i <= 50; i++) {
-    const a = (i / 50 - 0.5) * Math.PI * 1.5;
-    c.save();
-    c.rotate(a);
-    c.fillStyle = i >= 42 ? "#a82c16" : "#242222";
-    c.fillRect(-1.5, -117, 3, i % 5 === 0 ? 19 : 9);
-    if (i % 5 === 0) {
-      c.translate(0, -81);
-      c.rotate(-a);
-      c.fillText(String(i / 5), 0, 6);
-    }
-    c.restore();
-  }
-  c.fillStyle = "#252525";
-  c.fillText("bar", 0, 46);
-  c.fillText("BR  04", 0, 84);
-  c.beginPath();
-  c.arc(0, 0, 12, 0, Math.PI * 2);
-  c.fill();
-  const map = new T.CanvasTexture(canvas);
-  map.colorSpace = T.SRGBColorSpace;
-  return new T.MeshStandardMaterial({ map, roughness: 0.43 });
-}
+import { vents } from "./vapour.js";
 
 // Attached to the existing casing, behind its collision envelope. All pieces
 // are merged with the static yard by material, including the fasteners.
@@ -89,16 +58,11 @@ export function serviceBay({ yard, box, rod, metal, gold, sheet, wall }) {
       stud(0.013, 0.052, 0.045, steel, 6);
       stud(0.052, 0.064, 0.024, metal, 8);
     }
-    const blade = b(
-      metal,
-      10 + 0.966 * x - 0.056 * y,
-      2.16 + 0.966 * y + 0.056 * x,
-      -8.755,
-      0.695,
-      0.018,
-      0.02,
-    );
-    blade.rotation.z = a + 0.24;
+    if (i % 3 === 0) {
+      const a = [10 + 0.366 * x, 2.16 + 0.366 * y, -8.544];
+      pipe(gasket, a, [a[0], a[1], -8.51], 0.022, 10);
+      pipe(steel, [a[0], a[1], -8.51], [a[0], a[1], -8.49], 0.016, 6);
+    }
   }
   // Inspection cut-outs, oil lines and the two lift points on the split flange.
   for (const side of [-1, 1]) {
@@ -179,60 +143,72 @@ export function serviceBay({ yard, box, rod, metal, gold, sheet, wall }) {
     b(wall, 13, 4.52, z, 13, 0.105, 0.48);
   }
 
-  // Valve trains on the two pairs of return risers under the gallery.
-  const dial = pressureDial();
   const red = new T.MeshStandardMaterial({
     color: 0x9b331e,
     metalness: 0.37,
     roughness: 0.48,
   });
-  for (const z of [-10.88, -3.04])
-    for (const x of [17.5, 18.44]) {
-      for (const y of [0.7, 2.06, 2.22])
-        pipe(steel, [x, y, z], [x, y + 0.018, z], 0.463, 40);
-      for (let j = 0; j < 12; j++) {
-        const a = (j * Math.PI) / 6,
-          px = x + Math.sin(a) * 0.431,
-          pz = z + Math.cos(a) * 0.431;
-        pipe(steel, [px, 1.875, pz], [px, 2.264, pz], 0.024, 6);
-        pipe(gasket, [px, 2.236, pz], [px, 2.276, pz], 0.034, 6);
-      }
-      for (const y of [1.59, 1.71])
-        pipe(gold, [x, y, z], [x, y + 0.056, z], 0.407, 40);
-      if (x > 18) continue;
-      pipe(enamel, [x - 0.35, 1.14, z], [x - 0.58, 1.14, z], 0.15, 20);
-      pipe(steel, [x - 0.58, 1.14, z], [x - 0.77, 1.14, z], 0.039);
-      const wheel = new T.Mesh(new T.TorusGeometry(0.242, 0.021, 8, 36), red);
-      wheel.rotation.y = Math.PI / 2;
-      wheel.position.set(x - 0.736, 1.14, z);
-      yard.add(wheel);
-      for (let i = 0; i < 5; i++) {
-        const a = i * Math.PI * 0.4;
-        pipe(
-          red,
-          [x - 0.736, 1.14, z],
-          [x - 0.736, 1.14 + 0.24 * Math.cos(a), z + 0.24 * Math.sin(a)],
-          0.015,
-        );
-      }
-      // The pressure take-off turns vertically into the dial.
-      conduit(
-        steel,
-        [
-          [x, 2.56, z],
-          [x - 0.54, 2.56, z],
-          [x - 0.61, 2.64, z],
-          [x - 0.61, 2.79, z],
-        ],
-        0.022,
-      );
-      pipe(gasket, [x - 0.55, 2.86, z], [x - 0.66, 2.86, z], 0.148, 26);
-      const face = new T.Mesh(new T.CircleGeometry(0.123, 32), dial);
-      face.rotation.y = -Math.PI / 2;
-      face.position.set(x - 0.665, 2.86, z);
-      yard.add(face);
-      pipe(gasket, [x - 0.67, 2.86, z], [x - 0.67, 2.935, z + 0.047], 0.009);
+  steamHeaders({ yard, b, pipe, sheet, steel, gasket, metal });
+  // The toe board, splice fishplates and the air line run on the inside
+  // face of the maintenance gallery. Use the existing batched materials.
+  for (const y of [4.38, 4.59]) b(metal, 17.274, y, -7, 0.145, 0.05, 12);
+  b(metal, 17.236, 4.484, -7, 0.044, 0.208, 12);
+  b(gold, 17.221, 4.661, -7, 0.033, 0.093, 12);
+  for (let i = 0; i < 8; i++) {
+    const z = -12.25 + 1.5 * i;
+    b(metal, 17.186, 4.496, z, 0.06, 0.237, 0.18);
+    for (const k of [-1, 1]) {
+      const y = 4.496 + 0.073 * k;
+      pipe(steel, [17.15, y, z], [17.138, y, z], 0.026, 6);
+      b(metal, 17.52, 4.256, z + k * 0.48, 0.18, 0.227, 0.062);
     }
+    b(metal, 17.42, 4.148, z, 0.43, 0.042, 0.98);
+    b(gold, 17.22, 4.724, z + 0.75, 0.107, 0.077, 0.104);
+    // Paired strap supports tie the outer rail to its stanchion.
+    b(metal, 17.33, 4.59, z + 0.75, 0.18, 0.262, 0.111);
+  }
+  for (const z of [-12.85, -9.25, -5.7, -1.27]) {
+    b(metal, 18.16, 4.245, z, 1.92, 0.17, 0.071);
+    b(metal, 18.16, 4.141, z, 1.92, 0.044, 0.171);
+    b(metal, 19.077, 3.98, z, 0.205, 0.683, 0.19);
+    pipe(metal, [19.041, 3.73, z], [17.76, 4.166, z], 0.057, 8);
+  }
+  // Each receiver drains toward this iron channel. The bars sit barely
+  // proud of the slab. Remaining grooves catch gold when the sun is low.
+  const drain = 13.24;
+  b(gasket, drain, 0.002, -7.76, 0.238, 0.004, 8.52);
+  for (const k of [-1, 1]) {
+    b(metal, drain + 0.114 * k, 0.007, -7.76, 0.029, 0.012, 8.52);
+    b(steel, drain + 0.102 * k, 0.012, -7.76, 0.005, 0.009, 8.52);
+  }
+  for (let i = 0; i < 142; i++) {
+    const z = -11.99 + i * 0.06;
+    b(
+      i % 14 ? metal : steel,
+      drain,
+      0.008,
+      z,
+      0.208,
+      0.011,
+      i % 14 ? 0.026 : 0.048,
+    );
+    if (i % 14 === 0)
+      for (const k of [-1, 1])
+        pipe(
+          gasket,
+          [drain + k * 0.075, 0.013, z],
+          [drain + k * 0.075, 0.016, z],
+          0.012,
+          6,
+        );
+  }
+  for (const [x, y, z] of vents) {
+    pipe(steel, [x, y - 0.35, z], [x, y - 0.046, z], 0.05, 12);
+    if (x > 17) pipe(metal, [x, y - 0.31, z], [17.31, y - 0.31, z], 0.054, 12);
+    for (const delta of [0.068, 0.153])
+      pipe(gold, [x, y - delta, z], [x, y - delta + 0.044, z], 0.077, 8);
+    pipe(gasket, [x, y - 0.078, z], [x, y, z], 0.045, 12);
+  }
   // Recessed trench drain at the lip of the plinth.
   b(gasket, 10, 0.006, -8.32, 4.12, 0.011, 0.24);
   for (let i = 0; i < 66; i++)

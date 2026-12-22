@@ -1,6 +1,8 @@
 import { chromium } from "playwright";
+import { Client } from "colyseus.js";
 import assert from "node:assert/strict";
 const errors = [],
+  standIns = [],
   browsers = [];
 async function client(index) {
   const b = await chromium.launch({
@@ -56,8 +58,9 @@ async function client(index) {
  window.inspectMatch=()=>{
  const f=network?.latest;
  return f&&{tick:f.tick,id:f.id,room:network.room.roomId,ack:f.ack,
- me:f.actors[f.id],predicted:pos.toArray(),ammo,slot,shots,respawn,
- humans:f.actors.filter(a=>a.operator>=0),remote:foes.filter(a=>a.stats.name.includes(" ")).map(a=>[a.stats.name,a.p.x,a.p.z,a.p.eye,a.prop.name]),active};
+ me:f.actors[f.id],predicted:pos.toArray(),ammo,slot,shots,respawn,blood,build:f.state.build,
+ kit:fittings.active, sight:weapon.fov, optic:foes.find(v=>v.prop.getObjectByName("prism"))?.recordId,
+ humans:f.actors.filter(a=>a.operator>=0),remote:foes.filter(a=>f.actors[a.recordId]?.operator>=0).map(a=>[a.stats.name,a.p.x,a.p.z,a.p.eye,a.prop.name,a.body.rotation.y]),active};
  };`,
       });
     },
@@ -86,12 +89,71 @@ try {
   console.log("Joined", first.room, first.id, second.id);
   assert.equal(first.room, second.room);
   assert.notEqual(first.me.team, second.me.team);
+  // Live bots can shoot the inspector and correctly cancel the check.
+  // Give the remaining seats to idle clients for the gesture and input tests.
+  for (let i = 0; i < 6; i++) {
+    const room = await new Client("ws://127.0.0.1:2567").joinById(first.room, {
+      operator: 0,
+    });
+    room.onMessage("frame", () => {});
+    standIns.push(room);
+  }
+  // Verify a gesture on the other client, including the rendered prop,
+  // through the same delayed connection that carries actual shots.
+  await b.waitForFunction(() => {
+    const state = window.inspectMatch();
+    return (
+      state.ack > 3 &&
+      state.humans.length === 8 &&
+      !state.respawn &&
+      !state.blood
+    );
+  });
+  // Fit a prism on the delayed client. The shared clock must keep running
+  // and the other player must see the actual sight on the remote prop.
+  await b.keyboard.press("KeyB");
+  await b.waitForSelector("#fieldKit:visible");
+  await b.click('button[data-part="prism"]');
+  await b.waitForFunction(() => window.inspectMatch().build === 18);
+  await a.waitForFunction(
+    (id) => window.inspectMatch().optic === id,
+    second.id,
+  );
+  const fitted = await read(b);
+  assert(fitted.kit && fitted.tick > second.tick && fitted.sight < 44);
+  assert.equal(fitted.ammo, second.ammo);
+  await b.keyboard.press("KeyB");
+  await b.waitForFunction(() => !window.inspectMatch().kit);
+  assert((await read(b)).active);
+  await b.keyboard.press("KeyI");
+  await a.waitForFunction(
+    (id) => {
+      const state = window.inspectMatch();
+      return (
+        state.humans.find((actor) => actor.idx === id)?.inspect > 21 &&
+        state.remote[0][5] > 0.6
+      );
+    },
+    second.id,
+    { timeout: 5500 },
+  );
   await b.keyboard.down("KeyD");
   await b.waitForFunction(
     (x) => Math.abs(window.inspectMatch().predicted[0] - x) > 0.35,
     second.me.x,
   );
   await b.keyboard.up("KeyD");
+  await a.waitForFunction(
+    (id) => {
+      const state = window.inspectMatch();
+      return (
+        !state.humans.find((actor) => actor.idx === id)?.inspect &&
+        state.remote[0][5] < 0.1
+      );
+    },
+    second.id,
+    { timeout: 3000 },
+  );
   await a.waitForFunction(
     (x) => Math.abs(window.inspectMatch().remote[0]?.[1] - x) > 0.25,
     second.me.x,
@@ -136,12 +198,15 @@ try {
   await a.keyboard.press("Escape");
   await a.waitForSelector("#return:visible");
   await a.click("#return");
+  await b.waitForFunction(() => window.inspectMatch().humans.length === 7);
+  await Promise.all(standIns.splice(0).map((room) => room.leave()));
   await b.waitForFunction(() => window.inspectMatch().humans.length === 1);
   assert.equal((await read(b)).tick > second.tick, true);
   assert.deepEqual(errors, []);
   console.log(
-    "Two clients, remote movement, stance, fire, reload, swap, shared board and bot handoff passed",
+    "Two browsers, delayed inspection and interruption, movement, stance, fire, reload, swap, shared board and bot handoff passed",
   );
 } finally {
+  await Promise.all(standIns.map((room) => room.leave()));
   await Promise.all(browsers.map((b) => b.close()));
 }

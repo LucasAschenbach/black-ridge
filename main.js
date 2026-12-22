@@ -1,10 +1,24 @@
+import { mossLayer } from "./moss.js";
+import { forkliftCollision, vehicles } from "./forklift-collision.js";
+import { switchgear } from "./switchgear.js";
+import { dispatch } from "./dispatch.js";
+import { structuralFinish } from "./structural.js";
+import { retainingWall } from "./retaining-wall.js";
+import { makeFreight } from "./freight.js";
+import { machineryFinish } from "./machinery.js";
+import { propFinish } from "./props-finish.js";
 import { paintLine, serviceMarkings } from "./floor-paint.js";
 import { controller } from "./gamepad.js";
+import { fitKit, variants } from "./attachments.js";
+import { playerBody, remoteKit } from "./actor-gear.js";
+import { fieldKit } from "./field-kit.js";
 import { library } from "./recording/library.js";
 import { body, decision } from "./recording/schema.js";
 import { actorFlash } from "./flash.js";
+import { gunLight } from "./muzzle-light.js";
 import { interior } from "./interior.js";
 import { litter } from "./litter.js";
+import { besideApronCover } from "./service-cover.js";
 import { tankFarm } from "./transfer.js";
 import { closingView } from "./finale.js";
 import { soundtrack } from "./soundtrack.js";
@@ -17,19 +31,26 @@ import {
   hitValue,
   pattern,
   danger,
+  reloadDuration,
+  advanceReload,
 } from "./combat.js";
-import { cacheSun, createCulling } from "./rendering.js";
+import { cacheSun, createCulling, finishCapture } from "./rendering.js";
 import { resetStats, damage, standings } from "./standings.js";
 import { damageLens } from "./damage.js";
 import { drawBearing } from "./field.js";
 import { createVisor } from "./visor.js";
 import { weaponProfile } from "./interface.js";
 import { markings } from "./markings.js";
+import { margins } from "./margins.js";
+import { thaw } from "./thaw.js";
 import { overgrowth } from "./overgrowth.js";
-import { loadLighting, applyLighting } from "./irradiance.js";
-import { captureHall, lightWeapon, loadHall } from "./hall-light.js";
+import { loadLighting, applyLighting, lightGrid } from "./irradiance.js";
+import { captureHall, lightWeapon, loadHall, projectNorthLight } from "./hall-light.js";
+import { loadReflections } from "./probe-atlas.js";
 import { serviceBay } from "./hall-detail.js";
+import { wiredGlass } from "./glazing.js";
 import { roof, spillway, turbine } from "./powerhouse.js";
+import { transmissionTower } from "./pylon.js";
 import {
   hardpoint,
   zones,
@@ -40,6 +61,7 @@ import {
   footstep,
   gunshot,
   clearPath,
+  traversable,
 } from "./match.js";
 import {
   lobby,
@@ -49,21 +71,38 @@ import {
   difficulty,
   clockText,
 } from "./lobby.js";
-import { siteWorks, cargoDetail, cargoFinish, siteLabels } from "./site-works.js";
+import {
+  siteWorks,
+  cargoSkin,
+  cargoDetail,
+  cargoFinish,
+  siteLabels,
+  serviceDrains,
+} from "./site-works.js";
 import { scenery, footprints, refinery } from "./district.js";
 import { yardDetail } from "./yardDetail.js";
 import { evening, skyYaw, sunlight, puddles } from "./daylight.js";
-import { ImprovedNoise } from "three/addons/math/ImprovedNoise.js";
+import { ridgeline, stormFront } from "./ridgeline.js";
+import { installGantry } from "./gantry.js";
 import { Motion } from "./movement.js";
 import { cinema } from "./cinema.js";
 import { overview } from "./overview.js";
 import { weatherRoad, atmosphere } from "./atmosphere.js";
 import { makeField } from "./navigation.js";
 import { foley } from "./foley.js";
+import { shotReflections } from "./weapon-audio.js";
+import { indexShots } from "./shot-trace.js";
 import { createImpacts } from "./effects.js";
 import { buildView } from "./viewmodel.js";
+import { reloadCues } from "./weapon-motion.js";
 import { fitWarehouse } from "./warehouse.js";
-import { loadAssets, placeModels, createActor, viewAssets } from "./assets.js";
+import {
+  loadAssets,
+  placeModels as placeAsset,
+  createActor,
+  viewAssets,
+  weaponProp,
+} from "./assets.js";
 import * as T from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
@@ -79,7 +118,12 @@ try {
       localStorage.setItem(next, localStorage.getItem(oldKey));
   }
 } catch {}
-const options = lobby();
+const labRun =
+  import.meta.env.DEV &&
+  import.meta.env.MODE === "lab" &&
+  new URLSearchParams(location.search).get("policy");
+let labRoom;
+const options = lobby(labRun);
 const {
   rec,
   config: recordConfig,
@@ -98,6 +142,7 @@ function readRecording() {
   const own = {
     hp,
     slot,
+    fittings: weapon.fittings ?? 0,
     ammo,
     reserve,
     loading,
@@ -277,7 +322,7 @@ function resize() {
 onresize = resize;
 resize();
 const loadingAssets = loadAssets(renderer, (fraction) => {
-  $("progress").firstElementChild.style.width = fraction * 95 + "%";
+  $("progress").firstElementChild.style.width = fraction * 66 + "%";
   $("status").textContent =
     fraction === 1
       ? "Preparing scene"
@@ -295,22 +340,25 @@ function texture(file, r = 1, normal = false) {
   t.anisotropy = 8;
   return t;
 }
-world.fog = new T.FogExp2(0xb0aba2, 0.0116);
+world.fog = new T.FogExp2(0x8995a0, 0.0092);
 const skyReady = evening(world, hands);
 const sun = new T.DirectionalLight(0xffd394, 5.35);
 sun.position.copy(sunlight).multiplyScalar(48);
 sun.castShadow = true;
 Object.assign(sun.shadow.camera, {
-  left: -34,
-  right: 34,
-  top: 34,
-  bottom: -34,
+  // Fit the station in light space. With a square crop the west and east
+  // corners lost all shadows while half the texture covered empty sky.
+  left: -41,
+  right: 41,
+  top: 30,
+  bottom: -16,
   near: 0.1,
   far: 100,
 });
-sun.shadow.mapSize.set(3072, 3072);
-sun.shadow.bias = -0.00022;
-sun.shadow.normalBias = 0.024;
+sun.shadow.mapSize.set(4096, 2304);
+sun.shadow.bias = -0.00017;
+sun.shadow.normalBias = 0.017;
+sun.shadow.radius = 0.84;
 world.add(sun, new T.HemisphereLight(0xc1ddff, 0xb69b82, 1.09));
 hands.add(sun.clone(), new T.HemisphereLight(0xc6dfff, 0x928578, 1.1));
 hands.children[0].castShadow = false;
@@ -398,17 +446,16 @@ function surface(name, color, metalness, repeat = 1) {
     roughnessMap: texture(prefix + "rough", repeat, true),
   });
 }
-const paint = surface("rusty_metal_03", 0xffce87, 0.27),
+const oxideMap = texture("assets/rusty_metal_03_diff", 1),
+  paint = new T.MeshStandardMaterial({ color: 0xe9a332, metalness: 0.26 }),
   sheet = surface("rusty_metal_sheet", 0xb4c5d1, 0.42),
   cloth = surface("rough_linen", 0x797769, 0, 2);
 mats.set(gold, paint);
 const stripe = new T.MeshStandardMaterial({
   color: 0xf5ba49,
-  map: roadPaint(),
+  metalness: 0.22,
 });
-function roadPaint() {
-  return texture("concrete_wall_004diff", 2);
-}
+
 mats.set(0x54646a, sheet);
 mats.set(0x444539, cloth);
 mats.set(0x58513f, cloth);
@@ -419,13 +466,14 @@ const glass = new T.MeshStandardMaterial({
   roughness: 0.19,
 });
 mats.set(0x49616e, glass);
+const applyMoss = mossLayer(texture,detailMap("porosity"));
 const wall = new T.MeshStandardMaterial({
   map: texture("concrete_wall_004diff"),
   normalMap: texture("concrete_wall_004nor_gl", 1, true),
 });
 // Rain streaks, grime at wall bases and dirt caught below overhangs.
 wall.onBeforeCompile = (shader) => {
-  shader.uniforms.oxide = { value: paint.map };
+  shader.uniforms.oxide = { value: oxideMap };
   shader.vertexShader =
     "varying vec3 facade;\n" +
     shader.vertexShader.replace(
@@ -466,6 +514,7 @@ wall.onBeforeCompile = (shader) => {
  diffuseColor.rgb*=1.-.29*baseZone-.18*streaks-.22*exp(-abs(height-4.36)*4.);
  `,
     );
+  applyMoss(shader);
 };
 const road = new T.MeshStandardMaterial({
   map: texture("asphalt_02diff", 14),
@@ -473,10 +522,15 @@ const road = new T.MeshStandardMaterial({
   color: 0xbec3c7,
   roughness: 0.7,
 });
-const reflections = weatherRoad(road, texture);
+const reflections = weatherRoad(road, texture, detailMap("silt"), detailMap("setts"));
 const animateAir = atmosphere(world);
-function solid(c, x, y, z, w, h, d) {
-  blocks.push({ x, z, w: w / 2, d: d / 2, h: y + h / 2 });
+const occluders = [];
+function solid(c, x, y, z, w, h, d, top = y + h / 2) {
+  blocks.push({ x, z, w: w / 2, d: d / 2, h: top });
+  // Use the rendered dimensions. Some collision boxes extend over vents
+  // or glass, which must stay open in the reflection and colour passes.
+  if (h > 2 && Math.max(w,d)>2.5)
+    occluders.push(new T.Box3().setFromCenterAndSize(new V(x,y,z),new V(w,h,d)));
   const o = box(yard, c, x, y, z, w, h, d);
   if (c === wall) {
     o.geometry = cube.clone();
@@ -520,131 +574,117 @@ for (const side of [-1, 1]) {
   for (let i = -22; i < 24; i += 4) {
     if (side < 0) box(yard, metal, side * 32.5, 4.5, i, 0.08, 1.5, 0.08);
     paintLine(side * 3.65, i, 0.11, 3.94);
-    if (side < 0 || i > 0 || i < -13)
-      paintLine(side * 9, i, 10, 0.07, 0, true);
+    if (side < 0 || i > 0 || i < -13) paintLine(side * 9, i, 10, 0.07, 0, true);
   }
   for (let j = 0; j < 4; j++)
     if (side < 0)
       box(yard, metal, side * 32.5, 4.4 + j * 0.24, 0, 0.024, 0.024, 48);
 }
+const windowFilm = detailMap("rain-glass");
+const windows = wiredGlass(windowFilm);
 function building(x, z, w, h, d, num) {
-  if (num === "01") solid(wall, x, h / 2, z, w, h, d);
-  else {
-    fitWarehouse(
-      { yard, world, box, solid, wall, metal, sheet, stripe, rod, label },
-      x,
-      z,
-      w,
-      h,
-      d,
-      num,
-    );
-    roof(
-      { yard, world, box, rod, metal, sheet, wall, gold, label },
-      x,
-      z,
-      w,
-      h,
-      d,
-    );
-    return;
-  }
-  const front = z + d / 2;
-  box(yard, metal, x, h, z, w + 0.4, 0.32, d + 0.4);
-  box(yard, 0x54646a, x, h - 1.65, z, w + 0.05, 2.8, d + 0.05);
-  for (let j = -w / 2 + 0.9; j < w / 2 - 0.4; j += 1.45) {
-    box(yard, dark, x + j, h - 1.6, front + 0.06, 1.36, 1.65, 0.09);
-    box(yard, 0x49616e, x + j, h - 1.55, front + 0.115, 1.24, 1.4, 0.04);
-    box(yard, metal, x + j, h - 1.35, front + 0.15, 1.3, 0.05, 0.06);
-  }
-  for (let j = -d / 2 + 0.8; j < d / 2; j += 1.4)
-    box(
-      yard,
-      dark,
-      x - (Math.sign(x) * w) / 2,
-      h - 1.6,
-      z + j,
-      0.12,
-      1.55,
-      1.3,
-    );
-  label(num, x - w / 2 + 1.85, 3.1, front + 0.04, 3, 2.8, "#303b40");
-  box(yard, gold, x, 4.75, front + 0.05, w, 0.28, 0.08);
-  for (let j = -w / 2 + 0.3; j < w / 2; j += 4)
-    rod(yard, metal, [x + j, h, z + d / 2], [x + j, h + 1, z + d / 2], 0.045);
-  for (let j of [0.5, 1]) box(yard, metal, x, h + j, front, w, 0.055, 0.055);
-  for (let j of [-1, 1]) {
-    box(
-      yard,
-      metal,
-      x + j * (w / 2 - 0.25),
-      2.6,
-      front + 0.15,
-      0.18,
-      5.2,
-      0.22,
-    );
-    box(yard, metal, x + j * 2, h + 0.7, z, 3, 1.4, 3);
-  }
+  fitWarehouse(
+    { yard, world, box, solid, wall, metal, sheet, stripe, rod, label, road, paint },
+    x, z, w, h, d, num,
+  );
+  roof(
+    { yard, world, box, rod, metal, sheet, windows, gold, label },
+    x, z, w, h, d,
+  );
 }
 building(-13, 3, 12, 9, 13, "02");
 spillway({ yard, box, solid, rod, metal, wall, gold, label, blocks, surface });
 building(13, -7, 13, 10.8, 12, "04");
-building(-6, -19, 16, 10, 8, "01");
-function surfaceContainer(c) {
+solid(wall, -6, 3.53, -19, 16, 7.06, 8, 10);
+function detailMap(name) {
+  const map = loader.load("/ridge/" + name + ".webp");
+  map.wrapS = map.wrapT = T.RepeatWrapping;
+  map.anisotropy = 4;
+  return map;
+}
+const metalWear = detailMap("steel-wear"),
+  metalRelief = detailMap("steel-normal");
+const galvanized = new T.MeshStandardMaterial({
+  color: 0x758084,
+  metalness: 0.47,
+});
+for (const c of [metal, dark, paint, stripe, galvanized])
+  structuralFinish(mat(c), metalWear, metalRelief, oxideMap);
+dispatch({ world, yard, box, rod, metal, dark, sheet, steel: galvanized, rain: windowFilm, label });
+switchgear({ yard, box, rod, metal, dark, sheet, paint }, 5.35, 16.65);
+function surfaceContainer(c, panelHeight) {
   const material = sheet.clone();
   material.color.set(c).multiplyScalar(2.35);
   material.metalness = 0.18;
-  cargoFinish(material, paint.map);
+  material.userData.cargo = true;
+  cargoFinish(material, oxideMap, metalWear, metalRelief, panelHeight);
   return material;
 }
+const corrugation = cargoSkin(),
+  freightEdges = [];
 function container(x, z, c) {
+  freightEdges.push([x, z]);
   if (!mats.has(c)) mats.set(c, surfaceContainer(c));
   cargoDetail({ yard, box, rod, metal, dark, paint, sheet }, x, z, c);
   solid(c, x, 1.48, z, 6.2, 2.96, 2.65);
-  for (let i = -3; i <= 3; i += 0.24)
-    box(yard, c, x + i, 1.5, z, 0.105, 2.8, 2.76);
+  mesh(yard, corrugation, c, x, 0, z);
   for (let j of [0.09, 2.88]) box(yard, c, x, j, z, 6.34, 0.18, 2.86);
   for (let j of [-1, 1])
     for (let k of [-1, -0.3, 0.3, 1])
-      box(yard, metal, x + j * 3.15, 1.5, z + k, 0.09, 2.8, 0.06);
+      box(yard, metal, x + j * 3.122, 1.5, z + k, 0.036, 2.8, 0.09);
   for (const end of [-1, 1]) {
     const edge = x + end * 3.19;
     for (const k of [-1, -0.3, 0.3, 1]) {
       for (const h of [0.35, 1.45, 2.54])
-        box(yard, 0xb3ada0, edge, h, z + k, 0.075, 0.12, 0.145);
-      box(yard, 0x978e77, edge, 0.85, z + k, 0.08, 0.045, 0.34);
+        box(yard, sheet, edge, h, z + k, 0.075, 0.082, 0.145);
+      box(yard, metal, edge, 0.85, z + k, 0.08, 0.045, 0.34);
     }
     for (const k of [-1.29, 1.29])
       box(yard, c, edge, 1.48, z + k, 0.085, 2.94, 0.105);
   }
-  label("BRU  " + (400 + Math.abs(x * z)), x + 1.8, 2.15, z + 1.395, 1.8, 0.42);
 }
 container(9, 9, 0x9c4630);
-container(-8, -9, 0x344f61);
+container(-8, -9, 0x426683);
 container(13, -18, 0x965036);
-container(-14, 17, 0x3c5558);
+container(-14, 17, 0x426683);
 // West transfer yard. Keep both ends open to the original north and south routes.
 container(-27, -14, 0x6c3930);
-container(-24, 13, 0x385562);
+container(-24, 13, 0x436a87);
 container(-29, 20, 0x77634a);
 container(-20, -6, 0x415763);
 for (const z of [-9, 9]) {
   for (const x of [-31, -21]) {
     solid(metal, x, 3.2, z, 0.42, 6.4, 0.42);
-    for (const side of [-1, 1])
-      box(yard, gold, x + side * 0.225, 1, z, 0.04, 2, 0.46);
     box(yard, wall, x, 0.21, z, 0.84, 0.42, 0.84);
     blocks.push({ x, z, w: 0.42, d: 0.42, h: 0.42 });
   }
-  box(yard, gold, -26, 6.1, z, 10.9, 0.72, 0.54);
+  // Rolled flanges, web stiffeners and paired bolted end connections.
+  box(yard, metal, -26, 6.1, z, 10.9, 0.64, 0.19);
+  for (const y of [5.76, 6.44]) box(yard, dark, -26, y, z, 10.96, 0.08, 0.56);
+  for (let i = -5; i <= 5; i++)
+    box(yard, metal, -26 + i, 6.1, z, 0.05, 0.63, 0.49);
+  for (const x of [-31, -21]) {
+    for (const k of [-1, 1]) {
+      box(yard, metal, x, 6.09, z + k * 0.245, 0.59, 0.63, 0.056);
+      for (const h of [5.89, 6.29])
+        for (const a of [-0.19, 0.19])
+          rod(
+            yard,
+            galvanized,
+            [x + a, h, z + k * 0.254],
+            [x + a, h, z + k * 0.294],
+            0.038,
+            6,
+          );
+    }
+    box(yard, galvanized, x, 0.446, z, 0.68, 0.058, 0.68);
+  }
   for (const side of [-1, 1])
     rod(yard, metal, [-26 + 5 * side, 4.2, z], [-26 + 3 * side, 5.85, z], 0.12);
 }
 for (const x of [-31, -21]) {
   box(yard, metal, x, 6.64, 0, 0.52, 0.48, 19);
-  for (let z = -21; z < 23; z += 2)
-    paintLine(x, z, 0.09, 1.55);
+  for (let z = -21; z < 23; z += 2) paintLine(x, z, 0.09, 1.55);
 }
 for (const x of [-28, -26, -24])
   rod(yard, metal, [x, 6.92, -9.6], [x, 6.92, 9.6], 0.28, 16);
@@ -660,10 +700,21 @@ for (const side of [-1, 1]) {
     side > 0 ? 0 : pi,
   );
 }
-for (let z = -21; z < 22; z += 4) box(yard, metal, -32.46, 2, z, 0.12, 4, 0.18);
+retainingWall({yard,box,rod,dark,metal,galvanized,wall,wear:metalWear,relief:metalRelief,oxide:oxideMap});
 label("03", -32.42, 2.2, 0, 3.6, 2.8, "#2e363a", pi / 2);
 const barriers = [],
-  crates = [],
+  freight = makeFreight({
+    box,
+    rod,
+    combine,
+    metal,
+    dark,
+    sheet,
+    paint,
+    metalWear,
+    metalRelief,
+    surfaceContainer,
+  }),
   drums = [],
   cabinets = [];
 for (const [x, z] of [
@@ -710,19 +761,7 @@ for (const [x, z] of [
     let a = x + (j === 1 ? 1.39 : 0),
       y = 0.68 + (j === 2 ? 1.37 : 0);
     blocks.push({ x: a, z, w: 0.67, d: 0.67, h: y + 0.67 });
-    for (let row = 0; row < 2; row++)
-      for (let side of [-1, 1]) {
-        const rot = (row * pi) / 2;
-        crates.push([
-          a + row * side * 0.335,
-          y - 0.67 + row * 0.67,
-          z + (1 - row) * side * 0.335,
-          1.34,
-          0.67,
-          0.67,
-          rot + 0.023 * Math.sin(a * row + side * z),
-        ]);
-      }
+    freight.place(yard, a, j === 2 ? 1.35 : 0, z, j);
   }
 }
 for (const [x, z] of [
@@ -753,37 +792,106 @@ for (const [x, z, rot] of [
   cabinets.push([x, 0, z, 0.7, 1.51, 0.59, rot]);
   blocks.push({ x, z, w: 0.34, d: 0.34, h: 1.51 });
 }
-// Overhead travelling crane
+// Overhead travelling crane. Keep the columns clear of the turbine doorway.
+const gateZ = -3.65;
 for (let x of [-6, 6]) {
-  const post = solid(gold, x, 4.8, -6, 0.52, 9.6, 0.62);
-  post.geometry = cube.clone();
-  const uv = post.geometry.attributes.uv;
-  for (let i = 0; i < uv.count; i++)
-    uv.setXY(i, uv.getX(i) * 0.42, uv.getY(i) * 5);
+  solid(metal, x, 4.8, gateZ, 0.52, 9.6, 0.62);
+  for (const side of [-1, 1]) {
+    box(yard, dark, x, 1.37, gateZ + side * 0.314, 0.455, 1.72, 0.026);
+    for (const h of [0.81,1.31,1.81])
+      box(
+        yard,
+        paint,
+        x,
+        h,
+        gateZ + side * 0.332,
+        0.44,
+        0.215,
+        0.014,
+      );
+    for (const a of [-0.25, 0.25])
+      rod(
+        yard,
+        galvanized,
+        [x + a, 0.48, gateZ + side * 0.352],
+        [x + a, 0.54, gateZ + side * 0.352],
+        0.038,
+        6,
+      );
+  }
   for (const k of [-1, 1]) {
-    box(yard, metal, x + k * 0.255, 4.81, -6, 0.046, 9.62, 0.69);
+    box(yard, metal, x + k * 0.255, 4.81, gateZ, 0.046, 9.62, 0.69);
     for (let j = 0; j < 9; j++) {
       const y = 0.5 + j;
       rod(
         yard,
         dark,
-        [x + k * 0.184, y, -5.7],
-        [x + k * 0.184, y, -5.64],
+        [x + k * 0.184, y, gateZ + 0.3],
+        [x + k * 0.184, y, gateZ + 0.36],
         0.041,
         6,
       );
     }
   }
-  box(yard, metal, x, 0.21, -6, 0.68, 0.42, 0.75);
-  box(yard, paint, x, 0.45, -6, 0.71, 0.07, 0.79);
-  rod(yard, gold, [x, 6, -6], [x * 0.6, 9, -6], 0.2, 6);
+  box(yard, metal, x, 0.21, gateZ, 0.68, 0.42, 0.75);
+  box(yard, paint, x, 0.45, gateZ, 0.71, 0.07, 0.79);
+  rod(yard, metal, [x, 6, gateZ], [x * 0.6, 8.92, gateZ], 0.2, 6);
   for (let j = 0; j < 9; j++)
-    box(yard, dark, x, j + 0.5, -6, 0.56, 0.065, 0.66);
+    box(yard, dark, x, j + 0.5, gateZ, 0.57, 0.065, 0.66);
 }
-box(yard, dark, 0, 8.72, -4.1, 4.65, 0.85, 0.13);
-label("SECTOR   07", 0, 8.72, -4.02, 4.23, 0.68);
-label("02", -6.96, 3.32, 6.4, 3.2, 2.6, "#282a29", pi / 2);
-label("LOADING BAY", -6.95, 1.94, 6.4, 2.64, 0.38, "#282a29", pi / 2);
+// Tie the two rail beds together. The scanned crane spans the beds, with
+// a pair of steel saddles underneath each overhanging rail.
+for (const x of [-6, 6]) {
+  box(yard, metal, x, 8.35, gateZ, 0.45, 0.43, 4.36);
+  for (const sign of [-1, 1]) {
+    rod(
+      yard,
+      galvanized,
+      [x, 6.53, gateZ],
+      [x, 8.29, gateZ + sign * 1.83],
+      0.092,
+      10,
+    );
+    box(yard, paint, x, 8.57, gateZ + sign * 1.95, 0.63, 0.24, 0.34);
+    box(yard, metal, x + sign * 0.243, 7.42, gateZ, 0.11, 0.73, 0.68);
+    for (const dy of [-0.24, 0.24])
+      for (const dz of [-0.23, 0.23])
+        rod(
+          yard,
+          galvanized,
+          [x + sign * 0.29, 7.42 + dy, gateZ + dz],
+          [x + sign * 0.331, 7.42 + dy, gateZ + dz],
+          0.044,
+          6,
+        );
+  }
+  for (const dx of [-0.19, 0.19])
+    box(yard, metal, x + dx, 8.82, gateZ + 1.23, 0.082, 0.095, 2.4);
+}
+box(yard, metal, 0, 8.86, gateZ, 12.34, 0.31, 0.48);
+const front = gateZ + 2.35;
+for (const h of [8.52, 9.01])
+  box(yard, galvanized, 0, h, front, 12.3, 0.085, 0.14);
+for (let x = -6; x <= 6; x++) {
+  box(yard, metal, x, 8.76, front, 0.065, 0.51, 0.115);
+  if (x < 6) rod(yard, metal, [x, 8.52, front], [x + 1, 9.01, front], 0.034, 6);
+}
+for (const x of [-6, 6]) box(yard, metal, x, 8.76, front, 0.19, 0.59, 0.22);
+box(yard, dark, 0, 8.77, front + 0.15, 4.89, 1.02, 0.16);
+for (const s of [-1, 1]) {
+  box(yard, paint, s * 2.39, 8.77, front + 0.24, 0.076, 1.01, 0.035);
+  box(yard, galvanized, 0, 8.77 + s * 0.491, front + 0.24, 4.8, 0.044, 0.036);
+  for (const y of [8.39, 9.15])
+    rod(
+      yard,
+      galvanized,
+      [s * 2.253, y, front + 0.22],
+      [s * 2.253, y, front + 0.26],
+      0.03,
+      6,
+    );
+}
+label("SECTOR   07", 0, 8.77, front + 0.234, 4.12, 0.66);
 for (let i = -3; i <= 3; i++) {
   const z = 2.45 + i * 1.78;
   rod(yard, metal, [-6.89, 5.42, z], [-6.89, 5.57, z], 0.04);
@@ -791,28 +899,33 @@ for (let i = -3; i <= 3; i++) {
 }
 for (const y of [5.45, 5.59])
   rod(yard, metal, [-6.82, y, -3], [-6.82, y, 9.38], 0.056);
-for (let x of [-5.7, 5.7]) {
-  box(yard, metal, x, 10.4, -5.3, 1.25, 0.65, 0.24);
-  for (let i = -1; i <= 1; i++)
-    box(
-      yard,
-      new T.MeshStandardMaterial({
-        color: 0xf8efdb,
-        emissive: 0xffdb96,
-        emissiveIntensity: 3.4,
-      }),
-      x + 0.37 * i,
-      10.4,
-      -5.165,
-      0.33,
-      0.49,
-      0.03,
-    );
-}
+const gateLens = new T.MeshStandardMaterial({
+  color: 0xf8efdb,
+  emissive: 0xffdb96,
+  emissiveIntensity: 3.4,
+});
 for (const sign of [-1, 1]) {
-  box(yard, metal, sign * 6, 9.5, -6, 0.56, 0.41, 4.5);
+  const x = 6 * sign,
+    z = gateZ + 1.86;
+  box(yard, metal, x, 9.5, gateZ, 0.56, 0.41, 4.5);
   for (const k of [-1, 1])
-    rod(yard, metal, [sign * 6, 7.8, -6], [sign * 6, 9.42, -6 + 2 * k], 0.08);
+    rod(yard, metal, [x, 7.8, gateZ], [x, 9.42, gateZ + 2 * k], 0.08);
+  // Twin lamp yokes welded to the end of the crane rail.
+  box(yard, galvanized, x, 9.72, z, 0.97, 0.08, 0.23);
+  for (const k of [-1, 1]) {
+    box(yard, metal, x + k * 0.444, 9.96, z, 0.073, 0.51, 0.141);
+    rod(
+      yard,
+      galvanized,
+      [x + k * 0.44, 10.22, z],
+      [x + k * 0.44, 10.22, z + 0.19],
+      0.047,
+      8,
+    );
+  }
+  box(yard, metal, x, 10.22, z + 0.17, 1.25, 0.65, 0.24);
+  for (let i = -1; i <= 1; i++)
+    box(yard, gateLens, x + 0.37 * i, 10.22, z + 0.3, 0.33, 0.49, 0.03);
 }
 for (let i = 0; i < 4; i++) {
   let x = 5 + i * 3;
@@ -820,41 +933,72 @@ for (let i = 0; i < 4; i++) {
   for (let y = 12; y < 17 + (i % 2) * 4; y += 3)
     rod(yard, 0xad4433, [x, y, -30], [x, y + 1.5, -30], 1.02);
 }
-for (let z of [15, -3, -21]) {
-  const x = z === -3 ? -9 : 10;
+// Rough sheathing keeps backlit conductors legible. The generic painted
+// steel bump map gave sub-pixel sections a series of bright specular dots.
+const insulated = new T.MeshLambertMaterial({ color: 0x23252a });
+for (const z of [15, -3, -21, -39]) {
+  const x = z === -3 || z === -39 ? -9 : 10;
   const base = z === -3 ? 9 : 0;
-  rod(yard, metal, [x, base, z], [x, 12, z], 0.115);
-  if (!base) blocks.push({ x, z, w: 0.115, d: 0.115, h: 12 });
+  rod(yard, metal, [x, base, z], [x, 11.02, z], 0.115);
+  if (!base && z > -39) blocks.push({ x, z, w: 0.115, d: 0.115, h: 12 });
   box(yard, metal, x, 11, z, 3, 0.14, 0.18);
-  for (let k of [-1, 0, 1]) {
+  for (const sign of [-1, 1])
+    rod(yard, metal, [x, 10.36, z], [x + sign * 0.91, 11, z], 0.034, 6);
+  if(z===15){
+    for(let i=0;i<5;i++){
+      const y=5.24+i*1.14;
+      rod(yard,dark,[x,y,z],[x,y+.068,z],.143,9);
+      rod(yard,galvanized,[x,y+.025,z],[x,y+.047,z],.153,9);
+    }
+    for(const direction of [-1,1]){
+      // Cable stay and flood head below each end of the crossarm.
+      const u=x+direction*1.29;
+      box(yard,metal,u,10.856,z,.12,.32,.11);
+      const lamp=group(yard,u,10.67,z);
+      lamp.rotation.x=-.57;
+      lamp.rotation.y=-direction*.42;
+      box(lamp,dark,0,0,0,.331,.29,.19);
+      box(lamp,galvanized,0,0,-.099,.266,.197,.025);
+      for(const k of [-1,0,1]) box(lamp,dark,.097*k,0,.103,.015,.24,.052);
+      rod(yard,metal,[u,11,z],[x+direction,11.311,z],.023,6);
+    }
+  }
+  for (const k of [-1, 0, 1]) {
+    rod(yard, galvanized, [x + k, 11, z], [x + k, 11.38, z], 0.05, 8);
+    for (const y of [11.145, 11.238, 11.328])
+      rod(yard, insulated, [x + k, y, z], [x + k, y + 0.053, z], 0.097, 10);
+    if (z === -39) continue;
     const curve = new T.QuadraticBezierCurve3(
-      new V(x + k, 11, z),
-      new V(k, 6, z - 9),
-      new V(-x + k, 11, z - 18),
+      new V(x + k, 11.31, z),
+      new V(0.5 + k, 6 + 0.175 * k, z - 9),
+      new V(1 - x + k, 11.31, z - 18),
     );
-    mesh(yard, new T.TubeGeometry(curve, 28, 0.025, 5), dark, 0, 0, 0);
+    mesh(yard, new T.TubeGeometry(curve, 32, 0.035, 8), insulated, 0, 0, 0);
   }
 }
 for (let i = 0; i < 600; i++) {
   let x = Math.random() * 40 - 20,
     z = Math.random() * 45 - 22;
   if (Math.abs(x) < 3 && Math.random() < 0.8) continue;
+  const width = 0.02 + Math.random() * 0.1;
+  const depth = 0.085;
+  [x, z] = besideApronCover(x, z, Math.hypot(width, depth) * 0.5);
   box(
     yard,
     i % 2 ? 0x676461 : 0x454543,
     x,
     0.009,
     z,
-    0.02 + Math.random() * 0.1,
+    width,
     0.025,
-    0.085,
+    depth,
   ).rotation.y = i;
 }
 // Distant utility structures interrupt the roofline.
 for (const [x, z, h] of [
   [-9.8, 2, 9.08],
   [7.35, -8, 10.88],
-  [-10, -19, 10],
+  [-13.2, -19, 9.97],
 ]) {
   for (let i = 0; i < 3; i++) {
     const dx = x + i * 0.65;
@@ -869,56 +1013,10 @@ for (const [x, z, h] of [
   }
   box(yard, metal, x + 1, h + 0.35, z, 2.8, 0.72, 1.2);
 }
-for (let k = 0; k < 12; k++) {
-  const y = k * 1.85,
-    r = 1.35 - k * 0.085,
-    r2 = r - 0.085;
-  for (let s of [-1, 1]) {
-    rod(
-      yard,
-      metal,
-      [-18 + s * r, y, -31],
-      [-18 + s * r2, y + 1.85, -31],
-      0.074,
-    );
-    rod(
-      yard,
-      k > 7 ? 0xac4a36 : metal,
-      [-18 + s * r, y, -31],
-      [-18 - s * r2, y + 1.85, -31],
-      0.048,
-    );
-  }
-  if (k === 10 || k === 8) box(yard, metal, -18, y, -31, 5, 0.2, 0.23);
-}
-for (const x of [-20, -16])
-  mesh(
-    yard,
-    new T.TubeGeometry(
-      new T.QuadraticBezierCurve3(
-        new V(x, 18.5, -31),
-        new V(x + 18, 10, -30),
-        new V(x + 44, 20, -32),
-      ),
-      30,
-      0.034,
-      5,
-    ),
-    metal,
-    0,
-    0,
-    0,
-  );
+transmissionTower({ yard, box, rod, mesh, steel: galvanized, metal, dark });
 for (const z of [3, -7])
-  for (let i = -5; i <= 5; i++)
-    paintLine(i * 0.62, z, 0.32, 2.18, 0, true);
-for (const x of [-2.95, 2.95]) {
-  for (const z of [-14, 0, 14]) {
-    box(yard, metal, x, 0.014, z, 0.45, 0.02, 0.99);
-    for (let i = 0; i < 14; i++)
-      box(yard, 0x13171a, x, 0.027, z - 0.44 + i * 0.067, 0.39, 0.006, 0.039);
-  }
-}
+  for (let i = -5; i <= 5; i++) paintLine(i * 0.62, z, 0.32, 2.18, 0, true);
+serviceDrains({ yard, box, rod, metal, dark, sheet });
 for (const side of [-1, 1]) {
   for (let i = -3; i <= 3; i++) {
     const z = 18 + i * 0.42;
@@ -926,18 +1024,32 @@ for (const side of [-1, 1]) {
   }
 }
 refinery({ yard, box, rod, metal, gold, dark });
-turbine({ yard, box, solid, rod, surface, wall, metal, gold, label, blocks });
+turbine({ yard, box, solid, rod, surface, wall, metal, gold, blocks });
 footprints(blocks);
-tankFarm({ yard, box, rod, metal, dark, gold, surface, label });
-overgrowth(yard);
-markings(yard);
-siteWorks({ yard, box, rod, metal, dark, gold, paint, sheet, wall, label, surface });
-siteLabels(yard);
-serviceMarkings();
+tankFarm({ yard, box, rod, metal, dark, gold, galvanized, surface, label });
+markings({ yard, box, rod, mesh, metal, dark, galvanized });
+siteWorks({
+  yard,
+  box,
+  rod,
+  metal,
+  dark,
+  gold,
+  paint,
+  sheet,
+  wall,
+  label,
+  gateZ,
+  steel: galvanized,
+});
+siteLabels(yard,freightEdges);
+serviceMarkings(freightEdges);
 serviceBay({ yard, box, rod, metal, gold, sheet, wall });
 combine(yard);
-litter(world);
-interior(world);
+const updateLeaves=overgrowth(world, loader, detailMap("bark"));
+thaw(world, reflections);
+const updateVerge = margins(world, freightEdges, loader, litter(world));
+interior(world, metalWear, metalRelief, oxideMap);
 for (const mesh of yard.children) {
   if (mesh.material.transparent) mesh.castShadow = false;
   // Opaque architectural shells occlude the detailed yard and interiors.
@@ -948,19 +1060,14 @@ const reflect = puddles(world, renderer, road, reflections);
 const rubber = 0x12171b;
 let model;
 const props = group(world);
-const vehicles = [
-  [-29, 0, -19, 1.48, 2.52, 4.15, 0],
-  [4.25, 0, 12.55, 1.48, 2.52, 4.15, Math.PI / 2],
-  [-9.65, 0, 6.55, 1.42, 2.4, 4, 0],
-  [22.4, 0, -15.9, 1.4, 2.4, 4, Math.PI / 2],
-];
 const generators = [
   [-5.45, 0, 8.6, 1.75, 1.21, 1.08, 0.01],
   [7.6, 0, 1, 1.74, 1.2, 1.07, 0],
   [-4.5, 0, -13, 1.76, 1.2, 1.05, 0],
   [10.4, 0, -5.1, 1.75, 1.2, 1.05, 0],
 ];
-for (const [x, y, z, w, h, d, a] of [...vehicles, ...generators])
+blocks.push(...forkliftCollision(vehicles));
+for (const [x, , z, w, h, d, a] of generators)
   blocks.push({ x, z, w: a > 1 ? d / 2 : w / 2, d: a > 1 ? w / 2 : d / 2, h });
 const weeds = [];
 for (let j = 0; j < 48; j++) {
@@ -969,6 +1076,7 @@ for (let j = 0; j < 48; j++) {
   weeds.push([25.74 + Math.random() * 0.22, -0.014, z, 0.5, h, 0.53, j * 1.7]);
 }
 for (const b of blocks) {
+  if (b.minY || b.walkable) continue;
   if (
     (Math.abs(b.x + 13) < 6 && Math.abs(b.z - 3) < 6.5) ||
     (Math.abs(b.x - 13) < 6.5 && Math.abs(b.z + 7) < 6)
@@ -991,40 +1099,49 @@ for (const b of blocks) {
 
 const cast = new T.Scene();
 world.add(cast);
+const localCaster = playerBody(cast);
 let refreshSun, cull;
 const pool = [];
 let foes = pool;
 function soldier(x, z) {
   const root = group(cast, x, 0, z),
-    body = group(root);
-  const animate = createActor(root, foes.length, body);
-  animate(0, false);
-  // Share buffers and materials with the close-up model, but keep the
-  // animated hands and the first-person sight out of the world scene.
-  const prop = viewAssets().rig.getObjectByName("Gun_scarl").clone();
-  prop.getObjectByName("MuzzleSocket").clear();
-  prop.scale.setScalar(0.54);
-  prop.rotation.y = pi;
-  prop.position.set(0, 0, 0);
-  prop.traverse((o) => {
-    if (!o.isMesh) return;
-    o.frustumCulled = true;
-    o.raycast = () => {};
-  });
+    rig = group(root),
+    body = group(rig);
+  const animate = createActor(rig, foes.length, body);
+  const prop = weaponProp("scarl");
   body.add(prop);
-
-  const spark = actorFlash(body, prop);
-  foes.push({ root, body, animate, spark, prop, x, z, idx: foes.length });
+  animate.equip(viewAssets().rig, prop);
+  animate(0);
+  const spark = actorFlash(body, prop, animate.spill, (muzzle, eye, art) =>
+    gunLight.burst(muzzle, eye, art, blocks, camera.position),
+  );
+  foes.push({ root, rig, body, animate, spark, prop, x, z, idx: foes.length });
 }
 function populate() {
+  const finish = (name, material) => {
+    if (name === "concrete_road_barrier_02")
+      propFinish(name, material, applyMoss);
+    else if (
+      [
+        "overhead_crane",
+        "portable_generator",
+        "exterior_aircon_unit",
+        "utility_box_01",
+        "utility_box_02",
+      ].includes(name)
+    )
+      machineryFinish(name, material, metalWear, metalRelief);
+  };
+  const placeModels = (parent, name, rows, oxide) =>
+    placeAsset(parent, name, rows, oxide, finish);
   for (const [name, transforms] of Object.entries(scenery))
     placeModels(props, name, transforms);
-  placeModels(props, "forklift", vehicles, paint.map);
+  placeModels(props, "forklift", vehicles, oxideMap);
   placeModels(props, "portable_generator", generators);
-  placeModels(props, "overhead_crane", [[0, 5.7, -6, 13.8, 5, 4.3, 0]]);
+  placeModels(props, "overhead_crane", [[0, 5.7, gateZ, 13.8, 5, 4.3, 0]]);
   placeModels(props, "exterior_aircon_unit", [
     [-6.64, 3.52, 8.4, 1.84, 1, 0.52, Math.PI / 2],
-    [6.2, 3.5, -3.14, 2, 1, 0.55, -Math.PI / 2],
+    [6.2, 3.5, -2.19, 2, 1, 0.55, -Math.PI / 2],
     [-3, 4.5, -14.72, 2, 1, 0.55, 0],
   ]);
   const greenery = group(world);
@@ -1034,8 +1151,8 @@ function populate() {
   });
 
   placeModels(props, "concrete_road_barrier_02", barriers);
-  placeModels(props, "wooden_crate_01", crates);
-  placeModels(props, "Barrel_01", drums);
+
+  placeModels(props, "Barrel_01", drums, oxideMap);
   placeModels(props, "utility_box_01", cabinets);
   [
     [-1.45, 4],
@@ -1088,6 +1205,12 @@ const shade = new T.MeshBasicMaterial({
   depthWrite: false,
   color: 0x10151a,
 });
+// The floating point origin used for hit tests stays on the simulation
+// plane. Only the visual rig follows the raised slab through the thresholds.
+function slabHeight(x, z) {
+  const edge = Math.min(6 - Math.abs(x + 13), 6.5 - Math.abs(z - 3));
+  return 0.0355 * T.MathUtils.smoothstep(edge, -0.15, 0.15);
+}
 function hallAt(x, z) {
   return (
     (Math.abs(x + 13) < 6 && Math.abs(z - 3) < 6.5) ||
@@ -1100,7 +1223,7 @@ function contact(p, x, z, w, d) {
     new T.PlaneGeometry(w, d),
     shade,
     x,
-    hallAt(x, z) ? 0.046 : 0.017,
+    slabHeight(x, z) + 0.017,
     z,
   );
   o.rotation.x = -pi / 2;
@@ -1108,11 +1231,12 @@ function contact(p, x, z, w, d) {
 }
 const floorShadows = group(world);
 for (const b of blocks)
-  contact(floorShadows, b.x, b.z, b.w * 2.7 + 1.5, b.d * 2.7 + 1.5);
+  if (!b.minY && !b.walkable)
+    contact(floorShadows, b.x, b.z, b.w * 2.7 + 1.5, b.d * 2.7 + 1.5);
 combine(floorShadows);
 floorShadows.children[0].castShadow = false;
 function addShadows() {
-  for (const f of foes) {
+  for (const f of [...foes, localCaster]) {
     f.shadow = group(world);
     contact(f.shadow, 0, 0, 1.55, 0.97);
   }
@@ -1123,41 +1247,9 @@ for (const m of mats.values()) {
   m.bumpMap = wear;
   m.bumpScale = 0.004;
 }
-// Layer coherent rock folds over the ridgeline. Keep the base behind
-// the boundary and carry the same strata from the foot to the crest.
-const rock = new ImprovedNoise();
-const peaks = new T.PlaneGeometry(190, 35, 390, 80),
-  verts = peaks.attributes.position;
-for (let i = 0; i < verts.count; i++) {
-  const x = verts.getX(i),
-    e = (verts.getY(i) + 17.5) / 35;
-  const h = 20 + 7 * Math.sin(x * 0.093) + 6 * rock.noise(x * 0.12, 3, 0.5);
-  const y = h * e;
-  const fold = x + y * 0.28;
-  const ridge =
-    5 * rock.noise(fold * 0.13, y * 0.08, 2.4) +
-    1.6 * rock.noise(fold * 0.37, y * 0.21, 0.8) +
-    0.52 * rock.noise(x * 1.3, y * 0.74, 4.3);
-  verts.setXYZ(i, x, y + ridge * 0.42 - 3, -37 - 19 * e + ridge);
-}
-peaks.computeVertexNormals();
-const granite = texture("ridge/rock");
-const relief = texture("ridge/relief", 1, true);
-relief.repeat.set(16, 3);
-granite.repeat.set(16, 3);
-mesh(
-  world,
-  peaks,
-  new T.MeshStandardMaterial({
-    color: 0x8896ac,
-    normalMap: relief,
-    map: granite,
-    roughness: 1,
-  }),
-  0,
-  0,
-  0,
-);
+const updateMist = ridgeline(world, loader);
+stormFront(world,loader);
+const updateGantry = installGantry(world, metalWear, metalRelief, oxideMap);
 
 const routes = [
   [-26, 1],
@@ -1179,7 +1271,7 @@ const routes = [
 ];
 let drawOverview = overview($("overview"), blocks);
 let field = makeField(open);
-const impacts = createImpacts(world);
+const impacts = createImpacts(world, [wall, road]);
 let shots = 0,
   hits = 0,
   criticals = 0,
@@ -1208,6 +1300,8 @@ let active = false,
   fire,
   cool,
   loading,
+  loadingCount = 0,
+  loadingTotal = 1.85,
   kick,
   zoom,
   elapsed,
@@ -1248,22 +1342,13 @@ function flashOrigin(f) {
     .getObjectByName("MuzzleSocket")
     .getWorldPosition(new T.Vector3());
 }
-function remoteKit(f, art) {
-  if (f.prop.name === "Gun_" + art) return;
-  const rig = viewAssets(art).rig;
-  const source = rig.getObjectByName("MuzzleSocket").parent;
-  const mesh = source.clone();
-  mesh.name = "Gun_" + art;
-  mesh.getObjectByName("MuzzleSocket").clear();
-  mesh.scale.setScalar(0.54);
-  mesh.rotation.y = pi;
-  mesh.traverse((o) => {
-    if (o.isMesh) o.raycast = () => {};
-  });
-  f.prop.removeFromParent();
-  f.prop = mesh;
-  f.spark.attach(mesh);
-  f.body.add(mesh);
+// Check the opponent's position against the viewport, using the existing
+// sight line. A radar contact behind a wall must never give away a player.
+const sightPoint = new V();
+function visibleHostile(f) {
+  if (!f.team || !f.clear || f.vacant || f.hp <= 0) return false;
+  const { x, y, z } = sightPoint.set(f.p.x, f.p.eye, f.p.z).project(camera);
+  return Math.abs(x) <= 1 && Math.abs(y) <= 1 && Math.abs(z) <= 1;
 }
 function deployBot(f) {
   f.vacant = false;
@@ -1275,6 +1360,7 @@ function deployBot(f) {
   f.p.eye = 1.43;
   f.p.id = f.idx;
   f.spotted = false;
+  f.clear = false;
   f.revealedUntil = 0;
   f.lean = 0;
   f.poseTime = 0;
@@ -1286,6 +1372,7 @@ function deployBot(f) {
   f.root.rotation.set(0, f.yaw, 0);
   f.root.visible = f.body.visible = true;
   f.spark.clear();
+  f.weaponTime = 1;
   f.animate(0, false);
 }
 // The active counters stay in the simulation. Only the stowed slot needs a snapshot.
@@ -1298,15 +1385,58 @@ let weapon,
   swapTime = 0;
 const lowerDuration = 0.16,
   drawDuration = 0.32;
+const fittings = fieldKit(applyFittings, closeKit);
+const loadoutCode = () => fittings.get(operator) + variants * fittings.get(operator.secondary);
+function localKit(index) {
+  const stock = index ? operator.secondary : operator;
+  return fitKit(stock, fittings.get(stock));
+}
+function applyFittings(code) {
+  // Keep the action, ammunition, motion and shot clock intact when fitting
+  // a part. The actual equipped gun stays in the player's hands.
+  weapon = localKit(slot);
+  model.fit(code);
+  if (network) network.build = loadoutCode();
+  else cool = Math.max(cool, 0.22);
+  rec.event("fit", undefined, { slot, build: loadoutCode() });
+  sounds.handling(weapon,"ready");
+}
+let lockAfterKit = false, recoverLock = false;
+function openKit(pad = false) {
+  if (!active || respawn || !hp || keys.Tab || motion.vault || loading || swapTime ||
+      (network && network.latest?.state.build === undefined)) return;
+  // Keep the walk input live while the other hand works on the weapon.
+  keys = Object.fromEntries(Object.entries(keys).filter(([code]) => kitMovement(code)));
+  fire = aim = false;
+  zoom = scopeFocus = queuedShot = 0;
+  motion.release();
+  network?.release();
+  lockAfterKit = !!document.pointerLockElement;
+  fittings.open(weapon, pad);
+  if (lockAfterKit && !pad) document.exitPointerLock();
+  sounds.handling(weapon,"stow");
+  rec.event("fieldKit");
+}
+function closeKit() {
+  if (!fittings.active) return;
+  fittings.hide(false);
+  sounds.handling(weapon,"draw");
+  rec.event("returnToPlay");
+  if (lockAfterKit && !document.pointerLockElement) {
+    recoverLock = true;
+    document.body.requestPointerLock()?.catch(() => {});
+  }
+}
 function equip(index) {
   scopeFocus = burstCount = 0;
   lastShot = -Infinity;
   slot = index;
-  weapon = slot ? operator.secondary : operator;
+  weapon = network ? network.player.kits[slot] : localKit(slot);
   const id = kits.findIndex((k) => k.art === weapon.art);
   model = models[id];
   models.forEach((m) => m.show(m === model));
   model.reset();
+  model.fit(weapon.fittings);
   $("profile").innerHTML = weaponProfile(id);
   $("model").textContent =
     slot + 1 + "  /  " + weapon.weapon + "  ·  " + weapon.mode;
@@ -1318,7 +1448,7 @@ function resetLoadout() {
   equip(trial?.sidearm ? 1 : 0);
   ammo = weapon.mag;
   reserve = weapon.mag * (slot ? 2 : 5);
-  const backup = slot ? operator : operator.secondary;
+  const backup = localKit(1 - slot);
   stowed = {
     item: backup,
     ammo: backup.mag,
@@ -1326,6 +1456,7 @@ function resetLoadout() {
   };
 }
 function switchSlot(next) {
+  if (fittings.active) return;
   if (network) {
     if (!respawn && !keys.Tab) network.key(next ? "Digit2" : "Digit1");
     return;
@@ -1343,7 +1474,7 @@ function switchSlot(next) {
   fire = false;
   swapTime = lowerDuration + drawDuration;
   sounds.cancelReload();
-  sounds.foley("cloth", 0.65);
+  sounds.handling(weapon, "stow");
 }
 function advanceSwap(dt) {
   if (!swapTime) return;
@@ -1357,7 +1488,7 @@ function advanceSwap(dt) {
     stowed = old;
     zoom = kick = recovery = 0;
     model.deploy();
-    sounds.play(14, 0.36, 1.12);
+    sounds.handling(weapon, "draw");
   }
 }
 let recordLife = 0;
@@ -1396,12 +1527,7 @@ const originalBlocks = blocks.length;
 const baseFog = world.fog.density;
 function addCover(parent, cover) {
   if (!cover.length) return;
-  const boxes = cover.flatMap(({ x, z }) =>
-    [0, 0.67].flatMap((y) =>
-      [-1, 1].map((side) => [x, y, z + side * 0.335, 1.34, 0.67, 0.67, 0]),
-    ),
-  );
-  placeModels(parent, "wooden_crate_01", boxes);
+  freight.preview(parent, cover);
   parent.updateMatrixWorld(true);
 }
 function setLayout(map) {
@@ -1455,8 +1581,8 @@ function tuneTrial(data) {
     resetLoadout();
     model.deploy();
   } else {
-    weapon = slot ? operator.secondary : operator;
-    stowed.item = slot ? operator : operator.secondary;
+    weapon = localKit(slot);
+    stowed.item = localKit(1 - slot);
   }
   pausedFrame = false;
 }
@@ -1478,6 +1604,9 @@ function setOperator() {
     operator.name + " <small>" + operator.role + "</small>";
 }
 function reset(boot = false) {
+  gunLight.clear();
+  fittings.hide(true);
+  recoverLock = false;
   lastCountdown = 0;
   setOperator();
   match =
@@ -1551,6 +1680,7 @@ function reset(boot = false) {
         hz: "variable",
         worldHz: 20,
         operator: options.operator,
+        build: loadoutCode(),
         difficulty: options.difficulty,
         limit: match?.limit ?? options.limit,
         duration: match?.duration ?? options.limit,
@@ -1670,6 +1800,8 @@ function finish(won, shot = null) {
   }
 }
 function pause() {
+  fittings.hide(true);
+  recoverLock = false;
   rec.pause();
   pausedFrame = false;
   if (document.pointerLockElement) document.exitPointerLock();
@@ -1736,18 +1868,23 @@ $("play").onclick = () => {
     master = audio.createGain();
     master.gain.value = +$("vol").value / 100;
     master.connect(audio.destination);
-    sounds = foley(audio, master, (kind, id, pan, gain) => {
-      if (rec.active)
-        rec.event(
-          kind,
-          id == null
-            ? (network?.latest?.id ?? -1)
-            : network
-              ? foes[id]?.recordId
-              : id,
-          { pan, gain },
-        );
-    });
+    sounds = foley(
+      audio,
+      master,
+      (kind, id, pan, gain) => {
+        if (rec.active)
+          rec.event(
+            kind,
+            id == null
+              ? (network?.latest?.id ?? -1)
+              : network
+                ? foes[id]?.recordId
+                : id,
+            { pan, gain },
+          );
+      },
+      () => shotReflections(pos, yaw, blocks),
+    );
   }
   if (!elapsed) {
     sounds.reset();
@@ -1768,14 +1905,15 @@ $("play").onclick = () => {
         $("kicker").textContent =
           "Local server offline · Run npm run server and retry";
       },
-      party?.playing ? party.bridge() : null,
+      party?.playing ? party.bridge() : labRoom?.(options.operator),
       {
         consent,
-        frame: (f) => rec.snapshot(f, sceneMap()),
+        frame: (f, checkpoint) => rec.snapshot(f, sceneMap(), checkpoint),
         input: (i) =>
           rec.input(keys, i.yaw, i.pitch, aim, fire, slot, 1 / 60, i),
       },
     );
+    network.build = loadoutCode();
   }
   active = true;
   $("start").style.display = "none";
@@ -1783,13 +1921,16 @@ $("play").onclick = () => {
   document.body.requestPointerLock()?.catch(() => {});
 };
 document.onpointerlockchange = () => {
-  if (!document.pointerLockElement && active) pause();
+  if (document.pointerLockElement) {
+    recoverLock = false;
+    if (fittings.active) document.exitPointerLock();
+  } else if (active && !fittings.active && !recoverLock) pause();
 };
 onblur = () => {
   if (active) pause();
 };
 onmousemove = (e) => {
-  if (active && !respawn && !keys.Tab) {
+  if (active && !fittings.active && !respawn && !keys.Tab) {
     rec.mouse(e.movementX, e.movementY);
     model.look(e.movementX, e.movementY);
     yaw -=
@@ -1810,18 +1951,30 @@ onmousemove = (e) => {
 };
 oncontextmenu = (e) => e.preventDefault();
 onmousedown = (e) => {
+  if (fittings.active) return;
+  if (recoverLock && active && e.isTrusted && !document.pointerLockElement) {
+    document.body.requestPointerLock()?.catch(()=>{});
+    return;
+  }
   if (active && !respawn && !keys.Tab && [0, 2].includes(e.button))
     rec.edge(e.button ? "aim" : "fire", true);
   if (active && !respawn && !keys.Tab) {
     if (!e.button) {
       fire = true;
-      if (network) network.tap = 1;
+      // Remember a quick tap during the short lift back to the sight line.
+      // Neither prediction nor solo play should fire across the screen.
+      if (fittings.returning) queuedShot = 0.14;
+      else if (network) network.tap = 1;
       else queuedShot = 0.14;
     }
-    if (e.button === 2) aim = true;
+    if (e.button === 2) {
+      if (!aim && !network && loading && ammo) stopTopUp();
+      aim = true;
+    }
   }
 };
 onmouseup = (e) => {
+  if (fittings.active) return;
   if (active && [0, 2].includes(e.button))
     rec.edge(e.button ? "aim" : "fire", false);
   if (!e.button) fire = false;
@@ -1830,13 +1983,20 @@ onmouseup = (e) => {
 window.addEventListener(
   "wheel",
   (e) => {
-    if (!active || !e.deltaY) return;
+    if (!active || fittings.active || !e.deltaY) return;
     e.preventDefault();
     switchSlot(1 - slot);
   },
   { passive: false },
 );
+const kitMovement = (code) => /^(Key[WASD]|stick[XZ])$/.test(code);
 onkeydown = (e) => {
+  if (fittings.active && !kitMovement(e.code)) return fittings.key(e);
+  if (active && e.code === "KeyB" && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    e.preventDefault();
+    if (!e.repeat) openKit();
+    return;
+  }
   if (
     localTools &&
     editor &&
@@ -1875,7 +2035,19 @@ onkeydown = (e) => {
     else motion.press(e.code);
   }
   if (e.code === "Space" || e.code === "ControlLeft") e.preventDefault();
-  if (active && !respawn && e.code === "KeyR") reload();
+  if (
+    !respawn &&
+    !e.repeat &&
+    !swapTime &&
+    !aim &&
+    !loading &&
+    e.code === "KeyI"
+  )
+    model.inspect();
+  if (!network && !respawn && !e.repeat && e.code === "KeyR") {
+    if (loading) stopTopUp();
+    else reload();
+  }
   if (active && e.code === "Escape") pause();
   if (
     !network &&
@@ -1899,9 +2071,15 @@ onkeydown = (e) => {
   }
 };
 onkeyup = (e) => {
+  if (fittings.active && !kitMovement(e.code)) return;
   if (active) rec.edge(e.code, false);
   keys[e.code] = false;
 };
+function stopTopUp() {
+  if (weapon.art !== "shotgun") return;
+  ({ loading, queued: queuedShot, cool } =
+    advanceReload(weapon, loadingCount, loading, 0, ammo, queuedShot, cool, true));
+}
 function reload() {
   if (
     !swapTime &&
@@ -1911,15 +2089,13 @@ function reload() {
     !loading &&
     !motion.vault
   ) {
-    loading = 1.85;
-    sounds.reload();
+    loadingCount = Math.min(reserve, weapon.mag - ammo);
+    loadingTotal = reloadDuration(weapon, loadingCount);
+    loading = loadingTotal;
   }
 }
 function open(x, z, r, above = 0) {
-  return !blocks.some(
-    (b) =>
-      b.h > above && Math.abs(x - b.x) < r + b.w && Math.abs(z - b.z) < r + b.d,
-  );
+  return traversable(blocks, x, z, r, above);
 }
 function shoot() {
   if (!ammo) {
@@ -1941,13 +2117,13 @@ function shoot() {
   kick = Math.min(0.085, 0.032 + profile.kick * 1.5);
   model.fire();
   recovery = Math.min(0.054, recovery + profile.kick * (1.35 - 0.45 * zoom));
-  sounds.shot(weapon.sample, profile.pellets > 1);
-  tone(131, 0.16, 0.105);
+  sounds.shot(weapon);
   const targets = foes.filter((f) => f.hp > 0 && f.team);
   const bodies = targets.map((f) => f.root);
   const scenery = [yard, props];
   const struck = new Map();
-  let surface;
+  let surface,
+    marks = 0;
   pattern(profile, radius, (x, y) => {
     // Camera-local slopes make dispersion independent of FOV and aspect.
     ray.ray.origin.copy(camera.position);
@@ -1956,13 +2132,16 @@ function shoot() {
       .normalize()
       .applyQuaternion(camera.quaternion);
     const hit = ray.intersectObjects(bodies, true)[0];
-    // Resolve just one environment decal per shot. For the other samples
-    // only test cover up to the nearest actor, skipping empty rays entirely.
-    if (!hit && surface) return;
+    // Limit expensive scene queries for a shotgun blast. Actor occlusion
+    // remains authoritative for every pellet.
+    if (!hit && marks >= 3) return;
     ray.far = hit?.distance ?? Infinity;
     const cover = ray.intersectObjects(scenery, true)[0];
     ray.far = Infinity;
-    if (cover) surface ??= cover;
+    if (cover && marks < 3) {
+      surface ??= cover;
+      impacts.hit(cover, marks++ > 0);
+    }
     if (!hit || cover) return;
     const f = targets.find((f) => f.root.getObjectById(hit.object.id));
     const critical = hit.point.y > f.root.position.y + 1.52;
@@ -1976,7 +2155,6 @@ function shoot() {
     struck.set(f, tally);
   });
   if (surface) {
-    impacts.hit(surface);
     if (!struck.size)
       sounds.play(
         surface.object.material === wall ? 6 : 5,
@@ -2073,6 +2251,7 @@ function onlineUpdate(dt) {
       : frame.game.owner,
   });
   hp = current.hp;
+  if (!hp) closeKit();
   respawn = hp ? 0 : Math.max(0.01, 3 - current.death);
   human.stats = { ...current.stats };
   score = human.stats.kills;
@@ -2093,19 +2272,39 @@ function onlineUpdate(dt) {
     $("connection").classList.toggle("slow", ping > 150 || loss > 0);
   }
   if (hp) {
-    net.advance(dt, keys, yaw, pitch, aim, fire, sounds, (shot) => {
-      model.fire();
-      sounds.shot(shot.kit.sample, shot.kit.profile.pellets > 1);
-      tone(131, 0.16, 0.105);
-    });
+    if (queuedShot && !fittings.returning) {
+      net.tap = 1;
+      queuedShot = 0;
+    }
+    net.advance(
+      dt,
+      keys,
+      yaw,
+      pitch,
+      aim,
+      fire && !fittings.returning,
+      sounds,
+      (shot) => {
+        lastShot = elapsed;
+        model.fire();
+        sounds.shot(shot.kit);
+      },
+      model.inspectionPhase,
+    );
   } else {
     fire = aim = false;
+    queuedShot = 0;
     net.release();
   }
   if (slot !== player.slot) {
+    closeKit();
     equip(player.slot);
     model.deploy();
-    sounds.play(14, 0.36, 1.12);
+    sounds.handling(weapon, "draw");
+  }
+  if (!fittings.active && weapon !== player.kits[player.slot]) {
+    weapon = player.kits[player.slot];
+    model.fit(weapon.fittings);
   }
   ammo = player.ammo[slot];
   reserve = player.reserve[slot];
@@ -2115,6 +2314,10 @@ function onlineUpdate(dt) {
     reserve: player.reserve[1 - slot],
   };
   loading = player.loading;
+  if (loading) {
+    loadingCount = player.loadingCount;
+    loadingTotal = player.loadingDuration;
+  }
   swapTime = player.swap;
   zoom = hp ? player.zoom : 0;
   kick = player.kick;
@@ -2175,6 +2378,7 @@ function onlineUpdate(dt) {
     f.root.visible = remote.death < 2.9;
     f.body.visible = remote.hp > 0 || remote.death < 0.18;
     f.spark.tick(dt);
+    f.weaponTime = Math.min(1, (f.weaponTime ?? 1) + dt);
     const dx = resetPose ? 0 : v.x - p.x,
       dz = resetPose ? 0 : v.z - p.z;
     p.set(v.x, v.y, v.z);
@@ -2185,8 +2389,12 @@ function onlineUpdate(dt) {
       s = Math.sin(angle);
     f.yaw = angle;
     f.root.rotation.set(0, angle, 0);
-    const kit = roster[remote.operator];
-    remoteKit(f, kit ? (remote.slot ? kit.secondary : kit).art : "scarl");
+    const kit = roster[v.operator];
+    const held = (v.slot ? kit?.secondary : kit) ?? roster[0];
+    const reloadAt = v.loading
+      ? 1 - v.loading / reloadDuration(held, v.reloadMotion?.shells ?? held.mag)
+      : 0;
+    remoteKit(f, held.art, v.fittings);
     f.stagger = Math.max(0, f.stagger - dt);
     f.animate(
       dt,
@@ -2201,9 +2409,12 @@ function onlineUpdate(dt) {
       v.pitch,
       v.low,
       v.prone,
+      reloadAt,
+      f.weaponTime,
+      v.reloadMotion,
+      v.inspect,
+      v.slideOpen,
     );
-    if (remote.loading)
-      f.body.rotation.x += 0.55 * Math.sin((Math.PI * remote.loading) / 1.85);
     const x = p.x - pos.x,
       z = p.z - pos.z,
       d = Math.hypot(x, z),
@@ -2215,6 +2426,18 @@ function onlineUpdate(dt) {
       !f.team ||
       elapsed < f.revealedUntil ||
       (seen && x * Math.sin(yaw) + z * Math.cos(yaw) < -d * 0.72);
+    if (remote.hp && v.loading && !resetPose) {
+      if (d < 13)
+        reloadCues(
+          held,
+          f.reloadAt ?? 0,
+          reloadAt,
+          v.reloadMotion?.shells ?? held.mag,
+          v.reloadMotion?.chamber ?? true,
+          (event, gain) => sounds.nearbyHandling(held, event, f, gain),
+        );
+      f.reloadAt = Math.max(f.reloadAt ?? 0, reloadAt);
+    } else f.reloadAt = reloadAt;
     if (remote.hp && speed > 0.15)
       sounds.enemyStep(f.idx, Math.hypot(dx, dz), d, f.pan, seen, p, speed);
   }
@@ -2241,9 +2464,16 @@ function onlineUpdate(dt) {
     }
     if (event.kind === "shot") {
       if (from) {
+        from.weaponTime = 0;
         from.spark.trigger();
         from.revealedUntil = elapsed + 1.15;
-        sounds.other(from.distance, from.clear, from.idx, from.pan);
+        sounds.other(
+          from.distance,
+          from.clear,
+          from.idx,
+          from.pan,
+          from.prop.name.slice(4),
+        );
       }
     } else if (!target) {
       playerHitSound(event.dead);
@@ -2353,12 +2583,11 @@ function update(dt) {
     blood = Math.max(0, blood - dt * 0.7);
     feedback -= dt;
     if (elapsed - lastHit > 4) hp = Math.min(operator.hp, hp + 18 * dt);
-    if (loading && (loading -= dt) <= 0) {
-      let q = Math.min(reserve, weapon.mag - ammo);
-      if (!trial?.range) reserve -= q;
-      ammo += q;
-      loading = 0;
-      tone(2400, 0.13, 0.25, true);
+    if (loading) {
+      const step = advanceReload(weapon, loadingCount, loading, dt, ammo, queuedShot, cool);
+      ({ loading, queued: queuedShot, cool } = step);
+      if (!trial?.range) reserve -= step.put;
+      ammo += step.put;
     }
     zoom = T.MathUtils.damp(
       zoom,
@@ -2404,19 +2633,21 @@ function update(dt) {
     camera.updateMatrixWorld();
     if (
       ((fire && weapon.mode === "Auto") || queuedShot > 0) &&
+      !fittings.returning &&
       !loading &&
       !swapTime &&
       !motion.vault &&
       cool <= 0
     )
       shoot();
-    queuedShot = Math.max(0, queuedShot - dt);
+    if (!fittings.returning) queuedShot = Math.max(0, queuedShot - dt);
     if (!active) return;
   }
   pos.eye = pos.y;
   for (const f of foes) {
     const p = f.root.position;
     f.spark.tick(dt);
+    f.weaponTime = Math.min(1, (f.weaponTime ?? 1) + dt);
 
     if (dt <= 0) continue;
     if (f.hp <= 0) {
@@ -2458,6 +2689,7 @@ function update(dt) {
       z = pos.z - p.z,
       d = Math.hypot(x, z),
       seen = clearPath(p, pos, blocks);
+    f.clear = seen;
     const facing = f.root.rotation.y;
     const vx = (p.x - previousX) / Math.max(0.001, dt),
       vz = (p.z - previousZ) / Math.max(0.001, dt);
@@ -2475,6 +2707,11 @@ function update(dt) {
         gap,
         plan.mode === "patrol",
         f.lean,
+        0,
+        0,
+        0,
+        0,
+        action ? 0 : f.weaponTime,
       );
       f.poseTime = 0;
     }
@@ -2496,7 +2733,7 @@ function update(dt) {
       (hp > 0 && seen && -x * Math.sin(yaw) - z * Math.cos(yaw) < -d * 0.72);
     if (action) {
       f.spark.trigger();
-      f.body.position.z -= 0.045;
+      f.weaponTime = 0;
       sounds.other(
         d,
         seen,
@@ -2521,6 +2758,7 @@ function update(dt) {
         blood = 0.85;
         if (hp <= 0) {
           hp = 0;
+          closeKit();
           if (!match) {
             finish(false, {
               start: flashOrigin(f),
@@ -2692,8 +2930,9 @@ function hud(now) {
     !respawn
   );
   $("cross").style.opacity =
+    (1 - model.inspecting) *
     (1 - motion.vaultWeight) *
-    (weapon.scoped && zoom > 0.84 ? 0 : 1 - zoom) *
+    (weapon.scoped && zoom > 0.62 ? 0 : 1 - zoom) *
     (1 - motion.run * 0.87) *
     (loading ? 0.2 : 1);
   $("cross").style.transform =
@@ -2736,7 +2975,7 @@ function hud(now) {
   );
   $("reload").style.setProperty(
     "--progress",
-    loading ? 100 * (1 - loading / 1.85) + "%" : "0%",
+    loading ? 100 * (1 - loading / loadingTotal) + "%" : "0%",
   );
   const zone = $("zone").textContent;
   if (tapeYaw !== yaw || tapeZone !== zone) {
@@ -2853,6 +3092,8 @@ let last = performance.now(),
   bank = 0,
   lastYaw = 0;
 const pollController = controller({
+  field: fittings,
+  openKit,
   key(code, down) {
     const event = { code, repeat: false, preventDefault() {} };
     if (down) window.onkeydown(event);
@@ -2894,8 +3135,11 @@ function frame(now) {
     requestAnimationFrame(frame);
     return;
   }
+  gunLight.tick(finale ? dt * .22 : dt);
   if (active) update(dt);
+  const display = fittings.tick(dt);
   if (finale) {
+    localCaster.root.visible = localCaster.shadow.visible = false;
     const replayDelta = Math.min(0.16, Math.max(0.001, wallDelta));
     // The normal actor update is suspended in this camera.
     for (const f of foes) f.spark.tick(replayDelta * 0.22);
@@ -2910,7 +3154,6 @@ function frame(now) {
       lens,
       now * 0.001,
       +$("quality").value > 1,
-      !!hallAt(lens.position.x, lens.position.z),
       0,
       dt,
     );
@@ -2953,63 +3196,113 @@ function frame(now) {
     motion.fov * (1 - zoom) +
     lens * 7;
   camera.updateProjectionMatrix();
+  camera.updateMatrixWorld();
   model.update({
+    display,
+    overrun: fittings.overrun,
+    aspect: view.aspect,
     dt: active ? dt : 0,
+    danger: !!respawn || blood > 0.12 || keys.Tab || fire || aim || fittings.active,
+    inSight: active && !trial?.range && foes.some(visibleHostile),
     zoom,
     kick,
     loading,
+    ammo,
+    reserve,
+    loadingCount,
     lower: Math.max(0, (swapTime - drawDuration) / lowerDuration),
     stowing: swapTime > drawDuration,
     motion,
     time: elapsed,
-    room,
     yaw,
     pitch,
   });
+  localCaster.shadow.visible = !!(hp > 0 && !respawn && !ended && cast.visible);
+  if (localCaster.shadow.visible) {
+    const { x, z } = motion.body;
+    const floor = slabHeight(x, z);
+    localCaster.update(
+      dt, trial?.index ?? options.operator, motion, yaw, pitch, angular,
+      floor, weapon, Math.min(1, elapsed - lastShot), model.inspectionPhase, ammo, loadingCount,
+      loading ? 1 - loading / loadingTotal : 0,
+    );
+    localCaster.shadow.position.set(x, floor, z);
+    localCaster.shadow.rotation.y = yaw;
+    localCaster.shadow.scale.z = 1 + 1.5 * motion.proneWeight;
+    localCaster.shadow.visible = motion.height < 0.16;
+  } else localCaster.root.visible = false;
   for (const f of foes) {
     f.shadow.position.copy(f.root.position);
-    f.shadow.position.y = hallAt(f.root.position.x, f.root.position.z)
-      ? 0.031
-      : 0;
+    f.shadow.position.y = f.rig.position.y = slabHeight(f.root.position.x, f.root.position.z);
     f.shadow.visible = f.root.visible;
   }
   animateAir(now * 0.001);
+  updateGantry(now * 0.001);
+  updateMist(now * 0.001);
+  updateLeaves(now * 0.001);
+  updateVerge(now * 0.001);
   reflections.waterTime.value = now * 0.001;
   // Reuse one transform update across the depth, mirror and main passes.
   world.updateMatrixWorld();
   refreshSun();
-  reflect(camera, +$("quality").value > 1 && (!room || pos.x > 0), cull);
+  reflect(camera, +$("quality").value > 1, cull);
   hands.environmentRotation.y = skyYaw - yaw;
   hud(now);
   cull.begin(camera);
+  const acquisition =
+    weapon.scoped && !respawn ? T.MathUtils.smoothstep(zoom, 0.617, 0.738) : 0;
+  const eyeRelief = acquisition
+    ? T.MathUtils.smoothstep(zoom, 0.706, 0.945)
+    : 0;
+  const aperture = acquisition * (0.31 + 0.69 * eyeRelief);
+  const scoped = aperture >= 0.92;
+  const showWeapon = !scoped && !respawn && hands.visible;
+  if (showWeapon) model.aperture?.(renderer, aperture);
+  if (showWeapon) lightWeapon(hands, camera, lightGrid);
+  if (showWeapon && display) {
+    hands.children[0].intensity = T.MathUtils.lerp(hands.children[0].intensity, 2.45, display * 0.45);
+    hands.environmentIntensity += 0.19 * display;
+  }
   const radiance = drawScene(
     world,
     camera,
     now * 0.001,
     +$("quality").value > 1,
-    room,
     active
       ? (tuning ? tuning.blur / 100 : +$("blur").value) * (1 - 0.82 * zoom)
       : 0,
     dt,
     lens,
     tuning,
+    showWeapon ? hands : null,
+    view,
+    eyeRelief,
+    display,
+    model.capture,
+    zoom,
   );
   cull.end();
-  renderer.clearDepth();
-  const scoped = weapon.scoped && zoom > 0.84;
-  $("scope").hidden = !scoped;
-  if (scoped) {
+  if (fittings.active) fittings.draw(model, view, display);
+  const ring = $("scope");
+  ring.hidden = acquisition === 0;
+  if (acquisition > 0) {
+    ring.style.opacity = String(acquisition);
+    ring.style.setProperty("--cant", `${-model.cant}rad`);
+    ring.style.setProperty("--eye-x", `${-model.lag.yaw * 74}vmin`);
+    ring.style.setProperty("--eye-y", `${-model.lag.pitch * 74}vmin`);
+    ring.style.setProperty("--pupil", String(Math.max(0.12, aperture)));
+    ring.style.setProperty(
+      "--resolve",
+      String(0.18 * acquisition + 0.82 * eyeRelief),
+    );
+    ring.style.setProperty("--blackout", String(0.23 * (1 - acquisition)));
     $("focusArc").style.strokeDashoffset = String(1 - scopeFocus);
     $("scope").classList.toggle("ready", scopeFocus >= 1);
-  }
-  if (!scoped && !respawn) {
-    lightWeapon(hands, camera.position);
-    renderer.render(hands, view);
   }
   if (active && (!network || network.latest))
     rec.sample(elapsed, readRecording);
   drawVisor({
+    display,
     radiance,
     mapTime,
     yaw,
@@ -3041,22 +3334,45 @@ $("play").textContent = "Loading sector…";
 Promise.all([
   loadingAssets,
   skyReady,
-  yardDetail(props, renderer),
-  Promise.all([loadLighting(), loadHall(), surfacesReady]),
+  yardDetail(props, renderer, (m) =>
+    machineryFinish("utility_box_02", m, metalWear, metalRelief),
+  ),
+  Promise.all([loadLighting(), loadHall(), surfacesReady, loadReflections()]),
   localTools ? import("./workshop.js") : null,
+  import.meta.env.DEV && labRun
+    ? import("./bot-lab/play.js").then((m) => m.prepare(labRun))
+    : null,
 ])
-  .then(([, , , , devModule]) => {
-    models = kits.map((op) => buildView(hands, viewAssets(op.art), op.sidearm));
+  .then(async ([, , , [, depths, , reflections], devModule, room]) => {
+    projectNorthLight(depths,windowFilm.image);
+    labRoom = room;
+    models = kits.map((op) =>
+      buildView(hands, viewAssets(op.art), op,
+        (event, gain) => sounds?.handling(op, event, 0, gain),
+        (muzzle, extra) => gunLight.local(camera, view, muzzle, op.art, blocks, extra),
+      ),
+    );
     populate();
+    indexShots(yard, props, cast);
     addShadows();
     applyLighting(world);
     reset(true);
     cast.visible = false;
-    portrait = showcase(renderer, world, camera);
-    captureHall(renderer, world);
+    // Equip detaches the other skeletons from the per-frame update. Include
+    // them in the one-time shader batch so the first swap doesn't stall.
+    // Compile with the same single muzzle light used during play. Six lights
+    // produce unused shader variants and stall on the first flash and casing.
+    models.forEach((rig) => rig.show(true, rig === model));
+    portrait = await showcase(renderer, world, camera, hands, view);
+    models.forEach((rig) => rig.show(rig === model));
+    $("status").textContent = "Preparing reflections";
+    $("progress").firstElementChild.style.width = "98%";
+    captureHall(renderer, world, reflections);
+    await finishCapture(renderer);
     cast.visible = true;
-    refreshSun = cacheSun(renderer, sun, cast, pool);
-    cull = createCulling(world, pool);
+    refreshSun = cacheSun(renderer, sun, cast, [...pool, localCaster]);
+    world.userData.sunCached = !sun.shadow.autoUpdate;
+    cull = createCulling(world, pool, yard, occluders);
     world.matrixWorldAutoUpdate = cast.matrixWorldAutoUpdate = false;
     if (localTools)
       editor = devModule.workshop({
