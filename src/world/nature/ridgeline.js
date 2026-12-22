@@ -168,14 +168,14 @@ const mountainAir = `
     float light=max(0.,dot(dir,solar));
     float low=1.-smoothstep(.102,.438,dir.y);
     float forward=.44*pow(light,7.)+.67*pow(light,46.);
-    // The yard fog ends at the perimeter. Continue its extinction over
-    // the first few hundred metres of low forest, fading out above the
-    // timberline. The ground and the instanced trees share this path.
-    float basin=1.-smoothstep(.10,.36,dir.y);
-    float opticalDepth=dist*(.000097+.000144*low)+.00105*min(dist,430.)*basin;
+    // Every sightline to the mountains crosses the damp air around the
+    // yard. Steep rays leave that layer earlier, then accumulate thinner
+    // haze out to the ridge. Tree crowns and terrain share this path.
+    float basin=1.-smoothstep(.10,.48,dir.y);
+    float opticalDepth=dist*(.00022+.00018*low)+min(dist,480.)*(.00062+.00155*basin);
     float air=1.-exp(-opticalDepth);
-    vec3 haze=vec3(.11,.166,.229)+.042*low;
-    vec3 col=mix(land,haze,.026+air*.79);
+    vec3 haze=vec3(.122,.17,.221)+.064*low;
+    vec3 col=mix(land,haze,.026+air*.88);
     // Wisps wrap a contour in world space, leaving the closer side of
     // each spur visible. The second bank lifts through the rock chimney.
     vec3 p=ray+cameraPosition;
@@ -185,8 +185,8 @@ const mountainAir = `
     uvw.y+=(body-.5)*.24;
     float wisp=textureLod(airField,uvw*vec3(3.2,2.4,2.35)-vec3(age*.0017),0.).x;
     float bed=p.y+81.*(body-.5)+18.*(wisp-.5);
-    float mist=1.-smoothstep(5.,66.,abs(bed-117.-.048*p.x+.038*p.z));
-    mist+=.8*(1.-smoothstep(5.,148.,abs(bed-312.+.069*p.x+.094*p.z)));
+    float mist=1.-smoothstep(5.,94.,abs(bed-117.-.048*p.x+.038*p.z));
+    mist+=.8*(1.-smoothstep(5.,185.,abs(bed-312.+.069*p.x+.094*p.z)));
     float cover=mist*smoothstep(.338,.826,.73*body+.27*wisp);
     // A band of stratus crosses the valley in front of the upper
     // forest. Terminate on the incoming terrain, not at the sky.
@@ -195,9 +195,9 @@ const mountainAir = `
     float base=textureLod(airField,plume*.73,0.).x;
     float curl=textureLod(airField,plume*vec3(3.43,1.66,3.43),0.).x;
     float bank=parcel.y-191.-.055*parcel.z+(base-.5)*53.+(curl-.5)*28.;
-    float veil=(1.-smoothstep(4.,49.,abs(bank)))*smoothstep(.325,.83,.65*base+.35*curl);
+    float veil=(1.-smoothstep(4.,74.,abs(bank)))*smoothstep(.325,.83,.65*base+.35*curl);
     float crossing=smoothstep(646.,924.,dist);
-    float hazeMix=.269*cover+.46*veil*crossing;
+    float hazeMix=1.-(1.-.34*cover)*(1.-.55*veil*crossing);
     col=mix(col,vec3(.28,.337,.395)+vec3(.166,.126,.082)*forward,hazeMix);
     col+=vec3(.131,.091,.058)*forward*(.42+.45*low+.3*air);
     return col;
