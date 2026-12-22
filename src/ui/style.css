@@ -540,7 +540,7 @@ dialog a {
 .deploy,
 .brand,
 :is(#operator, #partyOperators, #respawnOperators),
-#kit,
+:is(#kit, #nextKit),
 .rule,
 .rule > div,
 :is(#operator, #partyOperators, #respawnOperators) button {
@@ -630,7 +630,7 @@ button:focus-visible {
 }
 #kicker,
 #spec,
-#kit b,
+:is(#kit, #nextKit) b,
 #callsign {
   color: var(--accent);
 }
@@ -690,14 +690,14 @@ h3:after {
   height: 3px;
   background: currentColor;
 }
-#kit {
+:is(#kit, #nextKit) {
   font: 700 11px Arial;
   letter-spacing: 0.8px;
   gap: 11px;
   margin-top: 15px;
   color: #dfe7ea;
 }
-#kit em {
+:is(#kit, #nextKit) em {
   width: 3px;
   height: 3px;
   background: #85949b;
@@ -908,7 +908,7 @@ h3:after {
   #hud #start {
     background: linear-gradient(90deg, #06111af7, #06111acf 72%, #06111a66);
   }
-  #kit {
+  :is(#kit, #nextKit) {
     gap: 6px;
     font-size: 10px;
   }
@@ -1575,7 +1575,7 @@ h3:after {
 #start :is(#operator, #partyOperators, #respawnOperators) small {
   color: #e2e2de;
 }
-#kit {
+:is(#kit, #nextKit) {
   font: 700 14px Ridge;
   letter-spacing: 0.055em;
   margin-top: 10px;
@@ -2159,7 +2159,8 @@ h3:after {
   stroke: #86f6d6;
   stroke-width: 2;
 }
-#specialty {
+#specialty,
+#operatorStatus {
   margin-top: 5px;
   font:
     500 15px Ridge,
@@ -2403,6 +2404,12 @@ h3:after {
   align-items: center;
   min-height: 40px;
   gap: 8px;
+}
+#renderSize {
+  display: block;
+  font-size: 14px;
+  color: #ffaf65;
+  font-variant-numeric: tabular-nums;
 }
 #settings output {
   font:
@@ -2717,18 +2724,6 @@ h3:after {
 #respawnKit h3:after {
   order: 1;
 }
-#operatorStatus {
-  order: 2;
-  color: var(--accent);
-}
-#nextKit {
-  margin-top: 11px;
-  font: 500 16px Ridge, sans-serif;
-  color: #dae0e5;
-  text-transform: uppercase;
-  letter-spacing: .05em;
-  white-space: pre-wrap;
-}
 #hud #start:not(.lobby, .completed) .deploy {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -2768,17 +2763,6 @@ h3:after {
   box-shadow: inset 0 -3px #9de6ef;
 }
 #start #respawnOperators button.current svg { color: #9de6ef; }
-.nextSummary {
-  display: flex;
-  align-items: baseline;
-  gap: 5px 16px;
-  flex-wrap: wrap;
-  margin-top: 10px;
-  font: 600 16px Ridge, sans-serif;
-  letter-spacing: .05em;
-}
-.nextSummary #operatorStatus { order: 0; }
-.nextSummary #nextKit { margin: 0; }
 #start :is(#operator, #partyOperators, #respawnOperators) button canvas {
   width: 90%;
   mask-image: linear-gradient(90deg, transparent, #000 25%);

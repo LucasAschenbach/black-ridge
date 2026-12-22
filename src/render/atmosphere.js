@@ -75,7 +75,9 @@ export function weatherRoad(material, texture, silt, paving) {
  float granite=texture2D(map,yardPosition.zx*vec2(.51,.73)).g;
  float grit=wetNoise(coord*38.)-.5;
  float shoulders=smoothstep(.15,.83,wet)*(1.-smoothstep(.85,1.,wet));
- wet=clamp(wet+shoulders*(.65*grit-.82*aggregate-.77*granite+.12),0.,1.);
+ // Depth follows the road grade. Grit roughens the surface without
+ // turning individual grains into fully reflective patches.
+ wet=clamp(wet+shoulders*(.17*grit-.37*aggregate-.35*granite+.05),0.,1.);
  // Rough aggregate interrupts the thin water film, even on dry asphalt.
  float stone=smoothstep(.04,.31,aggregate+.53*granite);
  diffuseColor.rgb*=mix(vec3(.64,.62,.59),vec3(1.29,1.25,1.17),stone);
@@ -141,7 +143,8 @@ export function weatherRoad(material, texture, silt, paving) {
    float saw=1.-smoothstep(.004,.03,abs(margin));
    float stain=mix(.57,1.04,smoothstep(.03,.52,setts.b));
    diffuseColor.rgb*=mix(1.,stain*(.458+.80*setts.b),pad)*(1.-.52*saw);
-   wet=clamp(wet+(.61*recess+.166*saw)*(1.-wet)+pad*(.364*grit-.182*stone+.074)-.61*(setts.b-.613)*pad*(1.-recess),0.,1.);
+   float relief=(.26*recess+.12*saw)*(1.-wet)-.19*(setts.b-.613)*pad*(1.-recess);
+   wet=clamp(wet+relief+pad*(.068*grit-.05*stone+.022),0.,1.);
    diffuseColor.rgb*=1.-.241*wet*pad;
  }
  // One packed scan supplies both the shape of the mud and leaf colour.
@@ -175,8 +178,10 @@ export function weatherRoad(material, texture, silt, paving) {
  diffuseColor.rgb*=1.-groove*.63;
  float standing=smoothstep(.33,.965,wet);
  float asperity=smoothstep(.16,.42,aggregate+.38*granite+.15*grit);
- float sheet=standing*(1.-mix(asperity*.64,(.05+.14*asperity)*slabGrain,inside));
+ float sheet=standing*(1.-mix(asperity*.18,(.05+.14*asperity)*slabGrain,inside));
+ float shallow=(1.-inside)*smoothstep(.05,.46,wet)*(1.-standing);
  roughnessFactor=mix(mix(.66+.19*stone,.47+.41*slabGrain,inside),.157+.098*asperity+.085*grit,wet);
+ roughnessFactor+=.09*shallow;
  diffuseColor.rgb*=1.-.57*wet;
 
  `,
@@ -199,7 +204,7 @@ export function weatherRoad(material, texture, silt, paving) {
  float rippleSlope=inside*(1.-.48*sheet);
  vec3 filmN=mat3(viewMatrix)*vec3((.085+.182*rippleSlope)*dune.x,
                                    .55-.49*rippleSlope,(.1+.23*rippleSlope)*dune.y);
- normal=normalize(mix(normal,filmN,.34*wet+.506*sheet));`,
+ normal=normalize(mix(normal,filmN,.34*wet+.506*sheet+.32*shallow));`,
         )
         .replace(
           "#include <opaque_fragment>",
@@ -228,12 +233,16 @@ export function weatherRoad(material, texture, silt, paving) {
   vec2 breeze=vec2(sin(16.*cell.y+waterTime*1.4+sin(cell.x*9.)),cos(cell.x*22.+waterTime));
   vec2 warp=ripple*(.0017+.0078*(1.-sheet))+.00042*breeze+
     .064*ring*offset+inside*(slabN.xy*.052+dune*.008)+paverSlope*(.014-.008*sheet)+pad*dune*(.009-.0058*sheet);
-  float blur=.019+.19*(grit+.5)+1.98*(1.-sheet)+inside*.106*slabGrain;
+  warp*=1.-.57*shallow;
+  float blur=.019+.19*(grit+.5)+1.98*(1.-sheet)+inside*.106*slabGrain+1.4*shallow;
   vec3 reflected=textureLod(reflectionMap,p+warp,blur).rgb;
   // The near slope of each wave reflects the skylight differently
   // from its far slope, even over an open patch of sky.
   vec3 facet=mat3(viewMatrix)*vec3(offset.x,0.,offset.y);
-  float grazing=1.-clamp(dot(normal+ring*1.63*facet,normalize(vViewPosition)),0.,1.);
+  // Fresnel is a property of the air/water boundary. Don't reflect the
+  // sky off a vertical grout edge or a stone underneath that boundary.
+  vec3 surfaceN=normalize(mix(normal,dryNormal,(1.-inside)*(.85-.25*sheet)));
+  float grazing=1.-clamp(dot(surfaceN+ring*1.63*facet,normalize(vViewPosition)),0.,1.);
   float fresnel=.049+.162*pool+.106*lowPlace+.103*freight+.035*forecourt+.88*pow(grazing,2.32);
   if(slick>.001){
     vec3 tint=.5+.5*cos(vec3(0.,2.1,4.2)+thickness*15.+range2*4.-grazing*7.);

@@ -70,6 +70,7 @@ import {
 } from "./game/match.js";
 import {
   lobby,
+  kitSummary,
   showcase,
   progress,
   roster,
@@ -261,6 +262,7 @@ for (const id of [
   "music",
   "menuVolume",
   "quality",
+  "resolution",
   "blur",
   "bodycam",
 ]) {
@@ -276,7 +278,7 @@ for (const id of [
     el.style.setProperty("--fill", 100 * fill + "%");
   }
   function sync() {
-    if (id === "quality") resize();
+    if (id === "quality" || id === "resolution") resize();
     else if (numeric) displayRange();
     if (["vol", "music"].includes(id)) scoreAudio.mix();
     if (id === "vol" && master) master.gain.value = +el.value / 100;
@@ -292,11 +294,8 @@ for (const id of ["hudCurve", "hudSway"]) {
   const toggle = $(id),
     key = "blackridge." + id;
   try {
-    const saved = localStorage.getItem(key);
-    toggle.checked =
-      saved === null
-        ? localStorage.getItem("blackridge.visor") === "1"
-        : saved === "1";
+    const saved = localStorage.getItem(key) ?? localStorage.getItem("blackridge.visor");
+    if (saved !== null) toggle.checked = saved === "1";
   } catch {}
   toggle.onchange = () => {
     try {
@@ -322,8 +321,19 @@ const world = new T.Scene(),
 let pausedFrame = false;
 function resize() {
   pausedFrame = false;
-  renderer.setPixelRatio(Math.min(devicePixelRatio, +$("quality").value));
+  if (!innerWidth || !innerHeight) return;
+  // Auto follows the quality preset. Explicit heights keep the window's
+  // aspect ratio and leave HUD layout and the camera field of view alone.
+  const mode = $("resolution").value;
+  const scale = mode === "native" ? devicePixelRatio : Number(mode) / innerHeight;
+  const auto = Math.min(devicePixelRatio, +$("quality").value);
+  // Bound memory use for the multisampled scene and postprocessing targets.
+  const budget = Math.sqrt((3840 * 2160) / (innerWidth * innerHeight));
+  const limit = Math.min(8192, renderer.capabilities.maxTextureSize);
+  renderer.setPixelRatio(Math.min(scale || auto, budget, limit / Math.max(innerWidth, innerHeight)));
   renderer.setSize(innerWidth, innerHeight);
+  const { width, height } = renderer.domElement;
+  $("renderSize").textContent = width + " × " + height;
   for (const c of [camera, view]) {
     c.aspect = innerWidth / innerHeight;
     c.updateProjectionMatrix();
@@ -1853,7 +1863,7 @@ function updateMatchMenu() {
     button.setAttribute("aria-current", String(i === current));
   }
   setLabel("operatorStatus", selected === current ? "Current operator" : "Rejoining as " + op.name);
-  setLabel("nextKit", [op.weapon, op.secondary.weapon, op.hp + " HP", Math.round(op.pace * 100) + "% speed"].join("   /   "));
+  $("nextKit").innerHTML = kitSummary(op);
 }
 function pause() {
   fittings.hide(true);

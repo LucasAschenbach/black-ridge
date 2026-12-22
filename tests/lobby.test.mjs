@@ -26,6 +26,9 @@ try {
   );
   await p.goto("http://127.0.0.1:5173");
   await p.waitForSelector("#play:enabled");
+  assert(await p.isChecked("#hudCurve"));
+  assert.equal(await p.inputValue("#bodycam"), "1");
+  assert.equal(await p.inputValue("#resolution"), "auto");
   const checkTitles = async (selector) => {
     const titles = await p.locator(selector).evaluateAll(async (items) => {
       await document.fonts.ready;
@@ -139,7 +142,19 @@ try {
   await p.selectOption("#blur", "0");
   await p.check("#hudSway");
   await p.uncheck("#hudCurve");
-  await p.selectOption("#bodycam", "1");
+  await p.selectOption("#bodycam", "0.55");
+  await p.selectOption("#resolution", "720");
+  const checkSize = async (w, h) => {
+    await p.waitForFunction(
+      ([w, h]) => {
+        const canvas = document.querySelector("body > canvas");
+        return canvas.width === w && canvas.height === h;
+      },
+      [w, h],
+    );
+    assert.equal(await p.textContent("#renderSize"), w + " × " + h);
+  };
+  await checkSize(1200, 720);
   await p.click("#settings .settingsActions button");
   await p.reload();
   await p.waitForSelector("#play:enabled");
@@ -147,7 +162,15 @@ try {
   assert.equal(await p.evaluate(() => window.qaLobby.blur), "0");
   assert(await p.isChecked("#hudSway"));
   assert(!(await p.isChecked("#hudCurve")));
-  assert.equal(await p.inputValue("#bodycam"), "1");
+  assert.equal(await p.inputValue("#bodycam"), "0.55");
+  assert.equal(await p.inputValue("#resolution"), "720");
+  await checkSize(1200, 720);
+  await p.setViewportSize({ width: 1024, height: 576 });
+  await checkSize(1280, 720);
+  await p.click("#options");
+  await p.selectOption("#resolution", "native");
+  await checkSize(1024, 576);
+  await p.click("#settings .settingsActions button");
   await p.setViewportSize({ width: 900, height: 610 });
   await shot("compact");
   await p.click("#play");

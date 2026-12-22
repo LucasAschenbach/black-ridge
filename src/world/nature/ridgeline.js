@@ -168,7 +168,12 @@ const mountainAir = `
     float light=max(0.,dot(dir,solar));
     float low=1.-smoothstep(.102,.438,dir.y);
     float forward=.44*pow(light,7.)+.67*pow(light,46.);
-    float air=1.-exp(-dist*(.000097+.000144*low));
+    // The yard fog ends at the perimeter. Continue its extinction over
+    // the first few hundred metres of low forest, fading out above the
+    // timberline. The ground and the instanced trees share this path.
+    float basin=1.-smoothstep(.10,.36,dir.y);
+    float opticalDepth=dist*(.000097+.000144*low)+.00105*min(dist,430.)*basin;
+    float air=1.-exp(-opticalDepth);
     vec3 haze=vec3(.11,.166,.229)+.042*low;
     vec3 col=mix(land,haze,.026+air*.79);
     // Wisps wrap a contour in world space, leaving the closer side of

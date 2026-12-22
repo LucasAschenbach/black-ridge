@@ -190,10 +190,8 @@
           <section id="respawnKit" hidden>
             <h3>Next respawn</h3>
             <div id="respawnOperators" role="group" aria-label="Next respawn operator"></div>
-            <div class="nextSummary">
-              <span id="operatorStatus" role="status"></span>
-              <span id="nextKit"></span>
-            </div>
+            <div id="nextKit"></div>
+            <div id="operatorStatus" role="status"></div>
           </section>
           <section id="setup">
             <h3>Operators</h3>
@@ -291,6 +289,18 @@
                 <option value="1.45" selected>High</option>
               </select></label
             >
+            <label>
+              <span>Resolution <small id="renderSize"></small></span>
+              <select id="resolution" aria-label="Resolution" aria-describedby="renderSize">
+                <option value="auto" selected>Auto</option>
+                <option value="native">Native</option>
+                <option value="720">720p</option>
+                <option value="900">900p</option>
+                <option value="1080">1080p</option>
+                <option value="1440">1440p</option>
+                <option value="2160">2160p</option>
+              </select>
+            </label>
             <label
               >Motion blur · High<select id="blur">
                 <option value="0">Off</option>
@@ -303,7 +313,7 @@
               >Spherical projection<input
                 type="checkbox"
                 role="switch"
-                id="hudCurve"
+                id="hudCurve" checked
             /></label>
             <label class="hudSwitch"
               >Independent HUD movement<input
@@ -314,8 +324,8 @@
             <label
               >Body camera<select id="bodycam">
                 <option value="0">Off</option>
-                <option value="0.55" selected>Subtle</option>
-                <option value="1">Immersive</option>
+                <option value="0.55">Subtle</option>
+                <option value="1" selected>Immersive</option>
               </select></label
             >
           </section>

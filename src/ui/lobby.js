@@ -17,6 +17,9 @@ export const clockText = (t) =>
   [Math.floor(t / 60), Math.floor(t % 60)]
     .map((n) => String(n).padStart(2, "0"))
     .join(":");
+export function kitSummary(op) {
+  return `<b>1 &nbsp;${op.weapon}</b> ${op.profile.pellets > 1 ? "Shotgun" : op.mode} <em></em> <b>2 &nbsp;${op.secondary.weapon}</b> ${op.secondary.mode} <em></em> ${op.hp} HP <em></em> ${Math.round(op.pace * 100)}% speed`;
+}
 export function lobby(labRun = null) {
   const options = { operator: 0, difficulty: 1, size: 8, limit: 0, mode: 0 };
   const multiplayer =
@@ -76,8 +79,7 @@ export function lobby(labRun = null) {
     $("identity").textContent = op.name;
     $("specialty").textContent = op.specialty;
     $("spec").textContent = "0" + (options.operator + 1) + "   /   " + op.role;
-    $("kit").innerHTML =
-      `<b>1 &nbsp;${op.weapon}</b> ${op.profile.pellets > 1 ? "Shotgun" : op.mode} <em></em> <b>2 &nbsp;${op.secondary.weapon}</b> ${op.secondary.mode} <em></em> ${op.hp} HP <em></em> ${Math.round(op.pace * 100)}% speed`;
+    $("kit").innerHTML = kitSummary(op);
     if (labRun) {
       $("start").querySelector("h1").textContent = "Bot Lab";
       $("kicker").textContent = "Local playtest · " + labRun;
