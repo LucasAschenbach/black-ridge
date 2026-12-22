@@ -18,7 +18,13 @@ async function peer(id, i) {
     name: "Test" + i,
     operator: 0,
   });
-  room.onMessage("lobby", () => {});
+  let deployed;
+  room.onMessage("lobby", ({ phase, round }) => {
+    if (phase === "playing" && deployed !== round) {
+      deployed = round;
+      room.send("lobby", { action: "deploy", round });
+    }
+  });
   let frame,
     seq = 0;
   room.onMessage("frame", (f) => (frame = f));

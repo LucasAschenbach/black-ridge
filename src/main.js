@@ -1819,7 +1819,9 @@ function pause() {
   $("kicker").textContent =
     "Black Ridge   /   " + operator.name + "   /   " + rules.label;
   if (network)
-    $("kicker").textContent = "Local multiplayer / Match in progress";
+    $("kicker").textContent = party?.playing
+      ? "Private match / Game still running"
+      : "Local multiplayer / Match in progress";
   $("return").hidden = false;
 }
 $("return").onclick = () => {

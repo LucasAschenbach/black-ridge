@@ -34,7 +34,9 @@ The first point opens under the crane. A minute later it moves into Freight Hall
 3. Choose Alpha or Bravo and an operator. The host sets the mode, time, score limit, bot fill and difficulty.
 4. The host selects **Start match**. Everyone selects **Deploy**.
 
-The clock keeps running when you press Escape in multiplayer. Return to the room after a round to change the rules or play again with the same link.
+Friends can use the same invite during a match. Choose an operator and select **Deploy** to take an open spot or replace a bot. After a disconnect, the game tries to recover your seat for 30 seconds. If the reservation expires, use the invite to join again while there's space.
+
+**Escape → Back to room** leaves the match and keeps you in the lobby. You can redeploy while others play. The last player back ends the round. The host can also choose **End match** from the pause menu or lobby, then **Rematch** with the same link. If the host leaves or disconnects, another connected player takes over.
 
 ### Local testing
 

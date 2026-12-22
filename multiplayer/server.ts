@@ -18,6 +18,19 @@ type Member = {
   operator: number;
   online: boolean;
   seat?: Seat;
+  saved?: Pick<
+    Seat,
+    | "player"
+    | "stats"
+    | "hp"
+    | "death"
+    | "yaw"
+    | "pitch"
+    | "shots"
+    | "hits"
+    | "criticals"
+    | "round"
+  >;
 };
 class Arena extends Room {
   sim = new Simulation();
@@ -36,12 +49,8 @@ class Arena extends Room {
       if (Number.isSafeInteger(id)) client.send("pong", id);
     });
     this.onMessage("record", (client, data) => {
-      if (
-        this.running &&
-        this.seats.has(client) &&
-        (!this.round || data?.round === this.round)
-      )
-        this.capture.vote(client, data);
+      if (this.running && (!this.round || data?.round === this.round))
+        this.record(client, data);
     });
     this.onMessage("input", (client, input) => {
       const seat = this.seats.get(client);
@@ -75,6 +84,9 @@ class Arena extends Room {
       }
     }, 1000 / 60);
   }
+  record(client: Client, data: unknown) {
+    if (this.seats.has(client)) this.capture.vote(client, data);
+  }
   finished() {
     void this.lock();
   }
@@ -97,8 +109,20 @@ class Squad extends Arena {
   host = "";
   phase = "waiting";
   lastActivity = Date.now();
+  emptySince = 0;
+  endReason = "";
   async onCreate() {
     super.onCreate();
+    // A round with no deployed players has no simulation clock. Allow time
+    // for the first deployment or a lost socket to reconnect, then release it.
+    this.clock.setInterval(() => {
+      if (
+        this.running &&
+        this.emptySince &&
+        Date.now() - this.emptySince >= 30000
+      )
+        this.finished("No players deployed.");
+    }, 1000);
     if (cloud)
       this.clock.setInterval(() => {
         if (!this.running && Date.now() - this.lastActivity >= 600000)
@@ -111,9 +135,17 @@ class Squad extends Arena {
     this.onMessage("lobby", (c, data) => this.request(c, data));
   }
   sync(client?: Client) {
-    const members = Array.from(this.members.values(), ({ seat, ...m }) => m);
+    const members = Array.from(
+      this.members.values(),
+      ({ seat, saved, ...m }) => ({
+        ...m,
+        deployed: !!seat,
+        canChoose: !seat && !saved,
+      }),
+    );
     const state = {
       members,
+      endReason: this.endReason,
       host: this.host,
       phase: this.phase,
       round: this.round,
@@ -129,9 +161,9 @@ class Squad extends Arena {
     const name = callsign(data.name);
     if (!name || !Number.isInteger(data.operator) || !roster[data.operator])
       throw Error("Invalid player");
-    if (this.phase === "playing") throw Error("Match underway");
+    if (this.members.size >= 8) throw Error("Room full");
     this.lastActivity = Date.now();
-    if (!this.host) this.host = c.sessionId;
+    if (!this.members.get(this.host)?.online) this.host = c.sessionId;
     const team = this.team(0).length <= this.team(1).length ? 0 : 1;
     this.members.set(c.sessionId, {
       id: c.sessionId,
@@ -142,10 +174,95 @@ class Squad extends Arena {
     });
     this.sync();
   }
+  record(c: Client, data: unknown) {
+    // Already-open v36 tabs only send the initial recording preference
+    // when Deploy is pressed. Keep them playable during the rollout.
+    const member = this.members.get(c.sessionId);
+    if (member?.online && !member.seat && !member.saved) this.deploy(c, member);
+    super.record(c, data);
+  }
+  deploy(c: Client, member: Member) {
+    if (member.seat) return;
+    // Replace a bot first, then expand into a vacant slot on the same team.
+    const available = this.sim.actors.filter(
+      (a) => a.team === member.team && !a.player,
+    );
+    const seat = available.find((a) => !a.vacant) ?? available[0];
+    this.capture.close();
+    this.sim.replace(seat, member.operator);
+    if (member.saved) {
+      // Keep health, ammo, position and score. Never reuse the previous
+      // occupant's input queue, acknowledgment or lag compensation history.
+      Object.assign(seat, member.saved);
+      const { x, y, z } = seat.player.eye;
+      Object.assign(seat.p, { x, z, eye: y });
+      delete member.saved;
+    }
+    seat.stats.name = member.name;
+    member.seat = seat;
+    this.seats.set(c, seat);
+    this.emptySince = 0;
+    this.sync();
+  }
+  withdraw(c: Client, member: Member) {
+    const seat = member.seat;
+    if (!seat) return;
+    this.capture.close();
+    this.capture.votes.delete(c);
+    this.seats.delete(c);
+    seat.player.queued = 0;
+    const {
+      player,
+      stats,
+      hp,
+      death,
+      yaw,
+      pitch,
+      shots,
+      hits,
+      criticals,
+      round,
+    } = seat;
+    member.saved = {
+      player,
+      stats,
+      hp,
+      death,
+      yaw,
+      pitch,
+      shots,
+      hits,
+      criticals,
+      round,
+    };
+    delete member.seat;
+    const count = this.sim.actors.filter(
+      (a) => a.team === member.team && !a.vacant,
+    ).length;
+    if (count <= this.settings.fill) this.sim.replace(seat, null);
+    else this.sim.vacant(seat);
+    if (!this.seats.size) this.emptySince = Date.now();
+  }
   request(c: Client, data: any) {
     const member = this.members.get(c.sessionId);
     const error = (msg: string) => c.send("notice", msg);
-    if (!member || this.running || !data) return;
+    if (!member?.online || !data) return;
+    if (this.running) {
+      if (data.round !== this.round) return;
+      if (data.action === "end") {
+        if (member.id !== this.host)
+          return error("Only the host can end the match.");
+        return this.finished("The host ended the match.");
+      }
+      if (data.action === "deploy") return this.deploy(c, member);
+      if (data.action === "return" && member.seat) {
+        this.withdraw(c, member);
+        if (!this.seats.size)
+          return this.finished("Everyone returned to the room.");
+        return this.sync();
+      }
+      if (data.action !== "operator" || member.seat || member.saved) return;
+    }
     if (data.action === "team" && (data.value === 0 || data.value === 1)) {
       if (this.team(data.value).length >= 4) return error("Team is full.");
       member.team = data.value;
@@ -161,84 +278,70 @@ class Squad extends Arena {
       if (!configure(this.settings, data.key, data.value))
         return error("Invalid match setting.");
     } else if (data.action === "start") {
-      if ([...this.members.values()].some((m) => !m.online))
-        return error("Waiting for a player to reconnect.");
-      if (!this.settings.fill && (!this.team(0).length || !this.team(1).length))
+      if (
+        !this.settings.fill &&
+        [0, 1].some((team) => !this.team(team).some((m) => m.online))
+      )
         return error("Both teams need a player when bots are off.");
       this.capture.close();
       this.capture.votes.clear();
       this.sim = new Simulation(this.settings);
       this.seats.clear();
-      for (const team of [0, 1]) {
-        const members = this.team(team);
-        for (let slot = 0; slot < 4; slot++) {
-          const seat = this.sim.actors[2 * slot + team],
-            m = members[slot];
-          if (m) {
-            this.sim.replace(seat, m.operator);
-            seat.stats.name = m.name;
-            m.seat = seat;
-            this.seats.set(
-              this.clients.find((client) => client.sessionId === m.id)!,
-              seat,
-            );
-          } else if (slot >= this.settings.fill) this.sim.vacant(seat);
-        }
-      }
+      for (const seat of this.sim.actors)
+        if (seat.slot >= this.settings.fill) this.sim.vacant(seat);
       this.round++;
       this.running = true;
       this.phase = "playing";
-      void this.lock();
+      this.endReason = "";
+      this.emptySince = Date.now();
+      // Leave admission to Colyseus' eight-client cap, including reservations.
     } else return;
     this.lastActivity = Date.now();
     this.sync();
   }
-  finished() {
+  finished(reason = "") {
+    this.running = false;
     this.lastActivity = Date.now();
     this.capture.close();
+    this.capture.votes.clear();
     this.phase = "results";
+    this.endReason = reason;
     this.seats.clear();
-    for (const m of this.members.values()) delete m.seat;
-    void this.unlock();
+    for (const m of this.members.values()) {
+      delete m.seat;
+      delete m.saved;
+    }
     this.sync();
+  }
+  electHost() {
+    if (!this.members.get(this.host)?.online)
+      this.host = [...this.members.values()].find((m) => m.online)?.id ?? "";
   }
   async onLeave(c: Client, consented = false) {
     const member = this.members.get(c.sessionId);
     if (!member) return;
-    this.capture.votes.delete(c);
-    this.seats.delete(c);
+    const deployed = !!member.seat;
+    this.withdraw(c, member);
+    member.online = false;
+    this.electHost();
     if (!consented) {
-      member.online = false;
       this.sync();
       try {
-        const next = await this.allowReconnection(c, 30);
+        await this.allowReconnection(c, 30);
         member.online = true;
-        if (this.running && member.seat) {
-          member.seat.queue = [];
-          member.seat.lastSeq = member.seat.ack = 0;
-          this.seats.set(next, member.seat);
-        }
+        this.electHost();
         this.sync();
         return;
       } catch {
-        /* Reservation expired. */
+        // Reservation expired. A new join can still use the same invite.
       }
     }
     this.members.delete(member.id);
-    if (this.host === member.id)
-      this.host = this.members.keys().next().value ?? "";
-    if (this.running && member.seat) {
-      if (
-        this.sim.actors.filter((a) => a.team === member.team && !a.vacant)
-          .length <= this.settings.fill
-      )
-        this.sim.replace(member.seat, null);
-      else this.sim.vacant(member.seat);
-      if (!this.settings.fill && !this.team(member.team).length) {
-        this.running = false;
-        this.finished();
-        return;
-      }
+    if (this.running) {
+      if (deployed && consented && !this.seats.size)
+        return this.finished("Everyone left the match.");
+      if (!this.settings.fill && !this.team(member.team).length)
+        return this.finished("One team left the room.");
     }
     this.sync();
   }

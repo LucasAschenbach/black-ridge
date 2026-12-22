@@ -415,3 +415,22 @@
     font-size: 12px;
   }
 }
+
+#hud #start .endMatch {
+  flex: none;
+  padding: 12px 18px;
+  color: #ffb389;
+  border: 1px solid #ff8c525e;
+  background: #351c15cc;
+  font: 700 16px Ridge, Arial;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+}
+#hud #start .endMatch:is(:hover, :focus-visible) {
+  color: white;
+  border-color: #ff914c;
+  background: #67301d;
+}
+#hud #start .endMatch[hidden] {
+  display: none;
+}

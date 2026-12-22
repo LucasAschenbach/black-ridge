@@ -102,9 +102,46 @@ try {
   assert.equal(await a.locator("#summary .statrow:not(.stathead)").count(), 2);
   await a.click("#play");
   await b.click("#return");
+  await a.click('#rule-fill button[data-value="1"]');
+  await b.waitForSelector(
+    '#rule-fill button[data-value="1"][aria-pressed="true"]',
+  );
+  await b.click("#leaveRoom");
   await a.locator("#launch", { hasText: "Rematch" }).click();
+  await deploy(a);
+  await b.click("#joinMode");
+  await b.fill("#roomCode", new URL(link).searchParams.get("room"));
+  await join(b, "Vega");
   await b.locator("#launch", { hasText: "Deploy" }).waitFor();
+  assert(await b.isHidden("#endRound"));
+  await b.click("#partyOperators button:nth-child(3)");
+  await b.waitForSelector(
+    '#partyOperators button:nth-child(3)[aria-pressed="true"]',
+  );
+  await deploy(b);
+  await a.keyboard.press("Escape");
+  await a.waitForSelector("#endMatch:visible");
+  await a.screenshot({ path: "/tmp/ridge-pause-host.jpg" });
+  a.once("dialog", (dialog) => dialog.accept());
+  await a.click("#endMatch");
+  await a.locator("#launch", { hasText: "Rematch" }).waitFor();
+  await b.locator("#launch", { hasText: "Waiting for host" }).waitFor();
+  assert.equal(await b.inputValue("#inviteLink"), link);
+  await a.click("#launch");
+  await Promise.all([a, b].map(deploy));
+  await a.keyboard.press("Escape");
+  await a.click("#return");
+  await a.waitForSelector("#endRound:visible");
+  await a.screenshot({ path: "/tmp/ridge-room-live.jpg" });
+  await b.keyboard.press("Escape");
+  await b.click("#return");
+  await a.locator("#launch", { hasText: "Rematch" }).waitFor();
+  await a.click("#launch");
+  await deploy(b);
   await a.click("#leaveRoom");
+  await b.keyboard.press("Escape");
+  await b.waitForSelector("#endMatch:visible");
+  await b.click("#return");
   await b.locator("#launch", { hasText: "Rematch" }).waitFor();
   await b.click("#leaveRoom");
   assert.deepEqual(errors, []);

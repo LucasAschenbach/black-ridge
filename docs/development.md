@@ -15,7 +15,7 @@ Use Node 22.12 or later. Run `npm ci` once. For hot reload, run `npm run dev` on
 
 The multiplayer server indexes `dist` at startup. After a rebuild, restart it between matches so private-room links can load the new JavaScript filenames. A 404 for `/assets/index-*.js` on port 2567 usually means the server is still using the previous index.
 
-Rooms live in memory. Closing the server ends them. The private room host can change settings between rounds. A disconnected player has a short window to rejoin from the same tab.
+Rooms live in memory. Closing the server ends them. A private room holds up to eight members, including 30-second reconnect reservations. The host can end a round and change settings between rounds. Host control passes to an online member on disconnect. The room accepts new members during play. Only deployed players receive snapshots. Returning to the room saves a player's state for that round and frees their slot for bot fill. The last voluntary return ends the round immediately. An empty round waits up to 30 seconds for an initial deployment or recovery after a disconnect.
 
 ## Project layout
 

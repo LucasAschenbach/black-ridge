@@ -42,7 +42,11 @@ export function privateLobby(options, back, deploy) {
       <div id="partyRules"></div>
       <button class="primary" id="launch"></button>
     </div>
-    <div class="pair"><button id="leaveRoom">Back to solo</button><p role="status" id="notice"></p></div>`;
+    <div class="pair">
+      <button id="leaveRoom">Back to solo</button>
+      <p role="status" id="notice"></p>
+      <button id="endRound" class="endMatch" hidden>End match</button>
+    </div>`;
   for (const [i, op] of roster.entries()) {
     const source = $("operator").children[i];
     const card = source.cloneNode(true);
@@ -63,6 +67,7 @@ export function privateLobby(options, back, deploy) {
     state,
     last,
     receiver,
+    playingRound,
     busy = false;
   const party = {
     playing: false,
@@ -70,7 +75,11 @@ export function privateLobby(options, back, deploy) {
       return !panel.hidden && !$("roomPanel").hidden ? this.selected : null;
     },
     restore() {
+      if (state?.phase === "playing" && state.round === playingRound)
+        request("return");
       party.playing = false;
+      last = null;
+      $("endMatch").hidden = true;
       Object.assign(options, old);
       select(true);
     },
@@ -93,6 +102,7 @@ export function privateLobby(options, back, deploy) {
   };
   let joining = !!url.searchParams.get("room");
   function entry() {
+    $("endRound").hidden = $("endMatch").hidden = true;
     $("roomPanel").hidden = true;
     $("entry").hidden = false;
     $("partyTitle").textContent = "Multiplayer";
@@ -113,8 +123,14 @@ export function privateLobby(options, back, deploy) {
   }
   function request(action, value, key) {
     note("");
-    room.send("lobby", { action, value, key });
+    room.send("lobby", { action, value, key, round: state.round });
   }
+  $("endMatch").onclick = $("endRound").onclick = () => {
+    if (
+      confirm("End the match for everyone? Players will return to this room.")
+    )
+      request("end");
+  };
   function render() {
     const { members, settings: s, host, phase } = state;
     const me = members.find((m) => m.id === room.sessionId);
@@ -136,16 +152,22 @@ export function privateLobby(options, back, deploy) {
     ].join("   /   ");
     Array.from($("partyOperators").children).forEach((b, i) => {
       b.setAttribute("aria-pressed", String(i === me.operator));
-      b.disabled = live;
+      b.disabled = live && !me.canChoose;
     });
+    $("endRound").hidden = !owner || !live;
+    $("endMatch").hidden = !owner || !live || !party.playing;
     panel.querySelector(".partyTop small").textContent =
       "Sector 07  /  " +
-      (live ? "In progress" : owner ? "Host controls" : "Private match");
+      (live
+        ? `In progress  /  ${members.filter((m) => m.deployed).length} deployed`
+        : owner
+          ? "Host controls"
+          : "Private match");
     $("inviteScope").textContent = online
-      ? "Share this link privately. Anyone with the link can join between rounds."
+      ? "Share this link privately. Friends can join even during a match."
       : ["localhost", "127.0.0.1"].includes(location.hostname)
         ? "This link works on this device only. For Wi-Fi play, run npm run lan and open the network address."
-        : "Share with friends on this network. Anyone with the link can join between rounds.";
+        : "Friends on this network can join even during a match.";
     for (const [i, id] of ["alpha", "bravo"].entries()) {
       const team = members.filter((m) => m.team === i);
       const selected = me.team === i;
@@ -154,7 +176,7 @@ export function privateLobby(options, back, deploy) {
         Array.from({ length: 4 }, (_, slot) => {
           const m = team[slot];
           return m
-            ? `<div class="seat"><strong>${m.name}</strong><small>${m.id === host ? "HOST " : ""}${m === me ? "YOU" : ""}</small><span>${m.online ? roster[m.operator].name : "Reconnecting"}</span></div>`
+            ? `<div class="seat"><strong>${m.name}</strong><small>${m.id === host ? "HOST " : ""}${m === me ? "YOU" : ""}</small><span>${!m.online ? "Reconnecting" : live && !m.deployed ? "In lobby" : roster[m.operator].name}</span></div>`
             : `<div class="seat empty">${slot < s.fill ? "Bot" : "Open"}</div>`;
         }).join("");
       $(id).querySelector("button").onclick = () => request("team", i);
@@ -187,6 +209,10 @@ export function privateLobby(options, back, deploy) {
           : "Start match";
     $("launch").onclick = () => {
       if (!live) return request("start");
+      playingRound = state.round;
+      last = null;
+      request("deploy");
+      $("endMatch").hidden = !owner;
       Object.assign(old, options);
       Object.assign(options, {
         mode: 2,
@@ -230,11 +256,25 @@ export function privateLobby(options, back, deploy) {
         online || "ws://" + (servedByGame ? location.host : "127.0.0.1:2567"),
       );
       const data = { name, operator: options.operator };
-      const next = token
-        ? await client.reconnect(token)
-        : id
+      let next;
+      if (token) {
+        // A refresh can beat the old socket closing. Keep the reservation
+        // through transient failures instead of immediately losing the seat.
+        for (const delay of [0, 500, 1000, 2000, 4000, 6000, 8000]) {
+          if (delay) await new Promise((resolve) => setTimeout(resolve, delay));
+          try {
+            next = await client.reconnect(token);
+            break;
+          } catch (e) {
+            if (e.code === 4212 || (e.code === 4214 && delay >= 1000)) break;
+          }
+        }
+        if (!next) throw Error("Reconnect expired");
+      } else {
+        next = id
           ? await client.joinById(id, data)
           : await client.create("squad", data);
+      }
       room = next;
       joining = true;
       monitor(next, (metrics) => {
@@ -250,13 +290,14 @@ export function privateLobby(options, back, deploy) {
       note("");
       room.onMessage("notice", note);
       room.onMessage("frame", (f) => {
-        if (room !== next || state?.round !== f.round) return;
+        if (room !== next || !party.playing || state?.round !== f.round) return;
         last = f;
         receiver?.(f);
       });
       room.onMessage("lobby", (s) => {
         if (next !== room) return;
         const changed = s.round !== state?.round;
+        if (changed || s.phase !== state?.phase) note(s.endReason || "");
         if (changed) last = null;
         state = s;
         render();
@@ -268,8 +309,8 @@ export function privateLobby(options, back, deploy) {
       });
       room.onLeave((reason) => {
         if (room !== next) return;
-        if (party.playing) back();
         room = state = last = null;
+        if (party.playing) back();
         entry();
         if (reason === 4000) {
           sessionStorage.removeItem(tokenKey(next.roomId));
@@ -279,16 +320,16 @@ export function privateLobby(options, back, deploy) {
           entry();
           return note("Room closed. Inactive lobbies expire after 10 minutes.");
         }
-        connect(sessionStorage.getItem(tokenKey(next.roomId)));
+        connect(next.reconnectionToken);
       });
       room.send("requestState");
     } catch {
       sessionStorage.removeItem(tokenKey(id));
       note(
         token
-          ? "Could not reconnect. Try joining again."
+          ? "Could not recover your seat. Select Join lobby to rejoin this room."
           : id
-            ? "Room unavailable. Check the code, capacity and match status."
+            ? "Room full or unavailable. Check the code or try again."
             : online
               ? "Server unavailable. Try again in a moment."
               : "Server unavailable. Run npm run server.",
