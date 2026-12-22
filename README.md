@@ -5,15 +5,20 @@
     <a href="https://black-ridge-sector-07.floralteal256.chatgpt.site"><strong>Play Black Ridge ↗</strong></a>
     &nbsp; · &nbsp; <a href="#quick-start">Run locally</a>
     &nbsp; · &nbsp; <a href="#private-matches">Host a match</a>
-    &nbsp; · &nbsp; <a href="docs/development.md">Developer guide</a>
+    &nbsp; · &nbsp; <a href="docs/development.md#project-layout">Project layout</a>
+    &nbsp; · &nbsp; <a href="docs/engine.md">Engine</a>
   </p>
 </div>
 
-[![Hardpoint at Crane Lane, with the squad deploying into the rain-soaked industrial yard](docs/images/sector-07.jpg)](https://black-ridge-sector-07.floralteal256.chatgpt.site)
+[![Hardpoint from the South Apron, looking through the Sector 07 gate toward Crane Lane](docs/images/sector-07.jpg)](https://black-ridge-sector-07.floralteal256.chatgpt.site)
 
 The first point opens under the crane. A minute later it moves into Freight Hall. Cross the wet yard with your team or take the long way through West Transfer.
 
 **Black Ridge** is a first-person shooter that runs in a desktop browser. Pick one of four operators, start a solo round against bots or invite up to seven friends to a private match. You’ll need WebGL 2, a keyboard and a mouse.
+
+| Freight Hall | Turbine Hall |
+| :---: | :---: |
+| [![Sunlight cuts through the rafters above the loading aisle and reflects off the wet floor](docs/images/freight-hall.jpg)](docs/images/freight-hall.jpg) | [![Beams of sunlight through the upper windows beside turbine 04](docs/images/turbine-hall.jpg)](docs/images/turbine-hall.jpg) |
 
 | Mode | Players | Objective |
 | :--- | :--- | :--- |
@@ -63,6 +68,8 @@ The panel saves drafts in this browser. Use **Export** and **Import** for JSON p
 | <kbd>Q</kbd> / <kbd>E</kbd> | Lean left / right | <kbd>Esc</kbd> | Pause or release mouse |
 
 Open the **Field kit** with <kbd>B</kbd> to change the muzzle, rail and optic on the weapon in your hands. Cycle the three slots with <kbd>1</kbd>–<kbd>3</kbd>, reset with <kbd>R</kbd> and close with <kbd>B</kbd>. Find cover first. Both solo and online matches keep running while you fit parts.
+
+![Field kit at eye level in the South Apron, showing the AR-7 with a port brake, balance weight and prism sight](docs/images/field-kit.jpg)
 
 Press <kbd>I</kbd> to inspect the equipped weapon. When you stand still with no opponents in view, operators occasionally check the weapon on their own. Move, aim or fire to interrupt the animation.
 
