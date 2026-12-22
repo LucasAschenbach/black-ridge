@@ -20,7 +20,7 @@ export class Motion {
   reset(x, z) {
     this.body.set(x, 0, z);
     this.velocity.setScalar(0);
-    this.height =
+    this.ground = this.height =
       this.vy =
       this.crouch =
       this.run =
@@ -48,8 +48,11 @@ export class Motion {
     this.nextStep = Math.PI * 0.55;
     this.fov = 0;
   }
+  get grounded() {
+    return !this.vault && !this.vy && this.height === this.ground;
+  }
   press(key) {
-    if (key === "KeyZ" && !this.height && !this.vault && !this.slide) {
+    if (key === "KeyZ" && this.grounded && !this.slide) {
       this.prone = !this.prone;
       this.slideBuffer = this.jumpBuffer = 0;
       return;
@@ -76,9 +79,39 @@ export class Motion {
   release() {
     this.jumpBuffer = this.slideBuffer = 0;
   }
-  // A mantle is allowed only when the full sweep clears tall geometry and
-  // there is a clear standing area on the far side of a single low obstacle.
+  // Walk the approach in short increments. Require a full landing footprint
+  // on broad cover and clear the entire sweep, including the overhead guard.
+  tryClimb() {
+    if (!this.open.surface) return false;
+    const { x, z } = this.body;
+    const max = this.height + 1.62;
+    for (let i = 1; i <= 18; i++) {
+      const d = i * 0.09, u = x + forward.x * d, v = z + forward.z * d;
+      if (!this.open(u, v, 0.37, max)) return false;
+      const top = this.open.surface(u, v, 0, max);
+      if (top <= this.height + 1.32) continue;
+      if (i > 14) return false;
+      const tx = u + forward.x * 0.43, tz = v + forward.z * 0.43;
+      for (const dx of [-0.31, 0.31])
+        for (const dz of [-0.31, 0.31])
+          if (this.open.surface(tx + dx, tz + dz, 0, max) !== top) return false;
+      for (let j = 0; j <= 16; j++) {
+        const a = j / 16;
+        if (!this.open(x + (tx-x)*a, z + (tz-z)*a, 0.37, top)) return false;
+      }
+      this.vault = {
+        time: 0, from: this.body.clone(), to: new Vector3(tx, 0, tz),
+        base: this.height, top, duration: 0.38 + 0.12 * (top - this.height),
+      };
+      this.velocity.setScalar(0);
+      return true;
+    }
+    return false;
+  }
+  // Narrow low barriers still use the original through-vault.
   tryVault() {
+    if (this.tryClimb()) return true;
+    if (this.height) return false;
     let entered = false;
     for (let i = 1; i <= 32; i++) {
       const d = i * 0.095;
@@ -131,7 +164,7 @@ export class Motion {
       if (
         this.slideBuffer > 0 &&
         this.cooldown === 0 &&
-        this.height === 0 &&
+        this.grounded &&
         this.velocity.length() > 4.75 &&
         this.run > 0.32
       ) {
@@ -144,7 +177,7 @@ export class Motion {
       }
       if (
         this.jumpBuffer > 0 &&
-        this.height === 0 &&
+        this.grounded &&
         !this.slide &&
         z > 0 &&
         !loading &&
@@ -158,9 +191,11 @@ export class Motion {
         const a = this.vault;
         a.time = Math.min(a.duration, a.time + h);
         const t = a.time / a.duration;
-        this.body.lerpVectors(a.from, a.to, smoothstep(t, 0.07, 0.93));
+        this.body.lerpVectors(a.from, a.to, smoothstep(t, a.top ? 0.4 : 0.07, 0.93));
         this.vaultWeight = Math.sin(t * Math.PI);
-        this.height = this.vaultWeight * 1.02;
+        this.height = a.top
+          ? a.base + (a.top - a.base) * smoothstep(t, 0, 0.48) + this.vaultWeight * 0.12
+          : this.vaultWeight * 1.02;
         this.crouch =
           this.skid =
           this.run =
@@ -171,35 +206,37 @@ export class Motion {
         this.slideBuffer = this.jumpBuffer = 0;
         if (t >= 1) {
           this.vault = null;
-          this.vaultWeight = this.height = 0;
+          this.vaultWeight = 0;
+          this.ground = this.height = a.top ?? 0;
           this.land = 1;
           this.velocity
             .subVectors(a.to, a.from)
             .normalize()
-            .multiplyScalar(3.6);
+            .multiplyScalar(a.top ? 0 : 3.6);
           sounds.play(6, 0.31, 0.87);
           sounds.step(false, this.body, 0, true);
         }
         continue;
       }
-      if (this.jumpBuffer > 0 && this.height === 0) {
+      if (this.jumpBuffer > 0 && this.grounded) {
         this.vy = this.slide ? 4.55 : 4.95;
         this.slide = this.jumpBuffer = 0;
         sounds.play(2, 0.18, 0.82);
       }
       this.slideBuffer -= h;
       this.jumpBuffer -= h;
-      if (this.vy || this.height) {
+      if (!this.grounded) {
         this.height += this.vy * h - 7.45 * h * h;
         this.vy -= 14.9 * h;
-        if (this.height <= 0) {
-          this.vy = this.height = 0;
+        if (this.height <= this.ground) {
+          this.vy = 0;
+          this.height = this.ground;
           this.land = 1;
           sounds.play(6, 0.42, 0.78);
           sounds.step(false, this.body, 0, true);
         }
       }
-      const activeRun = sprint && !low && !this.slide && !this.height;
+      const activeRun = sprint && !low && !this.slide && this.grounded;
       this.run = damp(this.run, activeRun ? 1 : 0, 13, h);
       if (this.slide > 0) {
         this.slide = Math.max(0, this.slide - h);
@@ -223,7 +260,7 @@ export class Motion {
         const blend =
           1 -
           Math.exp(
-            -h * (this.height ? (x || z ? 3.35 : 0.62) : x || z ? 17 : 22),
+            -h * (!this.grounded ? (x || z ? 3.35 : 0.62) : x || z ? 17 : 22),
           );
         this.velocity.x +=
           (wish.x * speed * (this.pace ?? 1) - this.velocity.x) * blend;
@@ -234,20 +271,22 @@ export class Motion {
       for (const axis of ["x", "z"]) {
         const start = this.body[axis];
         this.body[axis] += this.velocity[axis] * h;
-        if (!this.open(this.body.x, this.body.z, 0.37)) {
+        if (!this.open(this.body.x, this.body.z, 0.37, this.height)) {
           this.body[axis] = start;
           this.velocity[axis] = 0;
         }
       }
+      if (this.height > 0 && this.open.surface)
+        this.ground = this.open.surface(this.body.x, this.body.z, 0.37, this.height);
       const distance = old.distanceTo(this.body);
       if (this.slide && distance < h * 1.3) this.slide = 0;
       this.stride = damp(
         this.stride,
-        this.height || this.slide ? 0 : Math.min(1, distance / (h * 4.5)),
+        !this.grounded || this.slide ? 0 : Math.min(1, distance / (h * 4.5)),
         14,
         h,
       );
-      if (!this.height && !this.slide) {
+      if (this.grounded && !this.slide) {
         this.step +=
           distance * (this.prone ? 4.1 : low ? 2.47 : 2.08 - 0.39 * this.run);
         if (this.step > this.nextStep) {
@@ -258,7 +297,7 @@ export class Motion {
       }
       this.crouch = damp(
         this.crouch,
-        (low || this.prone) && !this.height ? 1 : 0,
+        (low || this.prone) && this.grounded ? 1 : 0,
         12,
         h,
       );
@@ -290,7 +329,7 @@ export class Motion {
     // Sweep the eye, even while returning to center, so a wall can never cut across it.
     const desired = damp(
       this.lean,
-      !this.slide && !this.height ? peek * (1 - 0.72 * this.proneWeight) : 0,
+      !this.slide && this.grounded ? peek * (1 - 0.72 * this.proneWeight) : 0,
       17,
       dt,
     );
@@ -301,7 +340,7 @@ export class Motion {
         !this.open(
           this.body.x + right.x * amount * 0.54,
           this.body.z + right.z * amount * 0.54,
-          0.15,
+          0.15, this.height,
         )
       )
         break;

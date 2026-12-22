@@ -45,14 +45,24 @@ try {
       flags,
       yaw: Math.atan2(a.x - b.x, a.z - b.z),
       pitch: Math.atan2(1.36 - a.eye, Math.hypot(b.x - a.x, b.z - a.z)),
-      tick: f.tick - 5,
+      tick: Math.max(0, f.tick - 5),
     });
   };
-  for (let i = 0; i < 37; i++) {
-    send(1);
-    await wait(16);
+  async function aimedShot() {
+    for (let i = 0; i < 37; i++) {
+      send(1);
+      await wait(16);
+    }
+    send(5);
   }
-  send(5);
+  assert.ok(second.frame.protectedUntil > second.frame.game.seconds);
+  await aimedShot();
+  await until(() => first.frame.shots === 1, "protected shot");
+  assert.equal(first.frame.hits, 0);
+  assert.equal(first.frame.protectedUntil, undefined);
+  assert.equal(second.frame.actors[1].hp, 100);
+  await until(() => !second.frame.protectedUntil, "spawn protection expires");
+  await aimedShot();
   await until(
     () =>
       seats.every((s) =>
@@ -67,12 +77,13 @@ try {
     assert.equal(frame.actors[1].stats.deaths, 1);
     assert.equal(frame.actors[1].hp, 0);
   }
-  assert.equal(first.frame.shots, 1);
+  assert.equal(first.frame.shots, 2);
   assert.equal(first.frame.hits, 1);
   await until(
     () => seats.every((s) => s.frame.actors[1].life === life + 1),
     "shared respawn",
   );
+  assert.ok(second.frame.protectedUntil > second.frame.game.seconds);
   for (const { frame, ticks } of seats) {
     assert.equal(frame.actors[1].hp, 100);
     assert.ok(ticks.slice(1).every((t, j) => t - ticks[j] === 3));

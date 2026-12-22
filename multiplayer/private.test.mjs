@@ -97,6 +97,7 @@ try {
   assert.equal(g.frame.nextOperator, undefined);
   h.r.send("nextOperator", { operator: 1, round: 0 });
   h.r.send("nextOperator", { operator: -1, round: 1 });
+  const initialExpiry = h.frame.protectedUntil;
   const token = h.r.reconnectionToken;
   await h.r.leave(false);
   rooms.delete(h.r);
@@ -107,6 +108,7 @@ try {
   await until(() => back.frame?.round === 1, "automatic recovery");
   assert.equal(back.frame.actors[back.frame.id].stats.name, "Host");
   assert.equal(back.frame.ack, 0);
+  assert.equal(back.frame.protectedUntil, initialExpiry > back.frame.game.seconds ? initialExpiry : undefined);
   assert.equal(back.frame.actors[back.frame.id].operator, 0);
   assert.equal(back.frame.nextOperator, 3);
   assert.equal(late.frame, undefined);

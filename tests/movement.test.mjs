@@ -2,10 +2,11 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { Vector3 } from "three";
 import { Motion } from "../src/game/movement.js";
-import { traversable, clearPath } from "../src/game/match.js";
+import { traversable, clearPath, surfaceHeight } from "../src/game/match.js";
 import { forkliftCollision } from "../src/world/props/forklift-collision.js";
 function simulate(blocks = [], fps = 60) {
   const open = (x,z,r,above) => traversable(blocks,x,z,r,above);
+  open.surface = (x,z,r,ceiling) => surfaceHeight(blocks,x,z,r,ceiling);
   const m = new Motion(open),
     eye = new Vector3();
   const sounds = { play() {}, step() {}, skid() {} };
@@ -148,3 +149,43 @@ for (const fps of [30, 60, 144])
       assert(!m.prone && m.run > 0.8);
     },
   );
+
+for (const fps of [30, 60, 144]) {
+  test("climb stepped crates, go prone, jump on top and fall off at " + fps + " Hz", () => {
+    const { m, advance, eye } = simulate([
+      {x: 0, z: -1.2, w: .67, d: .67, h: 1.35},
+      {x: 0, z: -2.59, w: .67, d: .67, h: 2.72},
+    ], fps);
+    for (const height of [1.35, 2.72]) {
+      m.press("Space");
+      advance(.7, {KeyW:true});
+      assert(m.grounded);
+      assert.equal(m.ground, height);
+      assert.equal(m.height, height);
+    }
+    m.press("KeyZ");
+    advance(.6);
+    assert(m.prone && eye.y < 3.2);
+    m.press("KeyZ");
+    advance(.6);
+    m.press("Space");
+    advance(.28);
+    assert(!m.grounded && m.height > 3.4);
+    advance(.6);
+    assert.equal(m.height, 2.72);
+    advance(1.25, {KeyD:true});
+    assert(m.grounded && m.height === 0);
+  });
+}
+test("a double stack cannot be climbed directly and a low ceiling blocks a mantle", () => {
+  for (const shapes of [
+    [{x: 0, z: -1.2, w: .67, d: .67, h: 2.72}],
+    [{x: 0, z: -1.2, w: .67, d: .67, h: 1.35},
+     {x: 0, z: -1.2, w: .67, d: .67, h: 3, minY: 2.5}],
+  ]) {
+    const {m,advance}=simulate(shapes);
+    m.press("Space");
+    advance(1, {KeyW:true});
+    assert(m.grounded && m.height === 0 && m.body.z > -.18);
+  }
+});

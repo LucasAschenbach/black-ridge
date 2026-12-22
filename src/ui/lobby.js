@@ -115,7 +115,8 @@ export function lobby(labRun = null) {
   return options;
 }
 
-function progress(message, percent) {
+export function progress(message, percent) {
+  $("bootPercent").textContent = Math.floor(percent) + "%";
   $("status").textContent = message;
   $("progress").firstElementChild.style.width = percent + "%";
 }
@@ -297,7 +298,11 @@ export async function showcase(renderer, world, camera, hands, view) {
   progress("Preparing operators", 95);
   actors.forEach(({ root, animate }, id) => {
     actors.forEach((item, i) => (item.root.visible = i === id));
-    root.rotation.y = [0.34, -0.42, 0.22, -0.26][id];
+    // Light and frame the eye opening separately from the animated full-body pose.
+    root.rotation.y = [0.24, 0.1, 0.17, 0.14][id];
+    photo.position.y = [1.61, 1.59, 1.61, 1.59][id];
+    photo.position.z = 1.53;
+    key.intensity = id === 1 || id === 3 ? 5.3 : 3.8;
     animate(0);
     rim.color.set(roster[id].accent);
     renderer.clear();
@@ -308,6 +313,7 @@ export async function showcase(renderer, world, camera, hands, view) {
     portrait.getContext("2d").drawImage(renderer.domElement, 0, 0, 192, 192);
     $("operator").children[id].prepend(portrait);
   });
+  key.intensity = 3.1;
   let lookX = 0,
     lookY = 0,
     px = 0,

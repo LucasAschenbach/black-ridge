@@ -103,7 +103,7 @@ export function advanceFocus(value, dt, zoom, motion) {
   if (
     zoom < 0.84 ||
     motion.stride > 0.15 ||
-    motion.height > 0 ||
+    motion.height - (motion.ground ?? 0) > 0 ||
     motion.slide ||
     motion.vault
   )
@@ -115,7 +115,7 @@ export function spread(p, zoom, motion, recovery, count = 0) {
   const movement =
     motion.stride * ((p.base ?? p) === profiles.runner ? 0.14 : 0.43) +
     motion.skid +
-    (motion.height > 0.03 ? 1 : 0);
+    (motion.height - (motion.ground ?? 0) > 0.03 ? 1 : 0);
   const stance = 1 - 0.16 * motion.crouch - 0.2 * motion.proneWeight;
   return (
     (p.hip * (1 - focus) + p.aimed * focus) * stance +

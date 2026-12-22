@@ -1,6 +1,6 @@
 <div align="center">
   <h1><img src="docs/images/black-ridge.svg" width="480" alt="Black Ridge"></h1>
-  <p><strong>SECTOR 07 &nbsp; / &nbsp; 4v4 &nbsp; / &nbsp; DESKTOP FPS</strong></p>
+  <p><strong>4v4 &nbsp; / &nbsp; DESKTOP FPS</strong></p>
   <p>
     <a href="https://black-ridge-sector-07.floralteal256.chatgpt.site"><strong>Play Black Ridge ↗</strong></a>
     &nbsp; · &nbsp; <a href="#quick-start">Run locally</a>
@@ -10,11 +10,11 @@
   </p>
 </div>
 
-[![Hardpoint from the South Apron, looking through the Sector 07 gate toward Crane Lane](docs/images/sector-07.jpg)](https://black-ridge-sector-07.floralteal256.chatgpt.site)
+[![Hardpoint from the South Apron, looking through the gate toward Crane Lane](docs/images/sector-07.jpg)](https://black-ridge-sector-07.floralteal256.chatgpt.site)
 
 The first point opens under the crane. A minute later it moves into Freight Hall. Cross the wet yard with your team or take the long way through West Transfer.
 
-**Black Ridge** is a first-person shooter that runs in a desktop browser. Pick one of four operators, start a solo round against bots or invite up to seven friends to a private match. You’ll need WebGL 2, a keyboard and a mouse.
+**Black Ridge** is a first-person shooter that runs in a desktop browser. Pick one of four operators, start a solo round against bots or invite up to seven friends to a private match. You’ll need WebGL 2, a keyboard and mouse or a standard controller.
 
 | Freight Hall | Turbine Hall |
 | :---: | :---: |
@@ -62,13 +62,19 @@ The panel saves drafts in this browser. Use **Export** and **Import** for JSON p
 <a name="controls"></a>
 <h2><img src="docs/images/controls.svg" height="20" alt="Controls"></h2>
 
+Open **Settings → Controls** to see either layout and adjust mouse and stick sensitivity separately.
+
+Move toward a car or a single crate and press **Space** to climb. Use a lower crate to reach a double stack. Press **Z** or **R3** on solid ground to go prone. Press again to stand.
+
+Spawn protection lasts **2.5 seconds** and ends on your first shot.
+
 | Movement | Action | Match | Action |
 | :--- | :--- | :--- | :--- |
 | <kbd>W A S D</kbd> | Move | Mouse | Look |
 | <kbd>Shift</kbd> | Sprint forward | Left / right click | Fire / aim |
 | <kbd>C</kbd> or <kbd>Ctrl</kbd> | Crouch or slide during a sprint | <kbd>R</kbd> | Reload |
 | <kbd>Z</kbd> | Toggle prone | <kbd>1</kbd> / <kbd>2</kbd> or wheel | Switch slots |
-| <kbd>Space</kbd> | Jump or vault | <kbd>Tab</kbd> | Hold for map and standings |
+| <kbd>Space</kbd> | Jump, vault or climb | <kbd>Tab</kbd> | Hold for map and standings |
 | <kbd>Q</kbd> / <kbd>E</kbd> | Lean left / right | <kbd>Esc</kbd> | Pause or release mouse |
 
 Open the **Field kit** with <kbd>B</kbd> to change the muzzle, rail and optic on the weapon in your hands. Cycle the three slots with <kbd>1</kbd>–<kbd>3</kbd>, reset with <kbd>R</kbd> and close with <kbd>B</kbd>. Find cover first. Both solo and online matches keep running while you fit parts.
@@ -85,7 +91,7 @@ Press a button on a standard Xbox or PlayStation controller while the game tab i
 | --- | --- |
 | Left stick / right stick | Move / look |
 | L3 / R3 | Sprint / toggle prone |
-| A / Cross · B / Circle | Jump or vault · crouch or slide |
+| A / Cross · B / Circle | Jump, vault or climb · crouch or slide |
 | X / Square · Y / Triangle | Reload · swap slots |
 | LT / L2 · RT / R2 | Aim · fire |
 | LB / L1 · RB / R1 | Lean left · lean right |
@@ -93,7 +99,7 @@ Press a button on a standard Xbox or PlayStation controller while the game tab i
 | D-pad up | Field kit · navigate with the D-pad, reset with Y, return with A |
 | View / Share | Hold for map and standings |
 
-Solo movement uses analog speed. Multiplayer uses eight directions. The sensitivity sliders also adjust stick look.
+Solo movement uses analog speed. Multiplayer uses eight directions.
 
 <a name="quick-start"></a>
 <h2><img src="docs/images/quick-start.svg" height="20" alt="Quick start"></h2>
@@ -112,7 +118,7 @@ Open [127.0.0.1:5173](http://127.0.0.1:5173). Solo modes work immediately. For m
 <a name="under-the-hood"></a>
 <h2><img src="docs/images/under-the-hood.svg" height="20" alt="Under the hood"></h2>
 
-The **Three.js** client renders Sector 07 with baked lighting, reflections and an optional curved HUD. The **Colyseus** server advances the match at 60 Hz and sends 20 snapshots per second. Client prediction keeps movement responsive between updates.
+The **Three.js** client renders the yard with baked lighting, reflections and an optional curved HUD. The **Colyseus** server advances the match at 60 Hz and sends 20 snapshots per second. Client prediction keeps movement responsive between updates.
 
 **Black Ridge Vector** is the custom all-caps typeface used for the wordmark, headlines and action buttons. [Desktop font](docs/wordmarks/BlackRidgeVector.ttf) · [Webfont](public/fonts/black-ridge-vector.woff2) · [Build instructions](docs/assets.md#black-ridge-vector)
 

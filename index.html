@@ -25,6 +25,7 @@
     <div id="hud">
       <div id="inGame">
         <div id="shade"></div>
+        <div id="protection" hidden></div>
         <div id="teamHud" hidden>
           <div id="objective"></div>
           <div id="respawning" hidden></div>
@@ -187,9 +188,12 @@
           </div>
           <div id="summary"></div>
           <section id="respawnKit" hidden>
-            <h3>Next respawn <span id="operatorStatus"></span></h3>
+            <h3>Next respawn</h3>
             <div id="respawnOperators" role="group" aria-label="Next respawn operator"></div>
-            <div id="nextKit" aria-live="polite"></div>
+            <div class="nextSummary">
+              <span id="operatorStatus" role="status"></span>
+              <span id="nextKit"></span>
+            </div>
           </section>
           <section id="setup">
             <h3>Operators</h3>
@@ -246,6 +250,7 @@
           >
             Game
           </button>
+          <button type="button" id="controlsTab" aria-controls="controlsPanel" aria-pressed="false">Controls</button>
           <button
             type="button"
             id="recOpen"
@@ -257,21 +262,7 @@
         </nav>
         <div id="generalPanel" class="settingsGrid">
           <section>
-            <h3>Controls</h3>
-            <label
-              >Mouse sensitivity <output id="sensValue"></output
-              ><input
-                id="sens"
-                type="range"
-                min="25"
-                max="200"
-                step="5"
-                value="100"
-            /></label>
-            <label
-              >Aim sensitivity <output id="adsValue"></output
-              ><input id="ads" type="range" min="20" max="100" value="48"
-            /></label>
+            <h3>View</h3>
             <label
               >Vertical field of view <output id="fovValue"></output
               ><input id="fov" type="range" min="55" max="90" value="66"
@@ -329,6 +320,42 @@
             >
           </section>
         </div>
+        <section id="controlsPanel" hidden aria-label="Controls">
+          <div class="deviceSwitch" role="group" aria-label="Input device">
+            <button type="button" aria-pressed="true" aria-controls="mouseSettings">Keyboard &amp; mouse</button>
+            <button type="button" aria-pressed="false" aria-controls="padSettings">Controller</button>
+          </div>
+          <div class="controlLayout">
+            <div>
+              <div id="deviceDiagram" aria-hidden="true"></div>
+              <div id="mouseSettings">
+            <label
+              >Mouse sensitivity <output id="sensValue"></output
+              ><input
+                id="sens"
+                type="range"
+                min="25"
+                max="200"
+                step="5"
+                value="100"
+            /></label>
+            <label
+              >Aim sensitivity <output id="adsValue"></output
+              ><input id="ads" type="range" min="20" max="100" value="48"
+            /></label>
+              </div>
+              <div id="padSettings" hidden>
+                <label>Stick sensitivity <output id="stickSensValue"></output>
+                  <input id="stickSens" type="range" min="25" max="200" step="5" value="100" />
+                </label>
+                <label>Aim sensitivity <output id="stickAdsValue"></output>
+                  <input id="stickAds" type="range" min="20" max="100" value="48" />
+                </label>
+              </div>
+            </div>
+            <dl id="assignments"></dl>
+          </div>
+        </section>
         <section id="recordings" aria-label="Replays" hidden>
           <div id="recBody">
             <label>
@@ -390,11 +417,11 @@
       <div><button id="noticeDone" type="button">Got it</button></div>
     </aside>
     <div id="boot">
-      <i></i>
-      <div class="tag">Sector 07 &nbsp; / &nbsp; Solo operation</div>
-      <strong>BLACK RIDGE</strong>
-      <div id="progress"><div></div></div>
-      <span id="status" role="status">Loading sector</span>
+      <div class="bootBrand"><i></i><strong>Black Ridge</strong></div>
+      <div class="bootMeter">
+        <div><span id="status" role="status">Loading assets</span><output id="bootPercent">0%</output></div>
+        <div id="progress"><div></div></div>
+      </div>
     </div>
     <script type="module" src="/src/main.js"></script>
   </body>

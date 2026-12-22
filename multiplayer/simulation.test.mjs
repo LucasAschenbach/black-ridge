@@ -19,6 +19,7 @@ const command = (s, a, extra = {}) => ({
 function full() {
   const s = new Simulation();
   for (let j = 0; j < 8; j++) s.join(j === 0 ? 2 : 0);
+  for (const a of s.actors) a.protectedUntil = 0; // Combat fixtures start exposed.
   return s;
 }
 function place(a, x, z) {
@@ -213,6 +214,7 @@ test("operator choice changes the kit only at respawn and keeps the same seat", 
   const a = sim.join(0), b = sim.join(1);
   for (const seat of sim.actors.slice(2)) sim.vacant(seat);
   const life = a.life;
+  advance(sim, 151);
   a.stats.name = "Orion";
   a.stats.kills = 4;
   a.hp = 42;
@@ -271,6 +273,7 @@ test("private deathmatch only scores eliminations and stops at the cap", () => {
   sim.game.tick(10, sim.actors);
   assert.equal(sim.game.score(0), 0);
   for (let n = 1; n <= 5; n++) {
+    advance(sim, 151);
     sim.hurt(a, b, 999);
     assert.equal(sim.game.score(0), n);
     assert.equal(sim.game.finished, n === 5);
@@ -675,4 +678,49 @@ test("probes record round trip, count timeouts once and recover", () => {
   assert.deepEqual(p.summary(), { ping: 32, loss: 50 });
   for (let i = 4; i < 34; i++) p.receive(p.send(i * 1000), i * 1000 + 65);
   assert.deepEqual(p.summary(), { ping: 65, loss: 0 });
+});
+
+test("first spawn and respawns block damage until timeout or a real shot", () => {
+  const s = new Simulation(), a = s.join(2), b = s.join(0);
+  for (const bot of s.actors.slice(2)) s.vacant(bot);
+  place(a, 0, 5);
+  place(b, 0, 1);
+  assert.equal(s.personal(b).protectedUntil, 2.5);
+  const shot = {kit:a.player.kits[0], radius:0, yaw:0, pitch:0};
+  s.shoot(a, shot, 0);
+  assert.equal(a.hits, 0);
+  assert.equal(b.hp, 100);
+  assert.equal(s.personal(a).protectedUntil, undefined);
+  s.hurt(b, a, 18);
+  assert.equal(a.hp, 92);
+  advance(s, 149);
+  s.hurt(a, b, 999);
+  assert.equal(b.hp, 100);
+  s.advance();
+  s.hurt(a, b, 999);
+  assert.equal(b.hp, 0);
+  advance(s, 180);
+  s.hurt(a, b, 999);
+  assert.equal(b.hp, 100);
+  assert.equal(b.stats.deaths, 1);
+});
+test("all covered cars support standing and prone with server reconciliation", () => {
+  for (const [x,z,height,depth] of [[-17.8,-20.9,1.48,.93], [17.85,10.65,1.53,2.25], [-9,21.6,1.5,.935]]) {
+    const s = full(), a = s.actors[0];
+    place(a, x, z + depth + .51);
+    for(let i=0;i<42;i++) {
+      s.input(a,command(s,a,{mask:maskOf({KeyW:true}),press:i===0?maskOf({Space:true}):0}));
+      s.advance();
+    }
+    assert.equal(a.player.motion.ground,height);
+    const predicted = new Player(2,open);
+    predicted.restore(s.personal(a).state);
+    assert(predicted.motion.grounded);
+    const input=command(s,a,{press:maskOf({KeyZ:true})});
+    s.input(a,input);
+    s.advance();
+    predicted.advance(input);
+    assert(predicted.motion.prone);
+    assert.deepEqual(predicted.eye,a.player.eye);
+  }
 });

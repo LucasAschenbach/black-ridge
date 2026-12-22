@@ -115,7 +115,7 @@ export class Connection {
     const offset = this.eyeOffset;
     if (offset.lengthSq() < 1e-6) return out;
     offset.multiplyScalar(Math.exp(-dt / 0.045));
-    if (!this.player.motion.open(out.x + offset.x, out.z + offset.z, 0.15)) {
+    if (!this.player.motion.open(out.x + offset.x, out.z + offset.z, 0.15, this.player.motion.height)) {
       offset.setScalar(0);
       return out;
     }

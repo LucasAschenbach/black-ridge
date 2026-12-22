@@ -122,17 +122,17 @@ export function library(onChange) {
     onChange();
     if (dialog.open) refresh();
   });
-  function section(replays) {
-    $("generalPanel").hidden = replays;
-    $("recordings").hidden = !replays;
-    $("generalTab").setAttribute("aria-pressed", String(!replays));
-    $("recOpen").setAttribute("aria-pressed", String(replays));
-    if (replays) refresh();
+  const tabs = dialog.querySelectorAll(".settingsTabs button");
+  function section(active) {
+    for (const tab of tabs) {
+      $(tab.getAttribute("aria-controls")).hidden = tab !== active;
+      tab.setAttribute("aria-pressed", String(tab === active));
+    }
+    if (active === $("recOpen")) refresh();
     else closePreview();
   }
-  $("generalTab").onclick = () => section(false);
-  $("recOpen").onclick = () => section(true);
-  dialog.addEventListener("close", () => section(false));
+  for (const tab of tabs) tab.onclick = () => section(tab);
+  dialog.addEventListener("close", () => section($("generalTab")));
   const popup = $("replayNotice");
   function showNotice() {
     if (!config.enabled || !firstUse) return;

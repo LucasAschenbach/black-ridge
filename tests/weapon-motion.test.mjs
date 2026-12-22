@@ -11,6 +11,7 @@ import {
   shellPhase,
 } from "../src/game/combat.js";
 import {
+  wallRaise,
   actionStroke,
   feedRim,
   focusRotation,
@@ -456,4 +457,17 @@ test("action travel tracks empty slides, charging handles and the pump stroke", 
   assert.equal(pumpStroke(0.1), 0);
   assert.equal(pumpStroke(0.28), 1);
   assert.equal(pumpStroke(0.49), 0);
+});
+
+test("wall raise follows bore direction, obstruction height and weapon length", () => {
+  const box = {x: 0, z: -1, w: 1, d: .5, h: 2};
+  const eye = new Vector3(0, 1.65, 0);
+  const raise = (pitch, kit = {}) => wallRaise([box], eye, 0, pitch, kit);
+  assert(raise(0) > .75);
+  assert(raise(0, {sidearm:true}) < raise(0));
+  assert.equal(wallRaise([box], eye, Math.PI, 0, {}), 0);
+  box.h = 1.3;
+  assert.equal(raise(0), 0);
+  assert(raise(-.5) > .5);
+  assert.deepEqual(eye.toArray(), [0,1.65,0]);
 });

@@ -225,6 +225,23 @@ export function resetBot(a, p, open, random = Math.random) {
     (a.lives ?? a.round ?? 0) > 0 ? a.brain?.personality : undefined;
   a.brain = makeBrain(a.idx, p, open, random, profile);
 }
+// Only a live shot cancels protection. Use simulation time so solo pause,
+// packet jitter and reconnects cannot extend or restart it.
+export const spawnShield = 2.5;
+export function protectedAt(actor, time) {
+  return actor.protectedUntil > time + 1e-8;
+}
+
+// Highest supporting surface beneath the feet. Use the same footprint as
+// horizontal collision so stepping off a lip never traps the body inside it.
+export function surfaceHeight(blocks, x, z, r, ceiling) {
+  let top = 0;
+  for (const b of blocks)
+    if (b.h > top && b.h <= ceiling && !b.walkable &&
+        Math.abs(x-b.x) < r+b.w && Math.abs(z-b.z) < r+b.d) top = b.h;
+  return top;
+}
+
 // Shared by prediction, authority, local motion and navigation. Low steel
 // tines still intercept bullets but are below the actor's step height.
 export function traversable(blocks, x, z, r, above = 0) {

@@ -9,6 +9,9 @@ import {
   footstep,
   gunshot,
   traversable,
+  surfaceHeight,
+  spawnShield,
+  protectedAt,
 } from "../src/game/match.js";
 import { resetStats, damage } from "../src/game/standings.js";
 import { roster } from "../src/game/loadouts.js";
@@ -18,6 +21,7 @@ import { forSlot } from "../src/game/attachments.js";
 
 export const blocks = sector;
 export const open = (x, z, r, above) => traversable(blocks, x, z, r, above);
+open.surface = (x, z, r, ceiling) => surfaceHeight(blocks, x, z, r, ceiling);
 const world = { open, blocks };
 const obstacles = blocks.map(
   (b) =>
@@ -74,6 +78,7 @@ export class Simulation {
   deploy(a) {
     const p = spawn(a.team, a.slot, a.round ?? 0);
     a.life++;
+    a.protectedUntil = this.game.seconds + spawnShield;
     a.plan = null;
     a.inspect = undefined;
     a.death = a.stagger = a.pitch = 0;
@@ -151,7 +156,7 @@ export class Simulation {
     return true;
   }
   hurt(a, b, amount, critical = false) {
-    if (!b.hp || b.team === a.team) return;
+    if (!b.hp || b.team === a.team || protectedAt(b, this.game.seconds)) return;
     b.hp -= damage(a, b, amount, this.game.seconds);
     b.stagger = 0.15;
     b.lastHit = this.tick;
@@ -189,6 +194,7 @@ export class Simulation {
     const ray = new Ray(a.player.eye),
       rot = new Euler(pitch, yaw, 0, "YXZ"),
       struck = new Map();
+    a.protectedUntil = 0;
     a.shots++;
     const event = { kind: "shot", from: a.idx };
     this.events.push(event);
@@ -219,6 +225,7 @@ export class Simulation {
             for (const v of ray.direction) rays.push(Math.round(v * 32767));
           return;
         }
+        if (protectedAt(target, this.game.seconds)) return;
         const t = struck.get(target) ?? { amount: 0, critical: false };
         t.amount += hitValue(kit, closest, critical, focus);
         t.critical ||= critical;
@@ -258,7 +265,10 @@ export class Simulation {
           this.random,
         );
         a.plan = plan;
-        if (action) this.events.push({ kind: "shot", from: a.idx });
+        if (action) {
+          a.protectedUntil = 0;
+          this.events.push({ kind: "shot", from: a.idx });
+        }
         if (hit) this.hurt(a, target, target.player ? this.rules.impact : 22);
         continue;
       }
@@ -377,6 +387,7 @@ export class Simulation {
     return {
       id: a.idx,
       ...(a.nextOperator != null && { nextOperator: a.nextOperator }),
+      ...(protectedAt(a, this.game.seconds) && { protectedUntil: a.protectedUntil }),
       ack: a.ack,
       state: a.player.save(),
       shots: a.shots,

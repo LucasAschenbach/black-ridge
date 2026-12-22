@@ -79,6 +79,7 @@ export function playerBody(cast) {
     ammo,
     loadingCount,
     reload,
+    raise = 0,
   ) {
     const reset = !root.visible || current !== suits[index] || !current;
     select(index);
@@ -86,6 +87,9 @@ export function playerBody(cast) {
     const { x, z } = motion.body,
       angle = yaw + Math.PI;
     root.position.set(x, floor + motion.height, z);
+    // Clear the near wall in the sun shadow and water reflection as well.
+    root.position.x -= Math.sin(angle) * raise * 0.1;
+    root.position.z -= Math.cos(angle) * raise * 0.1;
     root.rotation.y = angle;
     root.updateWorldMatrix(true, false);
     remoteKit(current, weapon.art, weapon.fittings);
@@ -105,7 +109,7 @@ export function playerBody(cast) {
       angular * 0.09,
       false,
       -0.28 * motion.lean,
-      pitch,
+      Math.min(1.4, pitch + raise * 0.72),
       motion.crouch,
       motion.proneWeight,
       reload,

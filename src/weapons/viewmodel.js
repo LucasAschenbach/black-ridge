@@ -607,6 +607,7 @@ export function buildView(
       time,
       yaw,
       pitch,
+      raise = 0,
       danger = false,
       inSight = false,
       display = 0,
@@ -632,6 +633,7 @@ export function buildView(
       const raised = draw / 0.4,
         enter = stowing ? (1 - lower) ** 2 : raised * raised;
       const busy =
+        raise > 0.1 ||
         danger ||
         stride > 0.16 ||
         sprint > 0.08 ||
@@ -799,6 +801,13 @@ export function buildView(
         roll + cant + 0.54 * vault + 0.34 * sprint + 0.37 * enter,
         "YXZ",
       );
+      // Tuck the stock toward the shoulder as the muzzle clears the wall.
+      const tuck = raise * (1 - enter) * (1 - 0.8 * Math.sin(progress * Math.PI));
+      pivot.position.x += 0.047 * tuck;
+      pivot.position.y -= 0.054 * tuck;
+      pivot.position.z += 0.063 * tuck;
+      pivot.rotation.x += (0.46 + 0.23 * sprint) * tuck;
+      pivot.rotation.z -= 0.18 * tuck;
       const stroke = actionStroke(kit.art, shot, t, ammo === 0);
       if (bolt)
         bolt.position.z =

@@ -24,6 +24,7 @@ type Member = {
     | "player"
     | "operator"
     | "nextOperator"
+    | "protectedUntil"
     | "stats"
     | "hp"
     | "death"
@@ -235,6 +236,7 @@ class Squad extends Arena {
     member.saved = {
       operator: seat.operator,
       nextOperator: seat.nextOperator,
+      protectedUntil: seat.protectedUntil,
       player,
       stats,
       hp,

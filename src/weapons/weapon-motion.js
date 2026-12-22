@@ -1,6 +1,6 @@
 // All performances share the same simulation reload interval. The keys are
 // contacts in normalized time, then screen translation (xyz) and cant (xyz).
-import { MathUtils } from "three";
+import { MathUtils, Ray, Box3, Vector3 } from "three";
 import { shellClock, shellContact, shellPhase } from "../game/combat.js";
 const { clamp, smoothstep: ease } = MathUtils;
 
@@ -793,4 +793,23 @@ export function performanceFor(kit, cue) {
     return state;
   }
   return { reset, inspect, update };
+}
+
+// Test the bore against nearby collision volumes, without traversing or
+// raycasting the render scene. This affects the pose only.
+const bore = new Ray(), volume = new Box3(), contact = new Vector3();
+export function wallRaise(blocks, eye, yaw, pitch, kit) {
+  const reach = (kit.sidearm ? 0.67 : kit.art === "vss" ? 1.19 : 1.02);
+  bore.origin.copy(eye);
+  bore.origin.y -= 0.12;
+  bore.direction.set(-Math.sin(yaw)*Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw)*Math.cos(pitch));
+  let distance = reach;
+  for (const b of blocks) {
+    if (Math.abs(b.x-eye.x) > b.w+distance || Math.abs(b.z-eye.z) > b.d+distance) continue;
+    volume.min.set(b.x-b.w, b.minY ?? 0, b.z-b.d);
+    volume.max.set(b.x+b.w, b.h, b.z+b.d);
+    if (bore.intersectBox(volume, contact))
+      distance = Math.min(distance, bore.origin.distanceTo(contact));
+  }
+  return 1 - ease(distance, 0.33, reach);
 }

@@ -147,7 +147,7 @@ try {
   assert.equal(await a.textContent("#start h1"), "Match menu");
   assert.equal(await a.textContent("#return"), "Back to lobby");
   await a.click("#respawnOperators button:nth-child(4)");
-  await a.locator("#operatorStatus", { hasText: "Queued · Flint" }).waitFor();
+  await a.locator("#operatorStatus", { hasText: "Rejoining as Flint" }).waitFor();
   await a.screenshot({ path: "/tmp/ridge-pause-host.jpg" });
   await a.click("#endMatch");
   await a.waitForSelector("#exitDialog:visible");

@@ -8,6 +8,8 @@ import { makeFreight } from "./world/props/freight.js";
 import { machineryFinish } from "./world/props/machinery.js";
 import { propFinish } from "./world/materials/props-finish.js";
 import { paintLine, serviceMarkings } from "./world/materials/floor-paint.js";
+import { wallRaise } from "./weapons/weapon-motion.js";
+import { setupControls } from "./ui/controls.js";
 import { controller } from "./ui/gamepad.js";
 import { fitKit, variants } from "./game/attachments.js";
 import { playerBody, remoteKit } from "./characters/actor-gear.js";
@@ -62,10 +64,14 @@ import {
   gunshot,
   clearPath,
   traversable,
+  surfaceHeight,
+  spawnShield,
+  protectedAt,
 } from "./game/match.js";
 import {
   lobby,
   showcase,
+  progress,
   roster,
   kits,
   difficulty,
@@ -248,6 +254,8 @@ let inLobby = true,
 for (const id of [
   "sens",
   "ads",
+  "stickSens",
+  "stickAds",
   "fov",
   "vol",
   "music",
@@ -297,6 +305,7 @@ for (const id of ["hudCurve", "hudSway"]) {
   };
 }
 let master;
+setupControls();
 $("options").onclick = () => $("settings").showModal();
 const renderer = new T.WebGLRenderer({ antialias: true });
 document.body.append(renderer.domElement);
@@ -323,11 +332,7 @@ function resize() {
 onresize = resize;
 resize();
 const loadingAssets = loadAssets(renderer, (fraction) => {
-  $("progress").firstElementChild.style.width = fraction * 66 + "%";
-  $("status").textContent =
-    fraction === 1
-      ? "Preparing scene"
-      : "Loading sector  /  " + Math.floor(fraction * 100) + "%";
+  progress(fraction === 1 ? "Preparing scene" : "Loading assets", fraction * 66);
 });
 // Include the surface textures in the one-time reflection capture.
 const surfaces = new T.LoadingManager();
@@ -1280,6 +1285,7 @@ let shots = 0,
   chain = 0,
   lastPoint = -9,
   points = 0;
+open.surface = (x, z, r, ceiling) => surfaceHeight(blocks, x, z, r, ceiling);
 const motion = new Motion(open);
 let hitDuration = 0,
   hitTime = 0,
@@ -1352,6 +1358,7 @@ function visibleHostile(f) {
   return Math.abs(x) <= 1 && Math.abs(y) <= 1 && Math.abs(z) <= 1;
 }
 function deployBot(f) {
+  f.protectedUntil = trial?.range ? 0 : elapsed + spawnShield;
   f.vacant = false;
   f.recordPlan = null;
   remoteKit(f, "scarl");
@@ -1498,6 +1505,7 @@ function redeploy() {
   pos.set(x, 1.65, z);
   motion.reset(x, z);
   recordLife++;
+  human.protectedUntil = elapsed + spawnShield;
   if (nextSoloOperator != null) {
     setOperator(nextSoloOperator);
     nextSoloOperator = undefined;
@@ -1671,6 +1679,7 @@ function reset(boot = false) {
   ended = aim = fire = false;
   score = cool = loading = kick = zoom = elapsed = blood = feedback = 0;
   lastHit = -10;
+  human.protectedUntil = trial?.range ? 0 : spawnShield;
   setLabel("zone", "South apron");
   for (const f of foes) {
     f.lives = 0;
@@ -1813,7 +1822,7 @@ function updateMatchMenu() {
   const snapshot = network?.latest;
   const game = snapshot?.game;
   if (game) {
-    setLabel("kicker", game.tdm ? "Live  /  Team deathmatch" : "Live  /  Hardpoint");
+    setLabel("kicker", game.tdm ? "Sector 07 / Team deathmatch" : "Sector 07 / Hardpoint");
     setLabel("alphaScore", game.scores[0]);
     setLabel("bravoScore", game.scores[1]);
     setLabel("matchClock", clockText(Math.max(0, Math.ceil(game.duration - game.seconds))));
@@ -1838,9 +1847,12 @@ function updateMatchMenu() {
       }
     });
   }
-  for (const [i, button] of Array.from(cards.children).entries())
+  for (const [i, button] of Array.from(cards.children).entries()) {
     button.setAttribute("aria-pressed", String(i === selected));
-  setLabel("operatorStatus", selected === current ? "Current operator" : "Queued · " + op.name);
+    button.classList.toggle("current", i === current && current !== selected);
+    button.setAttribute("aria-current", String(i === current));
+  }
+  setLabel("operatorStatus", selected === current ? "Current operator" : "Rejoining as " + op.name);
   setLabel("nextKit", [op.weapon, op.secondary.weapon, op.hp + " HP", Math.round(op.pace * 100) + "% speed"].join("   /   "));
 }
 function pause() {
@@ -1861,8 +1873,8 @@ function pause() {
   $("start").style.display = "block";
   $("play").textContent = "Resume";
   $("start").querySelector("h1").textContent = network ? "Match menu" : "Paused";
-  $("kicker").textContent = network ? "Match in progress"
-    : operator.name + "   /   " + rules.label;
+  const mode = trial?.range ? "Range" : match ? "Hardpoint" : "Elimination";
+  $("kicker").textContent = (trial?.map?.name || "Sector 07") + " / " + mode;
   $("start").classList.toggle("liveMenu", !!network && !ended);
   if (!ended) updateMatchMenu();
   else $("matchScore").hidden = $("respawnKit").hidden = true;
@@ -2000,17 +2012,12 @@ onmousemove = (e) => {
   if (active && !recoverLock && !fittings.active && !respawn && !keys.Tab) {
     rec.mouse(e.movementX, e.movementY);
     model.look(e.movementX, e.movementY);
-    yaw -=
-      e.movementX *
-      0.0022 *
-      (+$("sens").value / 100) *
-      T.MathUtils.lerp(1, +$("ads").value / 100, zoom);
+    const sensitivity = +$(e.pad ? "stickSens" : "sens").value / 100;
+    const ads = +$(e.pad ? "stickAds" : "ads").value / 100;
+    const gain = 0.0022 * sensitivity * T.MathUtils.lerp(1, ads, zoom);
+    yaw -= e.movementX * gain;
     pitch = T.MathUtils.clamp(
-      pitch -
-        e.movementY *
-          0.0022 *
-          (+$("sens").value / 100) *
-          T.MathUtils.lerp(1, +$("ads").value / 100, zoom),
+      pitch - e.movementY * gain,
       -1.4,
       1.4,
     );
@@ -2058,6 +2065,10 @@ window.addEventListener(
   { passive: false },
 );
 const kitMovement = (code) => /^(Key[WASD]|stick[XZ])$/.test(code);
+// Keep the physical shortcut and accept the printed Z on QWERTZ layouts.
+function gameplayCode(e) {
+  return e.key?.toLowerCase() === "z" ? "KeyZ" : e.code;
+}
 onkeydown = (e) => {
   if ($("exitDialog").open) return;
   if (fittings.active && !kitMovement(e.code)) return fittings.key(e);
@@ -2097,11 +2108,12 @@ onkeydown = (e) => {
   }
   if (!e.repeat && (e.code === "Digit1" || e.code === "Digit2"))
     switchSlot(e.code === "Digit1" ? 0 : 1);
-  if (!e.repeat) rec.edge(e.code, true);
-  keys[e.code] = true;
+  const code = gameplayCode(e);
+  if (!e.repeat) rec.edge(code, true);
+  keys[code] = true;
   if (!respawn && !e.repeat) {
-    if (network) network.key(e.code);
-    else motion.press(e.code);
+    if (network) network.key(code);
+    else motion.press(code);
   }
   if (e.code === "Space" || e.code === "ControlLeft") e.preventDefault();
   if (
@@ -2141,8 +2153,9 @@ onkeydown = (e) => {
 };
 onkeyup = (e) => {
   if (fittings.active && !kitMovement(e.code)) return;
-  if (active) rec.edge(e.code, false);
-  keys[e.code] = false;
+  const code = gameplayCode(e);
+  if (active) rec.edge(code, false);
+  keys[code] = false;
 };
 function stopTopUp() {
   if (weapon.art !== "shotgun") return;
@@ -2185,6 +2198,7 @@ function shoot() {
     reload();
     return;
   }
+  human.protectedUntil = 0;
   rec.event("shot", -1);
   ammo--;
   shots++;
@@ -2226,6 +2240,7 @@ function shoot() {
     }
     if (!hit || cover) return;
     const f = targets.find((f) => f.root.getObjectById(hit.object.id));
+    if (protectedAt(f, elapsed)) return;
     const critical = hit.point.y > f.root.position.y + 1.52;
     const tally = struck.get(f) ?? {
       amount: 0,
@@ -2339,6 +2354,7 @@ function onlineUpdate(dt) {
       : frame.game.owner,
   });
   hp = current.hp;
+  human.protectedUntil = frame.protectedUntil ?? 0;
   if (!hp) closeKit();
   respawn = hp ? 0 : Math.max(0.01, 3 - current.death);
   human.stats = { ...current.stats };
@@ -2686,9 +2702,8 @@ function update(dt) {
       dt,
     );
     const lastProne = motion.proneWeight,
-      lastHeight = motion.height,
-      lastLow = motion.crouch,
-      lastVault = motion.vault;
+      wasGrounded = motion.grounded,
+      lastLow = motion.crouch;
     const nextStep = motion.nextStep;
     motion.advance(dt, keys, yaw, aim, fire, loading, pos, sounds);
     if (!trial?.range && !motion.prone && motion.nextStep !== nextStep)
@@ -2703,8 +2718,8 @@ function update(dt) {
       motion.body,
       yaw,
     );
-    if (lastHeight > 0 && !motion.height) sounds.foley("land", 0.85);
-    if ((!lastHeight && motion.height > 0) || (!lastVault && motion.vault))
+    if (!wasGrounded && motion.grounded) sounds.foley("land", 0.85);
+    if (wasGrounded && !motion.grounded)
       sounds.foley("gear", 0.75);
     if (lastProne < 0.5 !== motion.proneWeight < 0.5) sounds.foley("gear", 0.7);
     if (lastLow < 0.5 !== motion.crouch < 0.5) sounds.foley("cloth", 0.68);
@@ -2822,6 +2837,7 @@ function update(dt) {
       elapsed < f.revealedUntil ||
       (hp > 0 && seen && -x * Math.sin(yaw) - z * Math.cos(yaw) < -d * 0.72);
     if (action) {
+      f.protectedUntil = 0;
       f.spark.trigger();
       f.weaponTime = 0;
       sounds.other(
@@ -2830,7 +2846,7 @@ function update(dt) {
         f.idx,
         (-x * Math.cos(yaw) + z * Math.sin(yaw)) / Math.max(0.1, d),
       );
-      if (hit && target !== human) {
+      if (hit && target !== human && !protectedAt(target, elapsed)) {
         target.hp -= damage(f, target, 22, elapsed);
         target.stagger = 0.12;
         actorReaction(target, clearPath(target.p, pos, blocks));
@@ -2838,6 +2854,7 @@ function update(dt) {
       if (
         hit &&
         target === human &&
+        !protectedAt(human, elapsed) &&
         elapsed - lastHit > (options.difficulty === 0 ? 0.21 : 0.125)
       ) {
         hp -= damage(f, human, rules.impact, elapsed);
@@ -2917,7 +2934,7 @@ function teamHud() {
     if (!f.team) {
       const label = markers[f.slot - 1];
       projected.copy(f.p);
-      projected.y = 2.13;
+      projected.y += 2.13;
       projected.project(camera);
       label.hidden =
         f.hp <= 0 ||
@@ -3047,10 +3064,13 @@ function hud(now) {
                 : "Out of ammo — Enter to restart"
           : "",
   );
+  const shield = hp > 0 && protectedAt(human, elapsed);
+  $("protection").hidden = !shield;
+  if (shield) setLabel("protection", "Spawn protection  ·  " + Math.ceil(human.protectedUntil - elapsed) + "s");
   setLabel(
     "action",
     motion.vault
-      ? "Vault"
+      ? motion.vault.top ? "Climb" : "Vault"
       : motion.slide
         ? "Slide"
         : Math.abs(motion.lean) > 0.42
@@ -3178,7 +3198,8 @@ function drawTape(zone) {
   t.clearRect(0, 0, 880, 104);
   drawBearing(t, yaw, zone);
 }
-let last = performance.now(),
+let wallPose = 0,
+  last = performance.now(),
   bank = 0,
   lastYaw = 0;
 const pollController = controller({
@@ -3195,7 +3216,7 @@ const pollController = controller({
     else window.onmouseup(event);
   },
   look(movementX, movementY) {
-    window.onmousemove({ movementX, movementY });
+    window.onmousemove({ movementX, movementY, pad: true });
   },
   move(x, z) {
     keys.stickX = x;
@@ -3292,7 +3313,12 @@ function frame(now) {
     lens * 7;
   camera.updateProjectionMatrix();
   camera.updateMatrixWorld();
+  const close = wallRaise(blocks, pos, yaw, pitch, weapon);
+  wallPose = T.MathUtils.damp(wallPose, close, close > wallPose ? 18 : 12, dt);
+  const raise = wallPose * (1 - zoom) * (1 - display) * (1 - motion.vaultWeight)
+    * (1 - model.inspecting);
   model.update({
+    raise,
     display,
     overrun: fittings.overrun,
     aspect: view.aspect,
@@ -3320,15 +3346,17 @@ function frame(now) {
       dt, currentOperator, motion, yaw, pitch, angular,
       floor, weapon, Math.min(1, elapsed - lastShot), model.inspectionPhase, ammo, loadingCount,
       loading ? 1 - loading / loadingTotal : 0,
+      raise,
     );
-    localCaster.shadow.position.set(x, floor, z);
+    localCaster.shadow.position.set(x, floor + motion.ground, z);
     localCaster.shadow.rotation.y = yaw;
     localCaster.shadow.scale.z = 1 + 1.5 * motion.proneWeight;
-    localCaster.shadow.visible = motion.height < 0.16;
+    localCaster.shadow.visible = motion.grounded;
   } else localCaster.root.visible = false;
   for (const f of foes) {
     f.shadow.position.copy(f.root.position);
-    f.shadow.position.y = f.rig.position.y = slabHeight(f.root.position.x, f.root.position.z);
+    f.rig.position.y = slabHeight(f.root.position.x, f.root.position.z);
+    f.shadow.position.y += f.rig.position.y;
     f.shadow.visible = f.root.visible;
   }
   animateAir(now * 0.001);
@@ -3460,8 +3488,7 @@ Promise.all([
     models.forEach((rig) => rig.show(true, rig === model));
     portrait = await showcase(renderer, world, camera, hands, view);
     models.forEach((rig) => rig.show(rig === model));
-    $("status").textContent = "Preparing reflections";
-    $("progress").firstElementChild.style.width = "98%";
+    progress("Preparing reflections", 98);
     captureHall(renderer, world, reflections);
     await finishCapture(renderer);
     cast.visible = true;

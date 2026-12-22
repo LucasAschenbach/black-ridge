@@ -2751,3 +2751,123 @@ h3:after {
   #hud #start:not(.lobby, .completed) footer { display: none; }
   #hud #start:not(.lobby, .completed) :is(h3, .deploy, #matchScore) { margin-top: 10px; }
 }
+
+#protection {
+  position: absolute;
+  left: 50%;
+  bottom: 13%;
+  transform: translateX(-50%);
+  padding: 5px 16px;
+  color: #a7f4ff;
+  background: linear-gradient(90deg, transparent, #051d28bb 16% 84%, transparent);
+  font: 600 16px Ridge, sans-serif;
+  letter-spacing: .1em;
+}
+#start #respawnOperators button.current {
+  border-color: #9de6ef;
+  box-shadow: inset 0 -3px #9de6ef;
+}
+#start #respawnOperators button.current svg { color: #9de6ef; }
+.nextSummary {
+  display: flex;
+  align-items: baseline;
+  gap: 5px 16px;
+  flex-wrap: wrap;
+  margin-top: 10px;
+  font: 600 16px Ridge, sans-serif;
+  letter-spacing: .05em;
+}
+.nextSummary #operatorStatus { order: 0; }
+.nextSummary #nextKit { margin: 0; }
+#start :is(#operator, #partyOperators, #respawnOperators) button canvas {
+  width: 90%;
+  mask-image: linear-gradient(90deg, transparent, #000 25%);
+  opacity: .97;
+}
+#start :is(#operator, #partyOperators, #respawnOperators) button:before {
+  background: linear-gradient(60deg, #080a0cdb, transparent 56%),
+    linear-gradient(0deg,#070a0dd9,transparent 52%);
+}
+#boot {
+  background: #080e13;
+  align-items: start;
+  justify-content: flex-end;
+  padding: 7vh 6vw;
+  overflow: hidden;
+  isolation: isolate;
+}
+#boot::before, #boot::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+}
+#boot::before {
+  background: url(../../docs/images/freight-hall.jpg) center 38% / cover;
+  animation: approach 18s ease-out both;
+}
+#boot::after {
+  background: linear-gradient(0deg, #05090efa, #050a11cc 18%, transparent 62%),
+    linear-gradient(65deg, #041018c9, transparent 76%);
+}
+@keyframes approach { from { transform:scale(1.03) } to { transform:scale(1.13) } }
+@media (prefers-reduced-motion: reduce) { #boot::before {animation:none} }
+.bootBrand { display: flex; align-items: center; gap: 1.4vw; margin-bottom: 5vh; }
+.bootBrand i { height: auto; transform: none; background: url(/ridge-mark.svg) center/contain no-repeat; width: min(9vw,108px); aspect-ratio: 72/44; }
+#boot strong { font-size: min(7vw,74px); line-height: 1; }
+.bootMeter { width: 100%; }
+.bootMeter > div:first-child {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  font: 600 18px Ridge, sans-serif;
+  letter-spacing: .09em;
+  color: var(--accent);
+}
+#boot #status { font-size: 16px; color: #e4ecf1; }
+#boot #progress { width: 100%; margin: 10px 0 0; background: #fff3; }
+#progress > div { box-shadow: 0 0 12px #ff841766; }
+#controlsPanel { min-height: 0; overflow: auto; padding-right: 5px; }
+.deviceSwitch { display: flex; width: fit-content; margin-bottom: 16px; }
+#settings .deviceSwitch button {
+  margin: 0;
+  padding: 8px 18px;
+  width: auto;
+  border: 1px solid #ffffff24;
+  background: #ffffff08;
+  color: #bdc9d0;
+  font: 600 16px Ridge, sans-serif;
+  letter-spacing: .065em;
+}
+#settings .deviceSwitch button[aria-pressed=true] {
+  border-color: #ff892d;
+  color: white;
+  background: #ff892d24;
+}
+.controlLayout {
+  display: grid;
+  grid-template-columns: 1.12fr 1fr;
+  gap: 32px;
+}
+#deviceDiagram {
+  background: radial-gradient(ellipse,#34435066,transparent),#060a0e73;
+  padding: 10px;
+  margin-bottom: 20px;
+}
+#deviceDiagram svg { display: block; width: 100%; fill: #151c21; stroke: #64727c; }
+#deviceDiagram rect { fill: #28323b; }
+#deviceDiagram [data-key=""] { opacity: .38; }
+#deviceDiagram text { text-anchor: middle; font: 600 15px Ridge, sans-serif; fill: white; stroke: none; }
+#deviceDiagram .lit rect { fill: #994611; stroke: #ff9749; }
+#assignments { margin: 0; font-size: 16px; }
+#assignments div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 3px 4px;
+  border-bottom: 1px solid #ffffff14;
+}
+#assignments div:hover { background:#ff8a281a; color:var(--accent); }
+#assignments dd { margin: 0; display: flex; gap: 4px; }
+#assignments kbd { font: 600 14px/18px Ridge, sans-serif; padding: 0 5px; border: 1px solid #84929b80; border-radius: 3px; }
+@media(max-width:680px) { .controlLayout { grid-template-columns: 1fr; gap: 12px; } }

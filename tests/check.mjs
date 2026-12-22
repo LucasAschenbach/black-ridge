@@ -81,6 +81,7 @@ try {
   await page.mouse.down({ button: "right" });
   if (!process.env.GAME_URL) await page.waitForFunction(() => window.qa.ready);
   else await page.waitForTimeout(850);
+  await page.waitForSelector("#protection", { state: "hidden" });
   await page.screenshot({ path: "/tmp/aim.jpg" });
   await page.mouse.down();
   await page.waitForFunction(
@@ -160,6 +161,11 @@ try {
     await page.keyboard.up("w");
     await page.keyboard.up("Shift");
     await page.waitForFunction(() => window.qa.jump === 0);
+    await page.evaluate(() => window.dispatchEvent(new KeyboardEvent("keydown", {code: "KeyY", key: "z"})));
+    await page.waitForFunction(() => window.qa.pos[1] < .5);
+    await page.evaluate(() => window.dispatchEvent(new KeyboardEvent("keyup", {code: "KeyY", key: "z"})));
+    await page.keyboard.press("z");
+    await page.waitForFunction(() => window.qa.pos[1] > 1.6);
     await page.evaluate(() => window.qa.route(-4, 13.42));
     await page.keyboard.down("w");
     await page.keyboard.press("Space");
@@ -186,9 +192,13 @@ try {
   await page.click("#options");
   await page.selectOption("#quality", "0.75");
   await page.locator("#vol").fill("45");
-  await page.locator("#ads").fill("62");
   await page.locator("#fov").fill("74");
+  await page.click("#controlsTab");
+  await page.locator("#ads").fill("62");
   await page.locator("#sens").fill("110");
+  await page.click('[aria-controls="padSettings"]');
+  await page.locator("#stickSens").fill("125");
+  assert.equal(await page.inputValue("#sens"), "110");
   await page.click("#settings .settingsActions button");
   assert.equal(
     await page.evaluate(() => localStorage.getItem("blackridge.vol")),
