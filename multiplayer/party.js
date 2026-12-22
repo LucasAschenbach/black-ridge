@@ -3,11 +3,25 @@ import "./party.css";
 import { roster } from "../src/game/loadouts.js";
 import { choices, modes, difficulty, callsign } from "./rules.js";
 
+const $ = (id) => document.getElementById(id);
+export function operatorCards(target, onPick) {
+  for (const [i, op] of roster.entries()) {
+    const source = $("operator").children[i];
+    const card = source.cloneNode(true);
+    card
+      .querySelector("canvas")
+      .getContext("2d")
+      .drawImage(source.querySelector("canvas"), 0, 0);
+    card.title = op.role + " · " + op.weapon;
+    card.onclick = () => onPick(i);
+    target.append(card);
+  }
+}
+
 export function privateLobby(options, back, deploy) {
   const servedByGame = ["2567", "2568"].includes(location.port);
   const online = import.meta.env.VITE_MULTIPLAYER_URL;
   if (!online && !import.meta.env.DEV && !servedByGame) return;
-  const $ = (id) => document.getElementById(id);
   const trigger = $("privateLobby");
   trigger.hidden = false;
   const panel = $("party");
@@ -22,11 +36,11 @@ export function privateLobby(options, back, deploy) {
     <div class="partyTop"><small>Sector 07 &nbsp; / &nbsp; Private match</small></div>
     <h2 id="partyTitle">Multiplayer</h2>
     <form id="entry">
-      <p>Host a match for up to eight players or join a friend’s room.</p>
+      <p>Create a room for up to eight players or join a friend’s room.</p>
       <label>Callsign<input id="partyName" maxlength="14" placeholder="Your name" autocomplete="off"></label>
-      <div class="pair" id="entryMode"><button type="button" id="hostMode">Host match</button><button type="button" id="joinMode">Join with code</button></div>
+      <div class="pair" id="entryMode"><button type="button" id="hostMode">Host room</button><button type="button" id="joinMode">Join with code</button></div>
       <label id="codeField">Room code<input id="roomCode" maxlength="12" autocomplete="off" placeholder="12-character code"></label>
-      <button class="primary" id="joinRoom">Create lobby</button>
+      <button class="primary" id="joinRoom">Create room</button>
     </form>
     <div id="roomPanel" hidden>
       <aside id="teams">
@@ -41,23 +55,14 @@ export function privateLobby(options, back, deploy) {
       <h3>Match rules</h3>
       <div id="partyRules"></div>
       <button class="primary" id="launch"></button>
+      <button id="endRound" class="endMatch" hidden>End match</button>
+      <p id="startHint" hidden></p>
     </div>
     <div class="pair">
       <button id="leaveRoom">Back to solo</button>
       <p role="status" id="notice"></p>
-      <button id="endRound" class="endMatch" hidden>End match</button>
     </div>`;
-  for (const [i, op] of roster.entries()) {
-    const source = $("operator").children[i];
-    const card = source.cloneNode(true);
-    card
-      .querySelector("canvas")
-      .getContext("2d")
-      .drawImage(source.querySelector("canvas"), 0, 0);
-    card.title = op.role + " · " + op.weapon;
-    card.onclick = () => request("operator", i);
-    $("partyOperators").append(card);
-  }
+  operatorCards($("partyOperators"), (i) => request("operator", i));
   const url = new URL(location.href);
   const code = () => $("roomCode").value.trim().toUpperCase();
   const tokenKey = (id) => "ridge.room." + id;
@@ -113,7 +118,7 @@ export function privateLobby(options, back, deploy) {
     $("hostMode").setAttribute("aria-pressed", String(!joining));
     $("joinMode").setAttribute("aria-pressed", String(joining));
     $("leaveRoom").textContent = "Back to solo";
-    $("joinRoom").textContent = joining ? "Join lobby" : "Create lobby";
+    $("joinRoom").textContent = joining ? "Join room" : "Create room";
   }
   function address(id) {
     if (id) url.searchParams.set("room", id);
@@ -127,7 +132,7 @@ export function privateLobby(options, back, deploy) {
   }
   $("endMatch").onclick = $("endRound").onclick = () => {
     if (
-      confirm("End the match for everyone? Players will return to this room.")
+      confirm("End this match and send all players back to the lobby?")
     )
       request("end");
   };
@@ -209,19 +214,19 @@ export function privateLobby(options, back, deploy) {
       .join("");
     const launch = $("launch");
     launch.disabled = live || (owner && (needsTeam || ready !== guests.length));
+    launch.hidden = live && owner;
     launch.textContent = live
       ? "Waiting for next match"
-      : !owner
-        ? me.ready
+      : owner
+        ? "Start match"
+        : me.ready
           ? "Cancel ready"
-          : "Ready"
-        : needsTeam
-          ? "Player needed on each team"
-          : ready !== guests.length
-            ? "Waiting for players"
-            : phase === "results"
-              ? "Rematch"
-              : "Start match";
+          : "Ready";
+    const hint = $("startHint");
+    hint.hidden = live || !owner || !launch.disabled;
+    hint.textContent = needsTeam
+      ? "Each team needs a player when bot fill is off."
+      : "Waiting for all guests to ready up.";
     if (!live && !owner) launch.setAttribute("aria-pressed", String(me.ready));
     else launch.removeAttribute("aria-pressed");
     launch.onclick = () =>
@@ -363,7 +368,7 @@ export function privateLobby(options, back, deploy) {
       sessionStorage.removeItem(tokenKey(id));
       note(
         token
-          ? "Could not recover your seat. Select Join lobby to rejoin this room."
+          ? "Could not recover your seat. Select Join room to rejoin this room."
           : id
             ? "Room full or unavailable. Check the code or try again."
             : online

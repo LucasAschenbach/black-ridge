@@ -83,10 +83,10 @@ export function renderMenuCue(ctx, name) {
 export function buttonCue(button) {
   if (button.disabled || button.getAttribute("aria-disabled") === "true")
     return;
-  if (button.closest("#operator, #partyOperators")) return "operator";
+  if (button.closest("#operator, #partyOperators, #respawnOperators")) return "operator";
   if (
     button.matches("#return,#leaveRoom,#workClose") ||
-    button.textContent === "Return to room"
+    button.textContent === "Return to lobby"
   )
     return "back";
   if (button.matches("#play,#launch,#joinRoom")) return "deploy";

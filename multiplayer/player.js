@@ -75,10 +75,14 @@ export class Player {
   constructor(index, open, motion = new Motion(open)) {
     this.motion = motion;
     this.eye = new Vector3();
+    this.selectOperator(index);
+    this.reset(0, 0);
+  }
+  selectOperator(index) {
+    this.operator = index;
     this.kits = [roster[index], roster[index].secondary];
     this.build = 0;
     this.motion.pace = this.kits[0].pace;
-    this.reset(0, 0);
   }
   reset(x, z) {
     this.motion.reset(x, z);

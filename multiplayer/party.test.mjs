@@ -107,13 +107,13 @@ try {
   await b.waitForSelector("#start.completed");
   assert.equal(await a.locator("#summary .statrow:not(.stathead)").count(), 2);
   await a.click("#play");
-  await b.click("#return");
+  await b.click("#play");
   await a.click('#rule-fill button[data-value="1"]');
   await b.waitForSelector(
     '#rule-fill button[data-value="1"][aria-pressed="true"]',
   );
   await b.click("#leaveRoom");
-  await a.locator("#launch", { hasText: "Rematch" }).click();
+  await a.locator("#launch", { hasText: "Start match" }).click();
   await inGame(a);
   await b.click("#joinMode");
   await b.fill("#roomCode", new URL(link).searchParams.get("room"));
@@ -130,12 +130,14 @@ try {
   assert(await b.isDisabled("#launch"));
   await a.keyboard.press("Escape");
   await a.waitForSelector("#endMatch:visible");
+  assert.equal(await a.textContent("#start h1"), "Match menu");
+  assert.equal(await a.textContent("#return"), "Back to lobby");
+  await a.click("#respawnOperators button:nth-child(4)");
+  await a.locator("#operatorStatus", { hasText: "Queued · Flint" }).waitFor();
   await a.screenshot({ path: "/tmp/ridge-pause-host.jpg" });
   a.once("dialog", (dialog) => dialog.accept());
   await a.click("#endMatch");
-  await a
-    .locator("#launch:disabled", { hasText: "Waiting for players" })
-    .waitFor();
+  await a.locator("#launch:disabled", { hasText: "Start match" }).waitFor();
   await b.locator("#launch", { hasText: /^Ready$/ }).waitFor();
   assert.equal(await b.inputValue("#inviteLink"), link);
   await readyUp();
@@ -144,12 +146,11 @@ try {
   await a.keyboard.press("Escape");
   await a.click("#return");
   await a.waitForSelector("#endRound:visible");
+  assert(await a.isHidden("#launch"));
   await a.screenshot({ path: "/tmp/ridge-room-live.jpg" });
   await b.keyboard.press("Escape");
   await b.click("#return");
-  await a
-    .locator("#launch:disabled", { hasText: "Waiting for players" })
-    .waitFor();
+  await a.locator("#launch:disabled", { hasText: "Start match" }).waitFor();
   await readyUp();
   await a.click("#launch");
   await Promise.all([a, b].map(inGame));
@@ -160,7 +161,7 @@ try {
   await b.keyboard.press("Escape");
   await b.waitForSelector("#endMatch:visible");
   await b.click("#return");
-  await b.locator("#launch", { hasText: "Rematch" }).waitFor();
+  await b.locator("#launch", { hasText: "Start match" }).waitFor();
   await b.click("#leaveRoom");
   await b.goto(link);
   await b.waitForSelector("#play:enabled", {

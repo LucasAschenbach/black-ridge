@@ -29,14 +29,16 @@ The first point opens under the crane. A minute later it moves into Freight Hall
 <a name="private-matches"></a>
 <h2><img src="docs/images/private-matches.svg" height="20" alt="Private matches"></h2>
 
-1. [Open the game](https://black-ridge-sector-07.floralteal256.chatgpt.site) and select **Multiplayer → Host match**.
-2. Enter a callsign, select **Create lobby**, then **Copy invite**. Friends can also choose **Join with code**.
+1. [Open the game](https://black-ridge-sector-07.floralteal256.chatgpt.site) and select **Multiplayer → Host room**.
+2. Enter a callsign, select **Create room**, then **Copy invite**. Friends can also choose **Join with code**.
 3. Choose Alpha or Bravo and an operator. The host sets the mode, time, score limit, bot fill and difficulty.
 4. Guests select **Ready**. Once everyone is ready, the host selects **Start match** to bring everyone into the game together. Changing the rules resets all guests’ readiness. Switching operator or team resets your own.
 
-Friends who join during a match can choose their team and operator in the lobby for the next game. **Escape → Back to room** also means sitting out until the next match. If your connection drops during play, the game tries to restore your place for 30 seconds.
+Press **Escape** to see the live score and clock. Select an operator under **Next respawn** to switch on your next life. Picking your current operator cancels the change.
 
-The round ends when time or score runs out, everyone returns to the lobby, or the host selects **End match** in the pause menu or lobby. Ready up again for a rematch with the same invite. If the host leaves or disconnects, another connected player takes over. Even after everyone leaves, you can reopen the same invite with default rules.
+Friends who join during a match can choose their team and operator in the lobby for the next game. **Escape → Back to lobby** also means sitting out until the next match. If your connection drops during play, the game tries to restore your place for 30 seconds.
+
+The round ends when time or score runs out, everyone returns to the lobby, or the host selects **End match** in the match menu or lobby. Ready up again for a rematch with the same invite. If the host leaves or disconnects, another connected player takes over. Even after everyone leaves, you can reopen the same invite with default rules.
 
 ### Local testing
 

@@ -22,7 +22,7 @@ import { besideApronCover } from "./world/service-cover.js";
 import { tankFarm } from "./world/transfer.js";
 import { closingView } from "./ui/finale.js";
 import { soundtrack } from "./audio/soundtrack.js";
-import { privateLobby } from "../multiplayer/party.js";
+import { operatorCards, privateLobby } from "../multiplayer/party.js";
 import { Connection } from "../multiplayer/client.js";
 import {
   advanceFocus,
@@ -210,7 +210,7 @@ function readRecording() {
           id: -1,
           human: 1,
           team: 0,
-          operator: options.operator,
+          operator: currentOperator,
           life: recordLife,
           x: motion.body.x,
           z: motion.body.z,
@@ -241,6 +241,7 @@ function readRecording() {
 const scoreAudio = soundtrack();
 let inLobby = true,
   portrait,
+  currentOperator = 0,
   operator = roster[0],
   rules = difficulty[1],
   models = [];
@@ -1491,12 +1492,17 @@ function advanceSwap(dt) {
     sounds.handling(weapon, "draw");
   }
 }
-let recordLife = 0;
+let recordLife = 0, nextSoloOperator;
 function redeploy() {
   const { x, z } = spawn(0, 0, human.stats.deaths);
   pos.set(x, 1.65, z);
   motion.reset(x, z);
   recordLife++;
+  if (nextSoloOperator != null) {
+    setOperator(nextSoloOperator);
+    nextSoloOperator = undefined;
+    human.stats.name = operator.name;
+  }
   hp = operator.hp;
   resetLoadout();
   yaw = lastYaw = Math.atan2(x, z);
@@ -1587,8 +1593,8 @@ function tuneTrial(data) {
   pausedFrame = false;
 }
 let lastCountdown = 0;
-function setOperator() {
-  const index = trial?.index ?? options.operator;
+function setOperator(index = trial?.index ?? options.operator) {
+  currentOperator = index;
   operator = roster[index];
   if (trial) {
     const secondary = kits.indexOf(operator.secondary);
@@ -1608,6 +1614,7 @@ function reset(boot = false) {
   fittings.hide(true);
   recoverLock = false;
   lastCountdown = 0;
+  nextSoloOperator = undefined;
   setOperator();
   match =
     (trial?.mode ?? options.mode)
@@ -1784,7 +1791,8 @@ function finish(won, shot = null) {
       : "Mission failed";
   $("kicker").textContent =
     "Sector 07 / " + rules.label + " / After action report";
-  $("play").textContent = party?.playing ? "Return to room" : "Play again";
+  $("play").textContent = party?.playing ? "Return to lobby" : "Play again";
+  if (party?.playing) $("return").hidden = true;
   if (
     !matchMedia("(prefers-reduced-motion: reduce)").matches &&
     !document.hidden
@@ -1798,6 +1806,41 @@ function finish(won, shot = null) {
     $("finale").style.setProperty("--progress", 0);
     $("finale").hidden = false;
   }
+}
+// The world view freezes under the menu, but server snapshots keep arriving.
+function updateMatchMenu() {
+  const snapshot = network?.latest;
+  const game = snapshot?.game;
+  if (game) {
+    setLabel("kicker", game.tdm ? "Live  /  Team deathmatch" : "Live  /  Hardpoint");
+    setLabel("alphaScore", game.scores[0]);
+    setLabel("bravoScore", game.scores[1]);
+    setLabel("matchClock", clockText(Math.max(0, Math.ceil(game.duration - game.seconds))));
+  }
+  $("matchScore").hidden = !game;
+  const canChange = !!match && !trial && !labRun && (!network || !!game);
+  $("respawnKit").hidden = !canChange;
+  if (!canChange) return;
+  const current = snapshot ? snapshot.actors[snapshot.id].operator : currentOperator;
+  const selected = (snapshot ? snapshot.nextOperator : nextSoloOperator) ?? current;
+  const cards = $("respawnOperators");
+  const selection = current + "/" + selected;
+  if (cards.dataset.selection === selection) return;
+  cards.dataset.selection = selection;
+  const op = roster[selected];
+  if (!cards.childElementCount) {
+    operatorCards(cards, (index) => {
+      if (network) network.room.send("nextOperator", { operator: index });
+      else {
+        nextSoloOperator = index;
+        updateMatchMenu();
+      }
+    });
+  }
+  for (const [i, button] of Array.from(cards.children).entries())
+    button.setAttribute("aria-pressed", String(i === selected));
+  setLabel("operatorStatus", selected === current ? "Current operator" : "Queued · " + op.name);
+  setLabel("nextKit", [op.weapon, op.secondary.weapon, op.hp + " HP", Math.round(op.pace * 100) + "% speed"].join("   /   "));
 }
 function pause() {
   fittings.hide(true);
@@ -1816,13 +1859,13 @@ function pause() {
   if (network) network.events.length = 0;
   $("start").style.display = "block";
   $("play").textContent = "Resume";
-  $("start").querySelector("h1").textContent = "Paused";
-  $("kicker").textContent =
-    "Black Ridge   /   " + operator.name + "   /   " + rules.label;
-  if (network)
-    $("kicker").textContent = party?.playing
-      ? "Private match / Game still running"
-      : "Local multiplayer / Match in progress";
+  $("start").querySelector("h1").textContent = network ? "Match menu" : "Paused";
+  $("kicker").textContent = network ? "Match in progress"
+    : "Black Ridge   /   " + operator.name + "   /   " + rules.label;
+  $("start").classList.toggle("liveMenu", !!network && !ended);
+  $("returnHint").hidden = !party?.playing || ended;
+  if (!ended) updateMatchMenu();
+  else $("matchScore").hidden = $("respawnKit").hidden = true;
   $("return").hidden = false;
 }
 $("return").onclick = () => {
@@ -1840,6 +1883,8 @@ $("return").onclick = () => {
   $("return").textContent = "Back to lobby";
   inLobby = true;
   scoreAudio.lobby();
+  $("start").classList.remove("liveMenu");
+  $("returnHint").hidden = $("matchScore").hidden = $("respawnKit").hidden = true;
   $("start").classList.add("lobby");
   $("inGame").hidden = true;
   $("start").querySelector("h1").textContent = options.mode
@@ -2256,6 +2301,12 @@ function onlineUpdate(dt) {
     side = current.team;
   const fresh = net.reconcile();
   if (fresh) {
+    if (roster[current.operator] && currentOperator !== current.operator && !labRun) {
+      fittings.hide(true);
+      setOperator(current.operator);
+      net.build = loadoutCode();
+      equip(net.player.slot);
+    }
     yaw = lastYaw = current.yaw - pi;
     pitch = current.pitch;
     fire = aim = false;
@@ -3156,6 +3207,11 @@ function frame(now) {
     requestAnimationFrame(frame);
     return;
   }
+  if (!active && !ended && network && network.menuFrame !== network.latest) {
+    network.menuFrame = network.latest;
+    if (network.latest?.game.finished) onlineUpdate(0);
+    else updateMatchMenu();
+  }
   // Keep the last scene under the pause/report DOM. Resizing invalidates it.
   if (!active && pausedFrame && !finale) {
     requestAnimationFrame(frame);
@@ -3248,7 +3304,7 @@ function frame(now) {
     const { x, z } = motion.body;
     const floor = slabHeight(x, z);
     localCaster.update(
-      dt, trial?.index ?? options.operator, motion, yaw, pitch, angular,
+      dt, currentOperator, motion, yaw, pitch, angular,
       floor, weapon, Math.min(1, elapsed - lastShot), model.inspectionPhase, ammo, loadingCount,
       loading ? 1 - loading / loadingTotal : 0,
     );
@@ -3423,10 +3479,7 @@ Promise.all([
         pause();
         $("return").click();
       },
-      () => {
-        $("return").textContent = "Back to room";
-        $("play").click();
-      },
+      () => $("play").click(),
     );
     $("play").textContent = "Deploy";
     requestAnimationFrame(frame);

@@ -88,6 +88,8 @@ export class Connection {
       this.release();
     }
     this.life = self.life;
+    if (fresh && self.operator >= 0 && self.operator !== this.player.operator)
+      this.player.selectOperator(self.operator);
     this.eyeOffset.add(this.player.eye);
     this.previousEye.sub(this.player.eye);
     this.player.restore(f.state);

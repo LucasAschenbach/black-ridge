@@ -67,6 +67,10 @@ export class Simulation {
     resetStats(this.actors);
     for (const a of this.actors) this.deploy(a);
   }
+  queueOperator(a, index) {
+    if (!a.player || !Number.isInteger(index) || !roster[index]) return;
+    a.nextOperator = index === a.operator ? undefined : index;
+  }
   deploy(a) {
     const p = spawn(a.team, a.slot, a.round ?? 0);
     a.life++;
@@ -79,6 +83,12 @@ export class Simulation {
     if (!a.player) {
       resetBot(a, p, open, this.random);
       return;
+    }
+    // Keep the seat, score and input sequence across a loadout change.
+    if (a.nextOperator != null) {
+      a.operator = a.nextOperator;
+      a.nextOperator = undefined;
+      a.player.selectOperator(a.operator);
     }
     a.queue = [];
     a.idleTicks = 0;
@@ -110,6 +120,7 @@ export class Simulation {
       if (other.target === a) other.target = null;
     }
     resetStats([a]);
+    a.nextOperator = undefined;
     a.operator = index;
     a.player = index == null ? null : new Player(index, open);
     a.ack = a.lastSeq = a.round = a.shots = a.hits = a.criticals = 0;
@@ -365,6 +376,7 @@ export class Simulation {
   personal(a) {
     return {
       id: a.idx,
+      ...(a.nextOperator != null && { nextOperator: a.nextOperator }),
       ack: a.ack,
       state: a.player.save(),
       shots: a.shots,

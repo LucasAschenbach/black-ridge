@@ -180,7 +180,17 @@
             Sector 07 &nbsp; / &nbsp; Solo operation
           </div>
           <h1>Elimination</h1>
+          <div id="matchScore" hidden>
+            <span>Alpha <b id="alphaScore"></b></span>
+            <time id="matchClock"></time>
+            <span><b id="bravoScore"></b> Bravo</span>
+          </div>
           <div id="summary"></div>
+          <section id="respawnKit" hidden>
+            <h3>Next respawn <span id="operatorStatus"></span></h3>
+            <div id="respawnOperators" role="group" aria-label="Next respawn operator"></div>
+            <div id="nextKit" aria-live="polite"></div>
+          </section>
           <section id="setup">
             <h3>Operators</h3>
             <div id="operator" aria-label="Operator" role="group"></div>
@@ -198,6 +208,7 @@
             ><button id="return" hidden>Back to lobby</button>
             <button id="endMatch" class="endMatch" hidden>End match</button>
           </div>
+          <p id="returnHint" hidden>If you return to the lobby, you’ll sit out the rest of this match.</p>
         </main>
         <section id="party" aria-labelledby="partyTitle" hidden></section>
         <footer>

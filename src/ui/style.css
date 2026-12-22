@@ -539,11 +539,11 @@ dialog a {
 #start footer,
 .deploy,
 .brand,
-:is(#operator, #partyOperators),
+:is(#operator, #partyOperators, #respawnOperators),
 #kit,
 .rule,
 .rule > div,
-:is(#operator, #partyOperators) button {
+:is(#operator, #partyOperators, #respawnOperators) button {
   display: flex;
   align-items: center;
 }
@@ -654,10 +654,10 @@ h3:after {
   height: 1px;
   background: var(--edge);
 }
-:is(#operator, #partyOperators) {
+:is(#operator, #partyOperators, #respawnOperators) {
   gap: 8px;
 }
-#start :is(#operator, #partyOperators) button {
+#start :is(#operator, #partyOperators, #respawnOperators) button {
   flex: 1;
   gap: 10px;
   padding: 17px 10px;
@@ -665,14 +665,14 @@ h3:after {
   font-size: 15px;
   position: relative;
 }
-:is(#operator, #partyOperators) small {
+:is(#operator, #partyOperators, #respawnOperators) small {
   display: block;
   font-size: 9px;
   margin: 5px 0 0;
   letter-spacing: 1.4px;
   color: #b0c1cc;
 }
-:is(#operator, #partyOperators) svg {
+:is(#operator, #partyOperators, #respawnOperators) svg {
   width: 32px;
   height: 32px;
 }
@@ -681,7 +681,7 @@ h3:after {
   border-color: var(--accent);
   background: color-mix(in srgb, var(--accent) 13%, #0a121cd4);
 }
-:is(#operator, #partyOperators) button[aria-pressed="true"]:after {
+:is(#operator, #partyOperators, #respawnOperators) button[aria-pressed="true"]:after {
   content: "";
   position: absolute;
   left: 0;
@@ -871,7 +871,7 @@ h3:after {
   #start h1 {
     font-size: 52px;
   }
-  #start :is(#operator, #partyOperators) button {
+  #start :is(#operator, #partyOperators, #respawnOperators) button {
     padding: 12px 8px;
   }
   h3,
@@ -886,11 +886,11 @@ h3:after {
   #start main {
     width: min(425px, 56vw);
   }
-  #start :is(#operator, #partyOperators) button {
+  #start :is(#operator, #partyOperators, #respawnOperators) button {
     gap: 6px;
     font-size: 13px;
   }
-  :is(#operator, #partyOperators) svg {
+  :is(#operator, #partyOperators, #respawnOperators) svg {
     width: 24px;
   }
   #heroName {
@@ -915,10 +915,10 @@ h3:after {
   #start h1 {
     font-size: 11vw;
   }
-  :is(#operator, #partyOperators) svg {
+  :is(#operator, #partyOperators, #respawnOperators) svg {
     display: none;
   }
-  #start :is(#operator, #partyOperators) button {
+  #start :is(#operator, #partyOperators, #respawnOperators) button {
     justify-content: center;
   }
   #start .rule button {
@@ -1059,11 +1059,11 @@ h3:after {
     sans-serif;
   letter-spacing: 0.09em;
 }
-#start :is(#operator, #partyOperators) button {
+#start :is(#operator, #partyOperators, #respawnOperators) button {
   font-family: Ridge, sans-serif;
   font-size: 19px;
 }
-#start :is(#operator, #partyOperators) button small {
+#start :is(#operator, #partyOperators, #respawnOperators) button small {
   font:
     700 9px Arial,
     sans-serif;
@@ -1336,7 +1336,7 @@ h3:after {
   .brand {
     font-size: 20px;
   }
-  #start :is(#operator, #partyOperators) button {
+  #start :is(#operator, #partyOperators, #respawnOperators) button {
     font-size: 15px;
   }
   #start header {
@@ -1389,7 +1389,7 @@ h3:after {
 }
 
 /* Rendered crew cards and brushed surfaces in the deployment menu. */
-:is(#operator, #partyOperators) canvas {
+:is(#operator, #partyOperators, #respawnOperators) canvas {
   position: absolute;
   right: 0;
   top: 0;
@@ -1404,7 +1404,7 @@ h3:after {
     opacity 0.2s,
     transform 0.3s;
 }
-#start :is(#operator, #partyOperators) button {
+#start :is(#operator, #partyOperators, #respawnOperators) button {
   height: clamp(77px, 11.4vh, 116px);
   align-items: flex-end;
   overflow: hidden;
@@ -1415,7 +1415,7 @@ h3:after {
   background: linear-gradient(145deg, #243744, #09111a 78%);
   isolation: isolate;
 }
-#start :is(#operator, #partyOperators) button:before {
+#start :is(#operator, #partyOperators, #respawnOperators) button:before {
   content: "";
   position: absolute;
   inset: 0;
@@ -1424,22 +1424,22 @@ h3:after {
     linear-gradient(65deg, #06121cef 4%, #09131b7a 46%, transparent 60%),
     linear-gradient(0deg, #04101c88, transparent 44%);
 }
-:is(#operator, #partyOperators) button span,
-:is(#operator, #partyOperators) button svg {
+:is(#operator, #partyOperators, #respawnOperators) button span,
+:is(#operator, #partyOperators, #respawnOperators) button svg {
   z-index: 2;
 }
-:is(#operator, #partyOperators) button svg {
+:is(#operator, #partyOperators, #respawnOperators) button svg {
   position: absolute;
   top: 10px;
   left: 10px;
   width: 22px;
   height: 22px;
 }
-:is(#operator, #partyOperators) button span {
+:is(#operator, #partyOperators, #respawnOperators) button span {
   text-shadow: 0 1px 5px #000;
 }
-:is(#operator, #partyOperators) button[aria-pressed="true"] canvas,
-:is(#operator, #partyOperators) button:hover canvas {
+:is(#operator, #partyOperators, #respawnOperators) button[aria-pressed="true"] canvas,
+:is(#operator, #partyOperators, #respawnOperators) button:hover canvas {
   filter: saturate(1.08);
   opacity: 1;
   transform: scale(1.06);
@@ -1448,17 +1448,17 @@ h3:after {
   pointer-events: none;
 }
 @media (max-height: 710px) {
-  #start :is(#operator, #partyOperators) button {
+  #start :is(#operator, #partyOperators, #respawnOperators) button {
     height: 71px;
     padding: 8px;
   }
-  :is(#operator, #partyOperators) button svg {
+  :is(#operator, #partyOperators, #respawnOperators) button svg {
     width: 17px;
     height: 17px;
     top: 6px;
     left: 8px;
   }
-  :is(#operator, #partyOperators) small {
+  :is(#operator, #partyOperators, #respawnOperators) small {
     margin-top: 2px;
   }
 }
@@ -1543,36 +1543,36 @@ h3:after {
   color: #efefec;
   margin: clamp(13px, 2.6vh, 30px) 0 9px;
 }
-#start :is(#operator, #partyOperators) button {
+#start :is(#operator, #partyOperators, #respawnOperators) button {
   background: #242629;
   border: 1px solid #ffffff26;
   box-shadow: none;
   color: #fff;
 }
-:is(#operator, #partyOperators) canvas {
+:is(#operator, #partyOperators, #respawnOperators) canvas {
   width: 78%;
   opacity: 0.82;
   filter: grayscale(0.62);
 }
-#start :is(#operator, #partyOperators) button:before {
+#start :is(#operator, #partyOperators, #respawnOperators) button:before {
   background:
     linear-gradient(55deg, #090a0bf5, transparent 62%),
     linear-gradient(0deg, #080808ad, transparent 60%);
 }
-#start :is(#operator, #partyOperators) button[aria-pressed="true"] {
+#start :is(#operator, #partyOperators, #respawnOperators) button[aria-pressed="true"] {
   border-color: var(--accent);
   box-shadow: 0 0 0 1px var(--accent);
 }
-:is(#operator, #partyOperators) button[aria-pressed="true"]:after {
+:is(#operator, #partyOperators, #respawnOperators) button[aria-pressed="true"]:after {
   background: var(--accent);
 }
-:is(#operator, #partyOperators) button[aria-pressed="true"] svg {
+:is(#operator, #partyOperators, #respawnOperators) button[aria-pressed="true"] svg {
   color: var(--accent);
 }
-#start :is(#operator, #partyOperators) button:hover {
+#start :is(#operator, #partyOperators, #respawnOperators) button:hover {
   border-color: white;
 }
-#start :is(#operator, #partyOperators) small {
+#start :is(#operator, #partyOperators, #respawnOperators) small {
   color: #e2e2de;
 }
 #kit {
@@ -2667,4 +2667,105 @@ h3:after {
   #hud #start.lobby h1 {
     font-size: 9vw;
   }
+}
+
+/* Match controls stay in the same column as the lobby loadout. */
+#hud #start:not(.lobby, .completed) {
+  background:
+    linear-gradient(90deg, #070a0df7, #0b1118d9 27%, #10161c40 72%),
+    linear-gradient(#080b10a1, transparent 40%, #06080bbf);
+  backdrop-filter: blur(4px);
+}
+#hud #start:not(.lobby, .completed) main {
+  width: min(500px, 90vw);
+  margin: 0;
+  text-align: left;
+}
+#hud #start:not(.lobby, .completed) #kicker {
+  justify-content: flex-start;
+}
+#hud #start.liveMenu #kicker:before {
+  display: block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+  transform: none;
+  box-shadow: 0 0 10px #ff872c99;
+}
+#matchScore {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  margin-top: 16px;
+  padding: 10px 0;
+  border-block: 1px solid #ffffff30;
+  font: 600 17px Ridge, sans-serif;
+  text-transform: uppercase;
+  letter-spacing: 0.09em;
+}
+#matchScore span {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  color: #75d7eb;
+}
+#matchScore span:last-child {
+  justify-content: flex-end;
+  color: #ff907a;
+}
+#matchScore b {
+  color: inherit;
+}
+#matchScore b, #matchClock {
+  font: 18px "Black Ridge Vector", Ridge, sans-serif;
+  letter-spacing: 0;
+}
+#matchClock {
+  color: #f0f3f5;
+  font-size: 15px;
+}
+#respawnKit h3:after {
+  order: 1;
+}
+#operatorStatus {
+  order: 2;
+  color: var(--accent);
+}
+#nextKit {
+  margin-top: 11px;
+  font: 500 16px Ridge, sans-serif;
+  color: #dae0e5;
+  text-transform: uppercase;
+  letter-spacing: .05em;
+  white-space: pre-wrap;
+}
+#hud #start:not(.lobby, .completed) .deploy {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+#hud #start:not(.lobby, .completed) #play,
+#hud #start:not(.lobby, .completed) #return:has(+ [hidden]) {
+  grid-column: 1 / -1;
+}
+#hud #start:not(.lobby, .completed) #play {
+  min-height: clamp(52px, 7vh, 68px);
+  font-size: clamp(16px, 2.2vh, 21px);
+}
+#hud #start:not(.lobby, .completed) :is(#return, #endMatch) {
+  text-align: left;
+  padding-inline: clamp(9px, 1.4vw, 18px);
+  font-size: clamp(10px, 3vw, 13px);
+}
+#returnHint {
+  margin: 12px 0 0;
+  font: 14px/1.4 Arial, sans-serif;
+  text-transform: none;
+  color: #bec9d1;
+  letter-spacing: 0;
+}
+@media (max-height: 650px) {
+  #hud #start:not(.lobby, .completed) footer { display: none; }
+  #hud #start:not(.lobby, .completed) :is(h3, .deploy, #matchScore) { margin-top: 10px; }
 }

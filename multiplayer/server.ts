@@ -22,6 +22,8 @@ type Member = {
   saved?: Pick<
     Seat,
     | "player"
+    | "operator"
+    | "nextOperator"
     | "stats"
     | "hp"
     | "death"
@@ -57,6 +59,11 @@ class Arena extends Room {
       const seat = this.seats.get(client);
       if (seat && this.running && (!this.round || input?.round === this.round))
         this.sim.input(seat, input);
+    });
+    this.onMessage("nextOperator", (client, data) => {
+      const seat = this.seats.get(client);
+      if (seat && this.running && (!this.round || data?.round === this.round))
+        this.sim.queueOperator(seat, data?.operator);
     });
     let balance = 0;
     this.setSimulationInterval((ms) => {
@@ -212,6 +219,7 @@ class Squad extends Arena {
     this.capture.votes.delete(c);
     this.seats.delete(c);
     seat.player.queued = 0;
+    member.operator = seat.nextOperator ?? seat.operator;
     const {
       player,
       stats,
@@ -225,6 +233,8 @@ class Squad extends Arena {
       round,
     } = seat;
     member.saved = {
+      operator: seat.operator,
+      nextOperator: seat.nextOperator,
       player,
       stats,
       hp,
@@ -259,7 +269,7 @@ class Squad extends Arena {
         this.withdraw(c, member);
         delete member.saved;
         if (!this.seats.size)
-          return this.finished("Everyone returned to the room.");
+          return this.finished("Everyone returned to the lobby.");
         return this.sync();
       }
       if (member.seat || !["operator", "team"].includes(data.action)) return;
@@ -328,6 +338,7 @@ class Squad extends Arena {
     this.seats.clear();
     for (const m of this.members.values()) {
       m.ready = false;
+      if (m.seat) m.operator = m.seat.nextOperator ?? m.seat.operator;
       delete m.seat;
       delete m.saved;
     }

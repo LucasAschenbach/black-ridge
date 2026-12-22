@@ -208,6 +208,55 @@ test("Full match rotates, scores, ends and stops advancing", () => {
   assert.equal(s.tick, tick);
 });
 
+test("operator choice changes the kit only at respawn and keeps the same seat", () => {
+  const sim = new Simulation();
+  const a = sim.join(0), b = sim.join(1);
+  for (const seat of sim.actors.slice(2)) sim.vacant(seat);
+  const life = a.life;
+  a.stats.name = "Orion";
+  a.stats.kills = 4;
+  a.hp = 42;
+  a.player.ammo[0] = 9;
+  a.player.fit(18);
+  sim.queueOperator(a, 2);
+  sim.queueOperator(a, 0);
+  assert.equal(sim.personal(a).nextOperator, undefined);
+  sim.queueOperator(a, 2);
+  sim.queueOperator(a, 99);
+  assert.equal(sim.personal(a).nextOperator, 2);
+  assert.equal(a.hp, 42);
+  assert.equal(a.player.ammo[0], 9);
+  assert.equal(a.player.build, 18);
+  sim.hurt(b, a, 999);
+  for (let i=0;i<179;i++) sim.advance();
+  assert.equal(a.operator, 0);
+  assert.equal(a.hp, 0);
+  sim.queueOperator(a, 3);
+  sim.advance();
+  assert.equal(a.life, life + 1);
+  assert.equal(a.stats.name, "Orion");
+  assert.equal(a.stats.kills, 4);
+  assert.equal(a.stats.deaths, 1);
+  assert.equal(a.operator, 3);
+  assert.equal(a.hp, 105);
+  assert.equal(a.player.build, 0);
+  assert.equal(a.player.ammo[0], 6);
+  assert.equal(a.nextOperator, undefined);
+  const player = new Player(0, open);
+  const net = Object.assign(Object.create(Connection.prototype), {
+    player, life, previousEye: player.eye.clone(), eyeOffset: new Vector3(),
+    latest: {...sim.snapshot(), ...sim.personal(a)},
+  });
+  assert.equal(net.reconcile(), true);
+  assert.equal(player.kits[0].art, "shotgun");
+  assert.equal(player.motion.pace, a.player.motion.pace);
+  assert.deepEqual(player.ammo, a.player.ammo);
+  sim.queueOperator(a, 1);
+  sim.replace(a, 0);
+  assert.equal(a.operator, 0);
+  assert.equal(a.nextOperator, undefined);
+});
+
 test("private deathmatch only scores eliminations and stops at the cap", () => {
   const sim = new Simulation({
     mode: "tdm",
