@@ -37,7 +37,7 @@ Start at [src/main.js](../src/main.js) for the frame loop and [src/assets.js](..
 
 - `multiplayer/player.js` runs the same 60 Hz input step on both sides using Motion, the operator roster and the combat profiles. Each authoritative frame acknowledges processed commands. The client restores that state, then replays pending input without replaying presentation effects.
 - `multiplayer/simulation.js` runs the shared match rules and bot logic against the collision boxes in `tools/sector07.json`. Server hit tests use stance-adjusted boxes and up to 12 ticks of history. The offline renderer uses mesh intersections, so small edge differences are possible.
-- `multiplayer/server.ts` publishes snapshots every third tick (20 Hz). `multiplayer/client.js` buffers remote poses about five ticks behind, interpolates angles and keeps local movement immediate. Do not expose the development server to the internet.
+- `multiplayer/server.ts` publishes snapshots every third tick (20 Hz). `multiplayer/client.js` targets a 50–100 ms remote buffer based on arrival jitter. It interpolates camera positions between predicted 60 Hz steps and applies aim and firing immediately. See the [movement profile](frame-profile.md#multiplayer-movement). Do not expose the development server to the internet.
 
 The browser entry point is [main.js](../src/main.js). [party.js](../multiplayer/party.js) handles invitations and teams. [soundtrack.js](../src/audio/soundtrack.js) switches between the lobby, closing stretch and results. [menu-sound.js](../src/audio/menu-sound.js) renders short UI sounds on demand.
 

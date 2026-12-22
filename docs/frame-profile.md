@@ -34,6 +34,24 @@ Large merged meshes forced exhaustive triangle checks. The new index rejects unr
 
 A repeat after the changes measured 2.0 ms median shot handling and the same 16.7/33.4 ms firing intervals. The B–6 still fires nine rays. Two six-shot runs measured 13.9 and 11.0 ms median handling. The first shotgun frame still reached 66.6 ms in the repeat run, with 37.5 ms spent querying actors. Caching posed bounds across pellets did not improve that run and was removed. Bot positions, browser scheduling and temperature affect results. No online, neural Bot Lab or recording-enabled session was measured. These measurements identify current costs, without isolating the regression to a specific prior commit.
 
+## Multiplayer movement
+
+The client used each packet arrival to reposition its playback clock. A late packet could freeze a moving opponent and the next burst could skip several poses. Meanwhile the local camera showed whole 60 Hz prediction steps, so a 120 Hz display repeated positions. The new clock follows animation frame time and adjusts its rate by up to 8% toward a 50–100 ms target buffer. It stops at the last confirmed snapshot and resynchronizes after long stalls. The camera interpolates predicted steps and eases small reconciliation corrections. Respawns and large corrections snap immediately. Local position presentation can trail prediction by one tick (16.7 ms). Aim, firing and the server's rewind limit are unchanged.
+
+| Test | Before | After |
+| --- | ---: | ---: |
+| Private 2v2, 95th percentile remote playback timing error | 25.6 ms | 2.2 ms |
+| Private 2v2, median / 95th percentile browser frame interval | 16.7 / 33.4 ms | 16.7 / 33.4 ms |
+| Same arrival trace replayed at 60 Hz, frozen clock frames | 57 / 954 | 14 / 954 |
+| Same trace, median playback delay relative to first arrival | 52 ms | 79 ms |
+| Constant strafe at 120 Hz, repeated camera positions in 60 steady frames | 30 | 0 |
+
+With Vite on port 5173 and the game server on 2567, run `JITTER=18 node tools/multiplayer-profile.mjs`. Chrome renders one host at 1920 × 960, device scale 2, with recording off. Two scripted clients strafe and fire alongside one bot. The harness delays incoming snapshots by 30 ± 18 ms. Timing error measures the absolute difference between elapsed frame time and the amount the remote world advanced. Solo had the same median and 95th percentile frame intervals. These short runs include browser scheduling noise.
+
+The separate replay used only arrival timestamps from a new live private room. It assumed 20 Hz snapshots and simulated evenly spaced renders. In 16 seconds the median observed interval was 50.1 ms, the 95th percentile was 92.9 ms and the longest gap was 166.8 ms. This includes browser scheduling and cannot isolate network transit or reconstruct a previous match.
+
+**Keep shared impacts.** In successive all-marks and own-only windows, remote marks added about 0.2 ms of CPU work per frame on average. Individual impact frames can still cost several milliseconds. Run `node multiplayer/bandwidth.mjs --marks` for the separate 60-second three-rifle, one-bot simulation. Encoding the same snapshots with and without other players' impact rays added 143 bytes/s per recipient, about 124 bytes/s with deflate, excluding transport headers.
+
 ## Options in priority order
 
 1. **Adaptive resolution.** Scale the world toward native resolution under load. Keep the HUD separate. Watch for shimmer and avoid rapid resizes.
