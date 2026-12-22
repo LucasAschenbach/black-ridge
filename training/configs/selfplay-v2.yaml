@@ -1,0 +1,35 @@
+entity: lucas-aschenbach-hq
+project: black-ridge-selfplay
+init: 20261217-160147-77be5a
+seed: 432
+envs: 56
+duration: 300
+updates: 8192
+horizon: 128
+sequence: 32
+minibatch_sequences: 224
+epochs: 3
+learning_rate: 0.00005
+critic_lr: 0.0005
+gamma: 0.995
+gae_lambda: 0.98
+clip: 0.15
+target_kl: 0.02
+anchor_kl: 0.02
+entropy: 0.001
+aim_std: [0.30, 0.12] # in the head's 20x units
+snapshot_every: 32
+league_size: 32
+save_every: 64
+eval_every: 512
+eval_pairs: 8
+eval_duration: 300
+eval_shards: 4
+keep_evaluated: true
+warm_start: 20261218-110544-aa780e
+source_update: 8192
+source_sha: 0373d3c4fe03b1df07aceeafd1403b9a8db650cd2ce754d083dc103f0d0e10cf
+workers: 8
+durations: [90, 180, 300, 300]
+hardpoint_fraction: 0.75
+match_weights: [0.55, 0.20, 0.25] # neural, mixed, scripted opponents

@@ -1,0 +1,10 @@
+entity: lucas-aschenbach-hq
+project: black-ridge-bots
+architecture: GRU
+hidden: 128
+learning_rate: 0.001
+epochs: 1000
+batch_size: 64
+sequence_length: 128
+seed: 17
+schedule: cosine

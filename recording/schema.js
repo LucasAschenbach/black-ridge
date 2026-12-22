@@ -35,7 +35,7 @@ export function entity(v) {
     team: v.team,
     life: v.life,
     operator: v.operator,
-    human: +(v.operator >= 0),
+    human: +(v.operator >= 0 && !v.agent),
     vacant: +!!v.vacant,
     x: v.x,
     z: v.z,
@@ -48,6 +48,7 @@ export function entity(v) {
     prone: v.prone,
     hp: v.hp,
     slot: v.slot,
+    ...(v.fittings && { fittings: v.fittings }),
     loading: v.loading,
   };
 }

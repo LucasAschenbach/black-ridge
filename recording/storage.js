@@ -133,6 +133,11 @@ export function markUploaded(id, endpoint) {
 // original match's unanimous consent, bound to its destination.
 export function shouldUpload(row, endpoint) {
   if (!endpoint || !row.end || row.personal || row.copiedTo) return false;
+  if (
+    endpoint === "/api/lab/replays" &&
+    (!row.checkpoint || row.online || !row.share)
+  )
+    return false;
   if (row.endpoint && row.endpoint !== endpoint) return false;
   if (row.share) return row.endpoint === endpoint;
   return row.online === false && !row.session;

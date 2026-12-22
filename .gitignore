@@ -16,3 +16,8 @@ __pycache__/
 # Private gameplay archives
 *.brg
 *.brg.tmp
+
+# Private training data, checkpoints and experiment logs
+.bot-lab/
+wandb/
+.venv/

@@ -136,27 +136,48 @@ export function createRecorder(config, notice) {
     };
     event("start");
   }
-  function snapshot(f, map) {
+  function snapshot(f, map, checkpoint) {
     if (!config.enabled) return;
     // A client may always keep its own trajectory. Only the server can
     // authorize a shared segment, and each change starts a separate archive.
-    const capture = config.online ? f.capture : null;
+    const capture = !checkpoint && config.online ? f.capture : null;
     const session = capture?.id ?? null;
     if (blockedSession === (session ?? "personal")) return;
     if (!current || current.meta.session !== session) {
       start(
         {
-          online: true,
-          personal: !session,
+          online: !checkpoint,
+          personal: !checkpoint && !session,
           session,
           self: f.id,
           mode: f.game.tdm ? "tdm" : "hardpoint",
           hz: 60,
-          worldHz: 20,
-          difficulty: capture?.difficulty,
+          worldHz: checkpoint ? 60 : 20,
+          difficulty: checkpoint?.difficulty ?? capture?.difficulty,
           duration: f.game.duration,
           limit: f.game.limit,
-          share: !!(session && config.uploadURL && capture.share === true),
+          ...(checkpoint
+            ? {
+                policy: "bot-lab",
+                checkpoint: {
+                  ...checkpoint,
+                  startTick: f.tick,
+                  neuralSeats: f.actors
+                    .filter((a) => a.agent)
+                    .map((a) => a.idx),
+                  operators: f.actors.map((a) => a.operator),
+                },
+                operator: f.actors[f.id].operator,
+                share: !!(config.uploadURL || config.labURL),
+                endpoint: config.uploadURL || config.labURL,
+              }
+            : {
+                share: !!(
+                  session &&
+                  config.uploadURL &&
+                  capture.share === true
+                ),
+              }),
         },
         map,
       );
@@ -176,7 +197,7 @@ export function createRecorder(config, notice) {
   function input(keys, yaw, pitch, aim, fire, slot, dt, packet) {
     const r = current;
     if (!r) return;
-    if (!r.meta.online) r.tick++;
+    if (!r.meta.online && !r.meta.checkpoint) r.tick++;
     const mask =
       (packet?.mask ??
         maskOf({
@@ -194,6 +215,7 @@ export function createRecorder(config, notice) {
       view: packet?.tick,
       life: packet?.life,
       flags: packet?.flags,
+      build: packet?.build,
       mask,
       pressed: r.press | (mask & ~r.mask) | (packet?.press ?? 0),
       released: r.release | (r.mask & ~mask),
@@ -224,7 +246,8 @@ export function createRecorder(config, notice) {
     r.next = Math.floor((seconds + 1e-6) * 20 + 1) / 20;
     const { game, actors, view, motion, own, visibleActors } = reader();
     const time = { ...stamp(), seconds };
-    if (!r.meta.online) r.world(time, game ? objective(game) : null, actors);
+    if (!r.meta.online && !r.meta.checkpoint)
+      r.world(time, game ? objective(game) : null, actors);
     if (r.meta.personal) {
       delete view.visible;
       delete view.spotted;
@@ -265,13 +288,19 @@ export function createRecorder(config, notice) {
       }
     },
     update(trimLimit = false) {
-      if (current && !config.uploadURL) current.meta.share = false;
+      if (
+        current &&
+        !config.uploadURL &&
+        !(current.meta.checkpoint && config.labURL && config.enabled)
+      )
+        current.meta.share = false;
       if (!config.enabled || (!config.online && current?.meta.session))
         stop("disabled");
       blockedSession = undefined;
       if (worker || config.enabled || trimLimit)
         send({
-          uploadURL: config.uploadURL,
+          uploadURL:
+            config.uploadURL || (config.enabled && config.labURL) || "",
           deleteAfterUpload: config.limit === 0,
           trimBudget: trimLimit ? config.limit * 1048576 : 0,
         });

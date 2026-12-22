@@ -1,0 +1,114 @@
+import { chromium } from "playwright";
+import assert from "node:assert/strict";
+const browser = await chromium.launch({
+  channel: "chrome",
+  args: ["--enable-unsafe-swiftshader"],
+});
+try {
+  const p = await browser.newPage({ viewport: { width: 1360, height: 900 } });
+  const errors = [];
+  p.on("pageerror", (e) => {
+    errors.push(e.message);
+    console.log(e.message);
+  });
+  p.on("console", (e) => {
+    if (e.type() === "error") console.log(e.text().slice(0, 200));
+  });
+  const base = "http://127.0.0.1:5190";
+  const privateFile = await p.request.get(base + "/.bot-lab/datasets/current");
+  assert(!privateFile.ok());
+  await p.goto(base + "/bot-lab/");
+  await p.click("#ranking");
+  await p.getByRole("button", { name: "Simulation", exact: true }).click();
+  await p.waitForSelector("#inspect h2", { timeout: 10000 });
+  assert.equal(await p.innerText("#inspect h2"), "GRU policy");
+  await p.selectOption("#count", "8");
+  assert.equal(
+    await p.locator("#actor option").filter({ hasText: "GRU" }).count(),
+    8,
+  );
+  await p.click("#next");
+  await p.selectOption("#actor", "1");
+  await p.waitForSelector("meter");
+  await p.selectOption("#count", "1");
+  await p.click("#next");
+  await p.waitForSelector("meter");
+  await p.click("#play");
+  await p.waitForFunction(() => +document.querySelector("#scrub").value >= 25);
+  await p.click("#play");
+  await p.screenshot({ path: "/tmp/ridge-lab.png", fullPage: true });
+  await p.selectOption("#camera", "orbit");
+  await p.waitForSelector("#spatial:visible");
+  await p.screenshot({ path: "/tmp/ridge-orbit.png" });
+  await p.selectOption("#camera", "pov");
+  await p.click("#next");
+  await p.selectOption("#camera", "map");
+  await p.click("#save");
+  await p.selectOption("#marks", "");
+  await p.selectOption("#scene", "behind");
+  assert.match(await p.innerText("#inspect"), /None/);
+  await p.click("#reset");
+  await p.selectOption("#marks", "0");
+  assert.equal(await p.inputValue("#scene"), "match");
+  await p.getByText("Evaluation", { exact: true }).first().click();
+  await p.click("#runEval");
+  await p.waitForSelector("#evaluation table");
+  await p.waitForSelector("#runEval:enabled");
+  await p.getByText("Dataset", { exact: true }).first().click();
+  await p.selectOption("#filter", "tdm");
+  assert(await p.locator("#files tbody tr").count());
+  await p.locator("[data-clip]").first().click();
+  await p.waitForSelector("#clip input");
+  await p.locator("#clip input").fill("4");
+  assert.match(await p.innerText("#clip"), /Recorded controls/i);
+  await p.getByText("Training", { exact: true }).first().click();
+  await p.waitForSelector(".plot");
+  await p.getByText("Simulation", { exact: true }).first().click();
+  const take = await p.getAttribute("#takeover", "href");
+  await p.selectOption("#count", "8");
+  await p.click("#launch");
+  assert.equal(await p.inputValue("#matchForm [name=count]"), "7");
+  await p.selectOption("#matchForm [name=mode]", "tdm");
+  await p.context().route(
+    (u) => u.pathname === "/main.js",
+    async (r) => {
+      const response = await r.fetch();
+      await r.fulfill({
+        response,
+        body:
+          (await response.text()) +
+          "\nwindow.inspectLab=()=>[network?.latest?.tick,network?.latest?.actors.filter(a=>a.agent).length,rec.active,network?.latest?.ack,network?.room?.localSimulation,network?.latest?.game.tdm];",
+      });
+    },
+  );
+  const [game] = await Promise.all([
+    p.context().waitForEvent("page"),
+    p.click("#startMatch"),
+  ]);
+  await game.waitForSelector("#play:enabled");
+  await game.click("#play");
+  await game.waitForFunction(() => window.inspectLab()[0] >= 60);
+  const state = await game.evaluate(() => window.inspectLab());
+  console.log("Playtest", state);
+  assert.equal(state[1], 7);
+  assert(state[2]);
+  assert(state[3] > 0);
+  assert(state[4]);
+  assert(state[5]);
+  await game.close();
+  await p.goto(new URL(take, base).href);
+  await p.waitForSelector("#play:enabled");
+  await p.click("#play");
+  await p.waitForFunction(
+    () =>
+      window.inspectLab()[0] >=
+      Number(new URLSearchParams(location.search).get("at")) * 3 + 30,
+  );
+  const branch = await p.evaluate(() => window.inspectLab());
+  console.log("Takeover", branch);
+  assert.equal(branch[1], 0);
+  assert(branch[2]);
+  assert.deepEqual(errors, []);
+} finally {
+  await browser.close();
+}

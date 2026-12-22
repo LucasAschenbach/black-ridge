@@ -69,12 +69,27 @@ export async function decode(blob) {
       blob.stream().pipeThrough(new DecompressionStream("gzip")),
     ).arrayBuffer(),
   );
+  return decodeBytes(bytes);
+}
+export function decodeBytes(bytes) {
   let [schema, pos] = readHeader(bytes);
   if (schema.version !== 1) throw Error("Unsupported checkpoint version");
   const result = {};
   for (const [name, { count, columns }] of Object.entries(schema.tables)) {
+    if (
+      !Number.isSafeInteger(count) ||
+      count < 0 ||
+      count > 100000 ||
+      !columns.length ||
+      columns.length > 128 ||
+      count * columns.length > bytes.length ||
+      !/^[a-zA-Z]+$/.test(name)
+    )
+      throw Error("Invalid replay table");
     const rows = (result[name] = Array.from({ length: count }, () => ({})));
     for (const { key, type, nullable, dictionary } of columns) {
+      if (!Object.hasOwn(types, type) || !/^[a-zA-Z][a-zA-Z0-9_]*$/.test(key))
+        throw Error("Invalid replay column");
       const valid = nullable ? bytes.subarray(pos, (pos += count)) : null;
       const T = types[type],
         col = new T(

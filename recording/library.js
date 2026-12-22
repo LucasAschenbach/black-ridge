@@ -32,6 +32,8 @@ export function library(onChange) {
     online: !prefs.underage && (prefs.online ?? true),
     underage: prefs.underage === true,
     uploadURL: "",
+    ...(import.meta.env.DEV &&
+      import.meta.env.MODE === "lab" && { labURL: "/api/lab/replays" }),
   };
   if (
     canUpload() &&
@@ -65,6 +67,9 @@ export function library(onChange) {
     $("recDescription").textContent = sharing
       ? "Record solo and multiplayer matches. Saved and new eligible replays upload automatically to help train bots."
       : "Save your solo and multiplayer replays in this browser.";
+    if (config.labURL && !sharing)
+      $("recDescription").textContent +=
+        " Checkpoint matches also save to the local Bot Lab training folder.";
     if (!config.online)
       $("recDescription").textContent +=
         " Multiplayer saves just your perspective.";
@@ -138,6 +143,9 @@ export function library(onChange) {
       $("replayMessage").textContent =
         "Eligible replays upload to our server to help train better bots. Manage replays in Settings\u00a0→\u00a0Replays.";
     }
+    if (config.labURL && !config.uploadURL)
+      $("replayMessage").textContent =
+        "Checkpoint matches save to your browser and local Bot Lab training folder. Manage recording in Settings → Replays.";
     popup.hidden = false;
   }
   $("noticeDone").onclick = () => {
@@ -188,7 +196,14 @@ export function library(onChange) {
         const line = document.createElement("div"),
           label = document.createElement("span");
         label.textContent = [
-          r.mode + (r.personal ? " · You only" : r.online ? " · Shared" : ""),
+          r.mode +
+            (r.checkpoint
+              ? " · Bot Lab #" + r.checkpoint.epoch
+              : r.personal
+                ? " · You only"
+                : r.online
+                  ? " · Shared"
+                  : ""),
           new Date(r.created).toLocaleString(),
           Math.ceil(r.bytes / 1024) + " KiB",
           r.end || "checkpoint",

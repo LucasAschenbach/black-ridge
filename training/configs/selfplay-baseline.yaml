@@ -1,0 +1,11 @@
+# Frozen tournament winner. Fork its full trainer state into a new run.
+fork_run: 20261219-202215-a636d9
+fork_step: 1060
+fork_sha: 86a96a3c99be616f2774849b7ec2d338e7a3ea99298652824dc490087b64df7d
+baseline_sha: 7d09e50408b73a69741ebe0cb36ed1d7f91e0ad94682544c6fa814ef8559cb83
+group: v33-visible-scaling
+variant: v33_visible_long
+budget: 200000000
+updates: 16384
+eval_every: 1060
+change_note: Continue the frozen v33_visible winner from update 1060 with the same actor, critic, optimizers and opponent league. Evaluate against the winner, v2 and regular scripts.

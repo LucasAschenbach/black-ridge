@@ -1,0 +1,43 @@
+import { chromium } from "playwright";
+import assert from "node:assert/strict";
+const browser = await chromium.launch({ channel: "chrome" });
+try {
+  const p = await browser.newPage({ viewport: { width: 1360, height: 1000 } });
+  const errors = [];
+  p.on("pageerror", (e) => errors.push(e.message));
+  await p.goto("http://127.0.0.1:5190/bot-lab/");
+  await p.waitForSelector("#standings tbody tr", { timeout: 8000 });
+  await p.screenshot({ path: "/tmp/board.png", fullPage: true });
+  await p.selectOption("#discipline", "hardpoint");
+  await p.selectOption("#baseline", "legacy");
+  await p.click("#refresh");
+  assert.equal(await p.inputValue("#baseline"), "legacy");
+  await p.setViewportSize({ width: 390, height: 840 });
+  assert(await p.evaluate(() => document.body.scrollWidth <= innerWidth));
+  await p.setViewportSize({ width: 1360, height: 960 });
+  await p.selectOption("#discipline", "both");
+  await p.locator("#standings tbody a").first().click();
+  await p.waitForSelector(".charts svg", { timeout: 8000 });
+  const id = await p.inputValue("#run");
+  await p.screenshot({ path: "/tmp/curves.png", fullPage: true });
+  await p.selectOption("#smoothing", "10");
+  await p.locator(".charts svg").first().hover();
+  await p.getByRole("button", { name: "Evaluation", exact: true }).click();
+  await p.waitForSelector("#evaluation .stats");
+  assert.equal(await p.inputValue("#run"), id);
+  await p.reload();
+  await p.waitForSelector("#evaluation .stats");
+  assert.equal(await p.inputValue("#run"), id);
+  await p.getByRole("button", { name: "Simulation", exact: true }).click();
+  await p.waitForSelector("#inspect h2", { timeout: 20000 });
+  await p.locator("nav button").first().click();
+  await p.click("#library");
+  await p.fill("#findRun", id);
+  await p.waitForSelector("#directory td");
+  assert.equal(await p.locator("#directory tbody tr").count(), 1);
+  await p.click("#ranking");
+  await p.waitForSelector("#effects svg");
+  assert.deepEqual(errors, []);
+} finally {
+  await browser.close();
+}

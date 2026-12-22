@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Bot Lab · Black Ridge</title>
+    <link rel="icon" href="/ridge-mark.svg" />
+    <link rel="stylesheet" href="./lab.css" />
+  </head>
+  <body>
+    <header>
+      <div class="brand"><img src="/ridge-mark.svg" alt="" />BOT LAB</div>
+      <nav>
+        <button class="on">Leaderboard</button><button>Training</button>
+        <button>Evaluation</button><button>Simulation</button
+        ><button>Dataset</button>
+      </nav>
+      <span class="status"><i></i> LOCAL</span
+      ><button id="refresh" title="Refresh runs">↻ Refresh</button>
+    </header>
+    <main>
+      <div class="title">
+        <div>
+          <small>BLACK RIDGE &nbsp; / &nbsp; SECTOR 07</small>
+          <h1>Leaderboard</h1>
+        </div>
+        <div class="choices" hidden>
+          <label>CHECKPOINT<select id="run"></select></label
+          ><button id="launch" aria-haspopup="dialog" hidden>
+            Play against model
+          </button>
+        </div>
+      </div>
+      <dialog id="playSetup" aria-labelledby="setupTitle">
+        <form
+          action="/"
+          method="get"
+          target="_blank"
+          rel="noopener"
+          id="matchForm"
+        >
+          <h2 id="setupTitle">Play against model</h2>
+          <p id="setupModel"></p>
+          <input type="hidden" name="policy" />
+          <div class="matchFields">
+            <label>Game mode<select name="mode" autofocus></select></label>
+            <label
+              >Neural seats<select name="count" aria-describedby="seatSummary">
+                <option value="7">All 7 bots</option>
+                <option value="6">6 bots</option>
+                <option value="5">5 bots</option>
+                <option value="4">4 opponents</option>
+                <option value="3">3 opponents</option>
+                <option value="2">2 opponents</option>
+                <option value="1">1 opponent</option>
+              </select></label
+            >
+            <label
+              >Scripted difficulty<select name="difficulty"></select
+            ></label>
+            <label
+              >Match seed<input
+                name="seed"
+                type="number"
+                min="1"
+                max="999999"
+                required
+            /></label>
+            <label class="botLoadout"
+              >Neural bot loadout
+              <select name="loadout">
+                <option value="mirror">Match my operator</option>
+                <option value="random">Random per bot</option>
+              </select>
+            </label>
+          </div>
+          <p id="seatSummary" aria-live="polite"></p>
+          <div class="row">
+            <button type="button" id="cancelMatch">Cancel</button
+            ><button type="submit" id="startMatch">Start match ↗</button>
+          </div>
+        </form>
+      </dialog>
+      <div id="message" hidden></div>
+      <section hidden id="simulation">
+        <div class="controls">
+          <label
+            >Scenario<select id="scene">
+              <option value="match">Full match</option>
+              <option value="duel">Duel</option>
+              <option value="behind">Rear contact</option>
+              <option value="cover">Behind cover</option>
+              <option value="reload">Empty magazine</option>
+              <option value="crossfire">Crossfire</option>
+            </select></label
+          >
+          <label
+            >Mode<select id="mode">
+              <option value="hardpoint">Hardpoint</option>
+              <option value="tdm">Team deathmatch</option>
+            </select></label
+          >
+          <label
+            >Difficulty<select id="difficulty">
+              <option value="0">Recruit</option>
+              <option value="1" selected>Regular</option>
+              <option value="2">Veteran</option>
+            </select></label
+          >
+          <label
+            >Neural seats<select id="count">
+              <option>1</option>
+              <option>2</option>
+              <option>3</option>
+              <option>4</option>
+              <option value="8">4v4 vs. BC</option>
+              <option>0</option>
+            </select></label
+          >
+          <label
+            >Seed<input type="number" value="7" min="1" max="999999" id="seed"
+          /></label>
+          <button id="reset">↻ Restart</button
+          ><a id="takeover" target="_blank">Take seat ↗</a
+          ><button id="save">＋ Bookmark</button
+          ><select id="marks" aria-label="Bookmarks">
+            <option value="">Bookmarks</option>
+          </select>
+        </div>
+        <div class="layout">
+          <article class="stage">
+            <div class="bar">
+              <strong id="score"></strong
+              ><span class="legend"
+                ><b>●</b> Alpha &nbsp; <em>●</em> Bravo &nbsp;
+                <u>◆</u> Selected</span
+              >
+            </div>
+            <div class="map">
+              <canvas
+                width="1440"
+                height="1080"
+                id="map"
+                aria-label="Top-down Sector 07. Select any player to inspect."
+              ></canvas>
+              <canvas id="spatial" hidden aria-label="3D simulation"></canvas>
+              <div class="layers">
+                <select id="camera" aria-label="Camera">
+                  <option value="map">Tactical map</option>
+                  <option value="orbit">3D orbit</option>
+                  <option value="pov">First person</option>
+                </select>
+                <button id="fog">Agent view</button
+                ><button id="rays" class="on">Rays</button
+                ><button id="paths" class="on">Trails</button>
+              </div>
+            </div>
+            <canvas
+              id="history"
+              height="54"
+              aria-label="Last ten seconds. Cyan health, orange yaw magnitude, red shots."
+            ></canvas>
+            <div class="transport">
+              <button id="back" title="Back 50 ms">◀|</button
+              ><button id="play">▶ Play</button
+              ><button id="next" title="Advance 50 ms">|▶</button
+              ><output id="time"></output
+              ><input
+                id="scrub"
+                aria-label="Seek"
+                type="range"
+                value="0"
+                min="0"
+                max="6000"
+              /><select id="speed" aria-label="Playback speed">
+                <option value=".25">¼×</option>
+                <option value=".5">½×</option>
+                <option value="1" selected>1×</option>
+                <option value="2">2×</option>
+                <option value="4">4×</option>
+                <option value="16">16×</option>
+              </select>
+            </div>
+          </article>
+          <aside>
+            <div class="bar">
+              <small>INSPECTOR</small
+              ><select id="actor" aria-label="Select actor"></select>
+            </div>
+            <div id="inspect"></div>
+          </aside>
+        </div>
+      </section>
+      <section hidden id="evaluation"></section>
+      <section hidden id="dataset"></section>
+      <section hidden id="training"></section>
+      <section hidden id="leaderboard"></section>
+    </main>
+    <script type="module" src="./app.js"></script>
+  </body>
+</html>

@@ -1,0 +1,26 @@
+entity: lucas-aschenbach-hq
+project: black-ridge-selfplay
+init: 20261217-160147-77be5a
+seed: 431
+envs: 4
+duration: 90
+updates: 500
+horizon: 128
+sequence: 32
+minibatch_sequences: 16
+epochs: 3
+learning_rate: 0.00005
+critic_lr: 0.0005
+gamma: 0.995
+gae_lambda: 0.97
+clip: 0.15
+target_kl: 0.02
+anchor_kl: 0.04
+entropy: 0.001
+aim_std: [0.30, 0.12] # in the head's 20x units
+snapshot_every: 8
+league_size: 12
+save_every: 8
+eval_every: 64
+eval_pairs: 3
+eval_duration: 60
