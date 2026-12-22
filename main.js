@@ -2097,6 +2097,20 @@ function reload() {
 function open(x, z, r, above = 0) {
   return traversable(blocks, x, z, r, above);
 }
+const impactSurfaces = [yard, props];
+function networkImpacts(rays) {
+  // Use the original muzzle line even if the player has turned since firing.
+  // Only confirmed misses reach this path, never client prediction/replay.
+  ray.ray.origin.fromArray(rays).multiplyScalar(0.001);
+  let secondary = false;
+  for (let i = 3; i < rays.length; i += 3) {
+    ray.ray.direction.fromArray(rays, i).normalize();
+    const cover = ray.intersectObjects(impactSurfaces, true)[0];
+    if (!cover) continue;
+    impacts.hit(cover, secondary);
+    secondary = true;
+  }
+}
 function shoot() {
   if (!ammo) {
     reload();
@@ -2120,7 +2134,6 @@ function shoot() {
   sounds.shot(weapon);
   const targets = foes.filter((f) => f.hp > 0 && f.team);
   const bodies = targets.map((f) => f.root);
-  const scenery = [yard, props];
   const struck = new Map();
   let surface,
     marks = 0;
@@ -2136,7 +2149,7 @@ function shoot() {
     // remains authoritative for every pellet.
     if (!hit && marks >= 3) return;
     ray.far = hit?.distance ?? Infinity;
-    const cover = ray.intersectObjects(scenery, true)[0];
+    const cover = ray.intersectObjects(impactSurfaces, true)[0];
     ray.far = Infinity;
     if (cover && marks < 3) {
       surface ??= cover;
@@ -2463,6 +2476,7 @@ function onlineUpdate(dt) {
       };
     }
     if (event.kind === "shot") {
+      if (event.rays) networkImpacts(event.rays);
       if (from) {
         from.weaponTime = 0;
         from.spark.trigger();

@@ -55,6 +55,12 @@ async function client(index) {
         body:
           (await res.text()) +
           `
+ const placeMark = impacts.hit;
+ window.marks = [];
+ impacts.hit = (info, secondary) => {
+   placeMark(info, secondary);
+   window.marks.push(info.point.toArray());
+ };
  window.inspectMatch=()=>{
  const f=network?.latest;
  return f&&{tick:f.tick,id:f.id,room:network.room.roomId,ack:f.ack,
@@ -177,9 +183,13 @@ try {
   await a.keyboard.press("KeyZ");
   await b.waitForFunction(() => window.inspectMatch().remote[0]?.[3] < 0.55);
   await a.keyboard.press("KeyZ");
+  await a.mouse.move(500, 550);
   await a.mouse.down();
   await a.waitForFunction(() => window.inspectMatch().shots > 1);
   await a.mouse.up();
+  for (const p of [a, b]) await p.waitForFunction(() => window.marks.length > 0);
+  const mark = (p) => p.evaluate(() => window.marks[0]);
+  assert.deepEqual(await mark(a), await mark(b));
   await a.keyboard.press("KeyR");
   await a.waitForFunction(() => window.inspectMatch().ammo === 30);
   await a.keyboard.press("Digit2");

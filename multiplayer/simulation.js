@@ -179,7 +179,8 @@ export class Simulation {
       rot = new Euler(pitch, yaw, 0, "YXZ"),
       struck = new Map();
     a.shots++;
-    this.events.push({ kind: "shot", from: a.idx });
+    const event = { kind: "shot", from: a.idx };
+    this.events.push(event);
     gunshot(a, this.actors, blocks);
     pattern(
       kit.profile,
@@ -198,8 +199,15 @@ export class Simulation {
             critical = point.y > v.box.max.y - 0.28;
           }
         }
-        if (!target || sceneryOccludes(ray, closest))
+        if (!target || sceneryOccludes(ray, closest)) {
+          // The server owns dispersion and hit tests. Clients have the actual
+          // render meshes, so send just the unobstructed path to scenery.
+          // One origin in mm, then up to three signed unit vectors (Q15).
+          const rays = (event.rays ??= ray.origin.toArray().map(v => Math.round(v * 1000)));
+          if (rays.length < 12)
+            for (const v of ray.direction) rays.push(Math.round(v * 32767));
           return;
+        }
         const t = struck.get(target) ?? { amount: 0, critical: false };
         t.amount += hitValue(kit, closest, critical, focus);
         t.critical ||= critical;

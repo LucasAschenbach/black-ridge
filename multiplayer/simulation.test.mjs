@@ -142,6 +142,24 @@ test("Cover, teammates and shots outside the rewind window do not award hits", (
   s.shoot(a, shot, s.tick + 1);
   assert.equal(b.hp, 100);
 });
+test("Scenery marks use the fired ray, exclude actor hits and cap shotgun work", () => {
+  const s = full(), [a, b] = s.actors;
+  place(a, 0, 5);
+  place(b, 0, 1);
+  const shot = { kit: a.player.kits[0], radius: 0, yaw: 0, pitch: 0 };
+  s.shoot(a, shot, s.tick);
+  assert.equal(a.hits, 1);
+  assert.equal(s.snapshot().events[0].rays, undefined);
+  shot.pitch = -Math.PI / 4;
+  s.shoot(a, shot, s.tick);
+  const [event] = s.snapshot().events;
+  assert.deepEqual(event.rays, [0, 1650, 5000, 0, -23170, -23170]);
+  shot.kit = new Player(3, open).kits[0];
+  shot.radius = 0.1;
+  s.shoot(a, shot, s.tick);
+  assert.equal(s.snapshot().events[0].rays.length, 12);
+  assert.equal(s.snapshot().events.length, 0);
+});
 test("Reconciliation replays only unacknowledged moves without losing jump, slide, swap or prone state", () => {
   const s = full(),
     a = s.actors[0],
