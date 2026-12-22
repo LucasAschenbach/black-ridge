@@ -10,6 +10,8 @@ export class Connection {
   constructor(operator, open, motion, disconnected, privateRoom, recording) {
     this.recording = recording;
     this.player = new Player(operator, open, motion);
+    this.previousEye = this.player.eye.clone();
+    this.eyeOffset = this.player.eye.clone().setScalar(0);
     this.frames = [];
     this.pending = [];
     this.events = [];
@@ -86,10 +88,36 @@ export class Connection {
       this.release();
     }
     this.life = self.life;
+    this.eyeOffset.add(this.player.eye);
+    this.previousEye.sub(this.player.eye);
     this.player.restore(f.state);
     this.pending = this.pending.filter((i) => i.seq > f.ack);
-    for (const i of this.pending) this.player.advance(i);
+    // Rebuild both ends of the presentation interval on the corrected path.
+    if (!this.pending.length) this.previousEye.add(this.player.eye);
+    for (let j = 0; j < this.pending.length; j++) {
+      if (j === this.pending.length - 1) this.previousEye.copy(this.player.eye);
+      this.player.advance(this.pending[j]);
+    }
+    // Keep small corrections out of the camera for a few frames. Simulation,
+    // including the next shot, always uses the fully reconciled position.
+    this.eyeOffset.sub(this.player.eye);
+    if (fresh || !self.hp || this.eyeOffset.lengthSq() > 0.5 ** 2) {
+      this.eyeOffset.setScalar(0);
+      this.previousEye.copy(this.player.eye);
+    }
     return fresh;
+  }
+  renderEye(out, dt) {
+    // Only interpolate the camera position. Aim and firing use current input.
+    out.lerpVectors(this.previousEye, this.player.eye, this.bank / step);
+    const offset = this.eyeOffset;
+    if (offset.lengthSq() < 1e-6) return out;
+    offset.multiplyScalar(Math.exp(-dt / 0.045));
+    if (!this.player.motion.open(out.x + offset.x, out.z + offset.z, 0.15)) {
+      offset.setScalar(0);
+      return out;
+    }
+    return out.add(offset);
   }
   advance(dt, keys, yaw, pitch, aim, fire, sounds, fx, inspect = 0) {
     const mask = maskOf({
@@ -101,7 +129,10 @@ export class Connection {
     while (this.bank >= step) {
       this.bank -= step;
       // Keep predicting through short RTT spikes instead of freezing at 500 ms.
-      if (this.pending.length >= 72) continue;
+      if (this.pending.length >= 72) {
+        this.previousEye.copy(this.player.eye);
+        continue;
+      }
       const i = {
         seq: ++this.seq,
         life: this.life,
@@ -127,6 +158,7 @@ export class Connection {
       this.recording?.input(i);
       this.room.send("input", i);
       const swap = this.player.swap;
+      this.previousEye.copy(this.player.eye);
       const shot = this.player.advance(i, sounds);
       if (shot) fx(shot);
       if (!swap && this.player.swap) {
@@ -138,15 +170,32 @@ export class Connection {
   // Render between two authoritative frames, never across a life boundary.
   sample(now) {
     // Local simulation publishes each tick. Network rooms send every third tick.
-    const delay = this.room?.localSimulation
+    const local = this.room?.localSimulation;
+    // Reserve four mean deviations, capped at one extra 50 ms snapshot.
+    const delay = local
       ? 1
-      : 3 + Math.min(2, (this.jitter ?? 0) * 0.12);
-    const tick = Math.min(
-      this.latest.tick,
-      this.latest.tick - delay + (now - this.received) * 0.06,
-    );
-    // Never play the world backwards when a snapshot arrives late.
-    this.displayTick = Math.max(this.displayTick ?? 0, tick);
+      : 3 + Math.min(3, (4 * (this.jitter ?? 0)) / (1000 * step));
+    const latest = this.latest.tick;
+    const target = latest - delay + (now - this.received) / (1000 * step);
+    const previous = this.displayTick ?? 0;
+    const delta = now - this.sampleTime;
+    this.sampleTime = now;
+    // Packet delivery can bunch up even on a fast connection. Steer playback
+    // toward the buffer target at up to +/- 8%, re-locking after long stalls.
+    let tick = target;
+    if (
+      !local &&
+      this.displayTick != null &&
+      delta <= 250 &&
+      latest - previous <= 12
+    ) {
+      const advance = Math.max(0, delta) / (1000 * step);
+      const error = target - (previous + advance);
+      tick =
+        previous +
+        advance * (1 + Math.max(-0.08, Math.min(0.08, error * 0.06)));
+    }
+    this.displayTick = Math.max(previous, Math.min(latest, tick));
     this.viewTick = Math.floor(this.displayTick);
     const b = this.frames.findIndex((f) => f.tick >= this.displayTick);
     const end = this.frames[b] ?? this.latest,
@@ -162,6 +211,8 @@ export class Connection {
             ),
           );
     return end.actors.map((v, j) => {
+      const current = this.latest.actors[j];
+      if (current.life !== v.life || !current.hp) return current;
       const u = start.actors[j];
       if (u.life !== v.life || !u.hp || !v.hp) return v;
       const result = { ...v };

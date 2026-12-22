@@ -167,6 +167,8 @@ test("Reconciliation replays only unacknowledged moves without losing jump, slid
   p.reset(0, 19);
   const connection = Object.assign(Object.create(Connection.prototype), {
     player: p,
+    previousEye: p.eye.clone(),
+    eyeOffset: new Vector3(),
     pending: [],
     life: a.life,
   });
@@ -518,7 +520,101 @@ test("steady interpolation saves two ticks and never reverses during jitter", ()
   net.latest = { tick: 33, actors: [] };
   net.received = 150;
   net.sample(150);
-  assert.equal(net.viewTick, 28);
+  assert.equal(net.viewTick, 29);
+  assert.ok(net.displayTick >= 29.76 - 1e-8 && net.displayTick <= 30);
+});
+test("bursty snapshots steer playback without jumps, extrapolation or stale lives", () => {
+  const net = Object.assign(Object.create(Connection.prototype), {
+    frames: [],
+  });
+  const receive = (tick, time, life = 1) => {
+    net.received = time;
+    net.latest = { tick, actors: [{ life, x: tick, hp: 100 }] };
+    net.frames.push(net.latest);
+  };
+  receive(27, 0);
+  receive(30, 50);
+  net.sample(50);
+  for (let time = 60; time <= 200; time += 10) {
+    if (time === 90) receive(33, time);
+    if (time === 170) {
+      receive(36, time);
+      receive(39, time);
+    }
+    const before = net.displayTick;
+    const [actor] = net.sample(time);
+    assert.ok(actor.x >= before && actor.x <= before + 0.6 * 1.08 + 1e-8);
+    assert.ok(actor.x <= net.latest.tick);
+  }
+  assert.equal(net.sample(400)[0].x, 39);
+  receive(42, 405, 2);
+  receive(45, 406, 2);
+  assert.equal(net.sample(410)[0].life, 2);
+  receive(90, 900, 2);
+  net.sample(900);
+  assert.equal(net.viewTick, 87);
+});
+test("120 Hz camera moves between 60 Hz inputs and resets on respawn", () => {
+  const player = new Player(0, () => true);
+  let sends = 0;
+  const net = Object.assign(Object.create(Connection.prototype), {
+    player,
+    previousEye: player.eye.clone(),
+    eyeOffset: new Vector3(),
+    room: {
+      send() {
+        sends++;
+      },
+    },
+    latest: { tick: 30, state: {} },
+    life: 1,
+    pending: [],
+    bank: 0,
+    seq: 0,
+    press: 0,
+    tap: 0,
+  });
+  const eye = new Vector3();
+  for (let i = 0; i < 120; i++) {
+    const x = eye.x;
+    net.advance(1 / 120, { KeyD: true }, 0, 0, false, false);
+    net.renderEye(eye, 1 / 120);
+    if (i > 10) assert.ok(eye.x > x);
+    assert.ok(eye.x <= player.eye.x);
+  }
+  assert.equal(sends, 60);
+  const corrected = player.save();
+  corrected.eye[0] -= 0.3;
+  corrected.motion.body[0] -= 0.3;
+  net.latest = {
+    id: 0,
+    actors: [{ life: 1, hp: 100 }],
+    state: corrected,
+    ack: 60,
+  };
+  const before = eye.x;
+  net.reconcile();
+  assert.equal(player.eye.x, corrected.eye[0]);
+  // The server correction is immediate, but the camera eases back.
+  net.renderEye(eye, 1 / 120);
+  assert.ok(eye.x < before && eye.x > before - 0.06);
+  for (let i = 0; i < 40; i++) net.renderEye(eye, 1 / 120);
+  assert.ok(Math.abs(eye.x - (before - 0.3)) < 0.001);
+  player.motion.open = () => false;
+  net.eyeOffset.set(0.2, 0, 0);
+  net.renderEye(eye, 1 / 120);
+  assert.equal(net.eyeOffset.lengthSq(), 0);
+  net.eyeOffset.set(0.2, 0, 0);
+  const spawned = new Player(0, () => true);
+  spawned.reset(-5, 2);
+  net.latest = {
+    id: 0,
+    actors: [{ life: 2, hp: 100 }],
+    state: spawned.save(),
+    ack: 60,
+  };
+  net.reconcile();
+  assert.deepEqual(net.renderEye(eye, 1 / 120), spawned.eye);
 });
 import { ProbeWindow } from "./telemetry.js";
 test("probes record round trip, count timeouts once and recover", () => {

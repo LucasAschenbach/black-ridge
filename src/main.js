@@ -2337,7 +2337,7 @@ function onlineUpdate(dt) {
   recovery = player.recovery;
   scopeFocus = player.focus;
   burstCount = player.burst;
-  pos.copy(player.eye);
+  net.renderEye(pos, dt);
   pos.eye = pos.y;
   const interior = hallAt(pos.x, pos.z);
   if (room !== interior) {
@@ -2356,7 +2356,8 @@ function onlineUpdate(dt) {
   feedback -= dt;
   blood = Math.max(0, blood - dt * 0.7);
   impacts.tick(dt);
-  const sample = net.sample(performance.now());
+  // Use the animation frame timestamp so variable update work cannot shake playback.
+  const sample = net.sample(last);
   let j = 0,
     ally = 0;
   const lookup = [];
@@ -3227,7 +3228,7 @@ function frame(now) {
     lower: Math.max(0, (swapTime - drawDuration) / lowerDuration),
     stowing: swapTime > drawDuration,
     motion,
-    time: elapsed,
+    time: network ? now * 0.001 : elapsed,
     yaw,
     pitch,
   });
