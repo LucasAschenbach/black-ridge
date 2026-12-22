@@ -1,30 +1,73 @@
 // Offline only. clang++ -O3 -std=c++17 -pthread tools/hall-bake.cpp -o /tmp/hall-bake
-// EXPORT=1 node tools/hall-study.mjs previews/hall turbine
-// /tmp/hall-bake previews/hall/hall.f32 public/hall.bin
+// EXPORT=1 YARD=1 node tools/hall-study.mjs previews/hall export-only
+// /tmp/hall-bake previews/hall/yard.f32 public/hall.bin
+// /tmp/hall-bake previews/hall/yard.f32 public/freight.bin --freight
+// /tmp/hall-bake previews/hall/yard.f32 public/lighting.bin --yard
 #include "scene-rays.h"
 // Match the solar bearing and elevation in daylight.js.
-const V sun=unit(V{cosf(1.156f)*cosf(.405f),sinf(.405f),-sinf(1.156f)*cosf(.405f)});
+const V sun=unit(V{cosf(1.316f)*cosf(.405f),sinf(.405f),-sinf(1.316f)*cosf(.405f)});
 const V sky={.51f,.69f,1.f},gold={1.f,.725f,.425f};
-V sample(V p,V d){
+V skyRadiance(V d) {
+  return d.y > 0 ? sky * (.52f + .48f * d.y) : rgb(.06f);
+}
+V lightAt(V p, V n) {
+  const float incidence = max(0.f,dot(n,sun));
+  if (incidence <= 0 || Ray(p,sun).trace(0,true)) return rgb(0);
+  return gold*(2.8f*incidence);
+}
+// One cosine-distributed path beyond the first hit. A wall in an occluded
+// recess now receives light via the concrete floor or machinery, instead
+// of the same ambient term as a wall under an open sky. The same quadrature
+// at adjacent cells keeps the field smooth while the camera crosses it.
+struct Bounce {
+  float a, b, c;
+  explicit Bounce(int j) {
+    const float r2 = fmodf(.5f + j*.7548776662f, 1.f);
+    const float t = j*3.5794283f, r = sqrtf(r2);
+    a = r*cosf(t); b = r*sinf(t); c = sqrtf(1.f-r2);
+  }
+  V direction(V n) const {
+    // Orthonormal basis continuous on each hemisphere.
+    const float sign = copysignf(1.f,n.z);
+    const float scale = -1.f/(sign+n.z);
+    const float shear = n.x*n.y*scale;
+    V u={1+sign*n.x*n.x*scale,sign*shear,-sign*n.x};
+    V v={shear,sign+n.y*n.y*scale,-n.y};
+    return a*u+b*v+c*n;
+  }
+};
+constexpr int maxDirections=452;
+vector<Bounce> directions;
+V sample(V p, V d, int j) {
   Ray r(p,d);
-  if(!r.trace())return d.y>0?sky*(.52f+.48f*d.y):rgb(.06f);
+  if (!r.trace()) return skyRadiance(d);
   V n=r.hit->normal;
-  if(dot(n,d)>0)n=-n;
-  float incidence=max(0.f,dot(n,sun));
-  V q=p+d*r.t+n*.008f;
-  if(incidence>0&&Ray(q,sun).trace(0,true))incidence=0;
-  // Diffuse return from the first surface, plus indirect skylight.
-  return r.hit->color*(gold*(2.8f*incidence)+sky*(.10f+.12f*max(n.y,0.f)));
+  if (dot(n,d)>0) n=-n;
+  const V q=p+d*r.t+n*.006f;
+  V radiance=lightAt(q,n);
+  const V e=directions[j].direction(n);
+  Ray next(q,e);
+  if (!next.trace()) {
+    radiance += skyRadiance(e)*.73f;
+  } else {
+    V normal=next.hit->normal;
+    if (dot(normal,e)>0) normal=-normal;
+    const V lit=lightAt(q+e*next.t+normal*.006f,normal);
+    radiance+=next.hit->color*(lit*.78f+sky*(.052f+.094f*max(normal.y,0.f)));
+  }
+  return r.hit->color*radiance;
 }
 constexpr int W=40,H=28,N=W*H*W, R=160, A=R*(R+4*48);
 constexpr int S=640;
 vector<unsigned char> dataOut((6*N+A)*4+S*S);
+bool freight=false;
 // Orthographic transmittance field. Project along sunlight onto the
 // z=-7 plane. Store the first opaque surface's world Z at ~6 cm steps.
 void sunlightDepth(int i){
   V p={13+22*((i%S+.5f)/S-.5f),5+22*((i/S+.5f)/S-.5f),-7};
-  Ray r(p+sun*26.f,-sun);
-  float z=r.trace()?r.o.z+r.t*r.d.z:1.f;
+  if(freight)p+=V{-26,0,10};
+  Ray r(p+sun*(freight?34.f:26.f),-sun);
+  float z=r.trace()?r.o.z+r.t*r.d.z-(freight?10.f:0.f):1.f;
   dataOut[(6*N+A)*4+i]=roundf(clamp((z+15)*255.f/16.f,0.f,255.f));
 }
 void encode(int i,V light,float a){
@@ -42,14 +85,19 @@ void bake(int i){
     float height=.05f+.1f*((v-R)%48);
     normal=face==0?V{0,0,1}:face==1?V{0,0,-1}:face==2?V{1,0,0}:V{-1,0,0};
     p=face<2?V{5.05f+.1f*u,height,face==0?-12.65f:-1.35f}:V{face==2?6.85f:19.15f,height,-14.95f+.1f*u};
+    if(freight)p+=normal*.5f*(face<2?-1.f:1.f);
+  }
+  if(freight){
+    p+=V{-26,0,10};
+    if(!volume && v<R)p.y+=.0355f;
   }
   V sum[6]={};
-  const int count=volume?128:192;
+  const int count=volume?288:maxDirections;
   for(int j=0;j<count;j++){
     float y=(j+.5f)*2/count-1,r=sqrtf(1-y*y),angle=j*2.39996323f+.037f;
     V d={cosf(angle)*r,y,sinf(angle)*r};
     if(!volume&&dot(d,normal)<=0)continue;
-    V s=sample(p,d);
+    V s=sample(p,d,j);
     if(volume){
       for(int k=0;k<3;k++)sum[2*k+(d[k]<0)]+=s*fabsf(d[k]);
     }else sum[0]+=s*dot(d,normal);
@@ -88,13 +136,13 @@ void bakeSite(int i){
     : V{-35,0,-26}+(V{float(i%X),float(i/X%Y),float(i/(X*Y))}+.5f)*.5f;
   if(ground&&fabsf(p.x+13)<6&&fabsf(p.z-3)<6.5f)p.y+=.036f;
   V energy={};
-  int count=ground?80:48;
+  const int count=ground?144:82;
   for(int j=0;j<count;j++){
     float y=(j+.5f)/count;
     if(!ground)y=2*y-1;
     float angle=j*2.39996323f,r=sqrtf(1-y*y);
     V dir={cosf(angle)*r,y,sinf(angle)*r};
-    energy+=sample(p,dir)*(ground?2*y:1.55f);
+    energy+=sample(p,dir,j)*(ground?2*y:1.55f);
   }
   energy/=float(count);
   for(auto& lamp:lamps){
@@ -112,7 +160,8 @@ void bakeSite(int i){
 }
 int main(int argc,char** argv){
   bool site=argc==4 && !strcmp(argv[3],"--yard");
-  if(argc!=3&&!site)return 1;
+  freight=argc==4 && !strcmp(argv[3],"--freight");
+  if(argc!=3&&!site&&!freight)return 1;
   if(site){setupLights();dataOut.resize(siteCount*4);}
   FILE* in=fopen(argv[1],"rb");if(!in)return 2;
   float f[12];
@@ -122,6 +171,7 @@ int main(int argc,char** argv){
   }
   fclose(in);if(triangles.empty())return 3;
   build(0,triangles.size());
+  for(int j=0;j<maxDirections;j++) directions.emplace_back(j);
   atomic<int> cursor=0;
   vector<thread> workers;
   for(unsigned k=0;k<min(10u,max(1u,thread::hardware_concurrency()));k++)workers.emplace_back([&]{
