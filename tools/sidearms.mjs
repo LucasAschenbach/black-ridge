@@ -63,6 +63,7 @@ window.qaSide={freeze(){for(const f of foes)f.delay=200},get ready(){return slot
     assert.equal(await p.evaluate(() => window.qaSide.reserve), mag * 2 - 1);
     await p.keyboard.press("Escape");
     await p.click("#return");
+    await p.click("#confirmExit");
     console.log(name, "passed");
   }
   assert.deepEqual(errors, []);

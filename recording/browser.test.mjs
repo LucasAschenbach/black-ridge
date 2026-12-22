@@ -80,7 +80,6 @@ try {
       await p.fill("#partyName", "ReplayTest");
       await p.click("#joinRoom");
       await p.click("#launch");
-      await p.locator("#launch", { hasText: "Deploy" }).click();
     } else await p.getByRole("button", { name: "Local 4v4" }).click();
   } else await p.click("#mode button:nth-child(2)");
   if (!hosted || !process.env.TEST_ONLINE) await p.click("#play");
@@ -93,7 +92,11 @@ try {
   await p.keyboard.up("w");
   await p.keyboard.press("Escape");
   await p.click("#return");
-  if (hosted && process.env.TEST_ONLINE) await p.click("#leaveRoom");
+  await p.click("#confirmExit");
+  if (hosted && process.env.TEST_ONLINE) {
+    await p.click("#leaveRoom");
+    await p.click("#confirmExit");
+  }
   await p.click("#options");
   await p.click("#recOpen");
   await p.waitForFunction(() =>

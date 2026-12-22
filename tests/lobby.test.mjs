@@ -131,6 +131,7 @@ try {
       await p.keyboard.press("Escape");
     }
     await p.click("#return");
+    if (i !== 3) await p.click("#confirmExit");
     await p.waitForSelector("#setup:visible");
     console.log(name, used, "rounds used, returned to lobby");
   }

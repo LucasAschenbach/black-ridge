@@ -4,6 +4,20 @@ import { roster } from "../src/game/loadouts.js";
 import { choices, modes, difficulty, callsign } from "./rules.js";
 
 const $ = (id) => document.getElementById(id);
+// Only the explicit action button commits. Escape, gamepad Back and server
+// transitions close the dialog without carrying an action into a later round.
+export function confirmExit(title, message, label, action) {
+  const dialog = $("exitDialog");
+  $("exitTitle").textContent = title;
+  $("exitMessage").textContent = message;
+  $("confirmExit").textContent = label;
+  $("confirmExit").onclick = () => {
+    dialog.close();
+    action();
+  };
+  dialog.showModal();
+}
+
 export function operatorCards(target, onPick) {
   for (const [i, op] of roster.entries()) {
     const source = $("operator").children[i];
@@ -79,6 +93,19 @@ export function privateLobby(options, back, deploy) {
     get preview() {
       return !panel.hidden && !$("roomPanel").hidden ? this.selected : null;
     },
+    confirmReturn(action) {
+      const lastPlayer = !state.members.some(
+        (m) => m.id !== room.sessionId && m.deployed,
+      );
+      confirmExit(
+        "Leave match?",
+        lastPlayer
+          ? "You’re the last player in the match. Leaving will end it and return everyone to the lobby."
+          : "You’ll stay in the room but can’t rejoin this match. You can play again when the next match starts.",
+        "Back to lobby",
+        action,
+      );
+    },
     restore() {
       if (state?.phase === "playing" && state.round === playingRound)
         request("return");
@@ -130,12 +157,13 @@ export function privateLobby(options, back, deploy) {
     note("");
     room.send("lobby", { action, value, key, round: state.round });
   }
-  $("endMatch").onclick = $("endRound").onclick = () => {
-    if (
-      confirm("End this match and send all players back to the lobby?")
-    )
-      request("end");
-  };
+  $("endMatch").onclick = $("endRound").onclick = () =>
+    confirmExit(
+      "End match?",
+      "This ends the match for everyone. All players will return to the lobby.",
+      "End match",
+      () => request("end"),
+    );
   function render() {
     const { members, settings: s, host, phase } = state;
     const me = members.find((m) => m.id === room.sessionId);
@@ -335,7 +363,10 @@ export function privateLobby(options, back, deploy) {
       room.onMessage("lobby", (s) => {
         if (next !== room) return;
         const changed = s.round !== state?.round;
-        if (changed || s.phase !== state?.phase) note(s.endReason || "");
+        if (changed || s.phase !== state?.phase) {
+          $("exitDialog").close();
+          note(s.endReason || "");
+        }
         if (changed) last = null;
         state = s;
         if (
@@ -350,6 +381,7 @@ export function privateLobby(options, back, deploy) {
       });
       room.onLeave((reason) => {
         if (room !== next) return;
+        $("exitDialog").close();
         room = state = last = null;
         if (party.playing) back();
         entry();
@@ -393,25 +425,36 @@ export function privateLobby(options, back, deploy) {
       entry();
       if (joining) $("roomCode").focus();
     };
-  $("leaveRoom").onclick = () => {
-    const prev = room;
-    room = state = last = null;
-    if (prev) {
-      sessionStorage.removeItem(tokenKey(prev.roomId));
-      prev.leave();
-    }
-    address(null);
-    $("roomCode").value = "";
-    joining = false;
-    note("");
-    entry();
-    if (!prev) select(false);
-  };
+  function leaveRoom(solo) {
+    const leave = () => {
+      const prev = room;
+      room = state = last = null;
+      if (prev) {
+        sessionStorage.removeItem(tokenKey(prev.roomId));
+        prev.leave();
+      }
+      address(null);
+      $("roomCode").value = "";
+      joining = false;
+      note("");
+      entry();
+      if (solo || !prev) select(false);
+    };
+    if (!room) return leave();
+    const handoff =
+      state.host === room.sessionId &&
+      state.members.some((m) => m.online && m.id !== room.sessionId);
+    confirmExit(
+      "Leave room?",
+      (handoff ? "Another player will become host. " : "") +
+        "You’ll need the room code or invite link to come back.",
+      "Leave room",
+      leave,
+    );
+  }
+  $("leaveRoom").onclick = () => leaveRoom(false);
   $("soloTab").onclick = () => {
-    if (busy) return;
-    if (room && !confirm("Leave this room to switch to solo?")) return;
-    $("leaveRoom").click();
-    select(false);
+    if (!busy) leaveRoom(true);
   };
   trigger.onclick = () => {
     if (!panel.hidden) return;

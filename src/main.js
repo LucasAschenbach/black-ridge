@@ -22,7 +22,7 @@ import { besideApronCover } from "./world/service-cover.js";
 import { tankFarm } from "./world/transfer.js";
 import { closingView } from "./ui/finale.js";
 import { soundtrack } from "./audio/soundtrack.js";
-import { operatorCards, privateLobby } from "../multiplayer/party.js";
+import { confirmExit, operatorCards, privateLobby } from "../multiplayer/party.js";
 import { Connection } from "../multiplayer/client.js";
 import {
   advanceFocus,
@@ -1747,6 +1747,7 @@ function endFinale() {
 }
 $("skipFinale").onclick = endFinale;
 function finish(won, shot = null) {
+  $("exitDialog").close();
   if (rec.active && !rec.online) rec.sample(elapsed, readRecording, true);
   rec.stop(won ? "win" : "loss");
   ended = true;
@@ -1861,14 +1862,25 @@ function pause() {
   $("play").textContent = "Resume";
   $("start").querySelector("h1").textContent = network ? "Match menu" : "Paused";
   $("kicker").textContent = network ? "Match in progress"
-    : "Black Ridge   /   " + operator.name + "   /   " + rules.label;
+    : operator.name + "   /   " + rules.label;
   $("start").classList.toggle("liveMenu", !!network && !ended);
-  $("returnHint").hidden = !party?.playing || ended;
   if (!ended) updateMatchMenu();
   else $("matchScore").hidden = $("respawnKit").hidden = true;
   $("return").hidden = false;
 }
 $("return").onclick = () => {
+  if (ended || trial) return returnToLobby();
+  if (party?.playing) return party.confirmReturn(returnToLobby);
+  confirmExit(
+    "Leave match?",
+    network ? "You’ll disconnect from this match and return to the lobby."
+      : "You’ll lose your progress in this match and return to the lobby.",
+    "Leave match",
+    returnToLobby,
+  );
+};
+function returnToLobby() {
+  $("exitDialog").close();
   endFinale();
   rec.stop("leave");
   network?.close();
@@ -1884,7 +1896,7 @@ $("return").onclick = () => {
   inLobby = true;
   scoreAudio.lobby();
   $("start").classList.remove("liveMenu");
-  $("returnHint").hidden = $("matchScore").hidden = $("respawnKit").hidden = true;
+  $("matchScore").hidden = $("respawnKit").hidden = true;
   $("start").classList.add("lobby");
   $("inGame").hidden = true;
   $("start").querySelector("h1").textContent = options.mode
@@ -1897,11 +1909,11 @@ $("return").onclick = () => {
     : "Sector 07   /   Solo operation";
   $("play").textContent = "Deploy";
   $("return").hidden = true;
-};
+}
 $("play").onclick = () => {
   $("play").blur();
   if ($("play").disabled) return;
-  if (ended && !inLobby && party?.playing) return $("return").click();
+  if (ended && !inLobby && party?.playing) return returnToLobby();
   if (active) return;
   if (network) network.events.length = 0;
   scoreAudio.play(ended || inLobby);
@@ -1949,7 +1961,7 @@ $("play").onclick = () => {
       motion,
       () => {
         pause();
-        $("return").click();
+        returnToLobby();
         $("kicker").textContent =
           "Local server offline · Run npm run server and retry";
       },
@@ -2047,6 +2059,7 @@ window.addEventListener(
 );
 const kitMovement = (code) => /^(Key[WASD]|stick[XZ])$/.test(code);
 onkeydown = (e) => {
+  if ($("exitDialog").open) return;
   if (fittings.active && !kitMovement(e.code)) return fittings.key(e);
   if (active && e.code === "KeyB" && !e.ctrlKey && !e.metaKey && !e.altKey) {
     e.preventDefault();
@@ -3467,7 +3480,7 @@ Promise.all([
         resume: () => $("play").click(),
         leave: () => {
           pause();
-          $("return").click();
+          returnToLobby();
         },
       });
     $("boot").remove();
@@ -3477,7 +3490,7 @@ Promise.all([
       options,
       () => {
         pause();
-        $("return").click();
+        returnToLobby();
       },
       () => $("play").click(),
     );

@@ -82,6 +82,7 @@ try {
     await p.keyboard.up("w");
     await p.keyboard.press("Escape");
     await p.click("#return");
+    await p.click("#confirmExit");
     await replaySettings();
   }
   await match();

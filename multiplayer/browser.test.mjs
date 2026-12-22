@@ -208,6 +208,7 @@ try {
   await a.keyboard.press("Escape");
   await a.waitForSelector("#return:visible");
   await a.click("#return");
+  await a.click("#confirmExit");
   await b.waitForFunction(() => window.inspectMatch().humans.length === 7);
   await Promise.all(standIns.splice(0).map((room) => room.leave()));
   await b.waitForFunction(() => window.inspectMatch().humans.length === 1);

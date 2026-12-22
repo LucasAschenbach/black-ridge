@@ -35,6 +35,20 @@ async function join(p, name) {
   await p.click("#joinRoom");
   await p.waitForSelector("#launch", { timeout: 12000 });
 }
+async function confirmAction(p, selector) {
+  await p.click(selector);
+  await p.waitForSelector("#exitDialog:visible");
+  assert.equal(
+    await p.textContent("#exitTitle"),
+    selector === "#leaveRoom"
+      ? "Leave room?"
+      : selector === "#return"
+        ? "Leave match?"
+        : "End match?",
+  );
+  await p.click("#confirmExit");
+  await p.waitForSelector("#exitDialog", { state: "hidden" });
+}
 async function inGame(p) {
   await p.waitForSelector("#life:visible", { timeout: 60000 });
   await p.waitForFunction(() =>
@@ -112,7 +126,7 @@ try {
   await b.waitForSelector(
     '#rule-fill button[data-value="1"][aria-pressed="true"]',
   );
-  await b.click("#leaveRoom");
+  await confirmAction(b, "#leaveRoom");
   await a.locator("#launch", { hasText: "Start match" }).click();
   await inGame(a);
   await b.click("#joinMode");
@@ -135,8 +149,12 @@ try {
   await a.click("#respawnOperators button:nth-child(4)");
   await a.locator("#operatorStatus", { hasText: "Queued · Flint" }).waitFor();
   await a.screenshot({ path: "/tmp/ridge-pause-host.jpg" });
-  a.once("dialog", (dialog) => dialog.accept());
   await a.click("#endMatch");
+  await a.waitForSelector("#exitDialog:visible");
+  await a.screenshot({ path: "/tmp/ridge-confirm-end.jpg" });
+  await a.click("#cancelExit");
+  assert(await a.isVisible("#endMatch"));
+  await confirmAction(a, "#endMatch");
   await a.locator("#launch:disabled", { hasText: "Start match" }).waitFor();
   await b.locator("#launch", { hasText: /^Ready$/ }).waitFor();
   assert.equal(await b.inputValue("#inviteLink"), link);
@@ -145,24 +163,29 @@ try {
   await Promise.all([a, b].map(inGame));
   await a.keyboard.press("Escape");
   await a.click("#return");
+  await a.waitForSelector("#exitDialog:visible");
+  await a.keyboard.press("Escape");
+  await a.waitForSelector("#exitDialog", { state: "hidden" });
+  assert(await a.isVisible("#play"));
+  await confirmAction(a, "#return");
   await a.waitForSelector("#endRound:visible");
   assert(await a.isHidden("#launch"));
   await a.screenshot({ path: "/tmp/ridge-room-live.jpg" });
   await b.keyboard.press("Escape");
-  await b.click("#return");
+  await confirmAction(b, "#return");
   await a.locator("#launch:disabled", { hasText: "Start match" }).waitFor();
   await readyUp();
   await a.click("#launch");
   await Promise.all([a, b].map(inGame));
   await a.keyboard.press("Escape");
-  await a.click("#return");
+  await confirmAction(a, "#return");
   await a.waitForSelector("#endRound:visible");
-  await a.click("#leaveRoom");
+  await confirmAction(a, "#leaveRoom");
   await b.keyboard.press("Escape");
   await b.waitForSelector("#endMatch:visible");
-  await b.click("#return");
+  await confirmAction(b, "#return");
   await b.locator("#launch", { hasText: "Start match" }).waitFor();
-  await b.click("#leaveRoom");
+  await confirmAction(b, "#leaveRoom");
   await b.goto(link);
   await b.waitForSelector("#play:enabled", {
     state: "attached",
@@ -171,7 +194,7 @@ try {
   await join(b, "Vega");
   assert.equal(await b.inputValue("#inviteLink"), link);
   await b.locator("#launch:enabled", { hasText: "Start match" }).waitFor();
-  await b.click("#leaveRoom");
+  await confirmAction(b, "#leaveRoom");
   assert.deepEqual(errors, []);
   console.log("Results, rematch, automatic host transfer and leave passed");
 } finally {

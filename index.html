@@ -208,7 +208,6 @@
             ><button id="return" hidden>Back to lobby</button>
             <button id="endMatch" class="endMatch" hidden>End match</button>
           </div>
-          <p id="returnHint" hidden>If you return to the lobby, you’ll sit out the rest of this match.</p>
         </main>
         <section id="party" aria-labelledby="partyTitle" hidden></section>
         <footer>
@@ -227,9 +226,16 @@
         </footer>
       </div>
     </div>
+    <dialog id="exitDialog" aria-labelledby="exitTitle" aria-describedby="exitMessage">
+      <h2 id="exitTitle"></h2>
+      <p id="exitMessage"></p>
+      <form method="dialog">
+        <button id="cancelExit" autofocus>Cancel</button>
+        <button id="confirmExit" type="button"></button>
+      </form>
+    </dialog>
     <dialog id="settings" aria-labelledby="settingsTitle">
       <form method="dialog">
-        <div class="tag"><i></i> BLACK RIDGE</div>
         <h2 id="settingsTitle">Settings</h2>
         <nav class="settingsTabs" aria-label="Settings section">
           <button
