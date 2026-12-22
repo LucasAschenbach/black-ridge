@@ -1,14 +1,10 @@
 import { pathToFileURL } from "node:url";
 import { readFileSync } from "node:fs";
-import { spawn, hardpoint, orders, resetBot, runBot } from "../match.js";
+import { spawn, hardpoint, orders, resetBot, runBot, traversable } from "../match.js";
 const blocks = JSON.parse(
   readFileSync(new URL("sector07.json", import.meta.url)),
 );
-const open = (x, z, r) =>
-  !blocks.some(
-    (b) =>
-      b.h > 0 && Math.abs(x - b.x) < r + b.w && Math.abs(z - b.z) < r + b.d,
-  );
+const open = (x, z, r, above) => traversable(blocks, x, z, r, above);
 export const world = { open, blocks };
 const rules = { rate: 0.86, reaction: 0.51, accuracy: 1.1 };
 export function simulate(seed, seconds = 300, trace = null) {

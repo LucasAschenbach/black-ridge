@@ -6,7 +6,13 @@ const browser = await chromium.launch({
   args: ["--enable-unsafe-swiftshader"],
 });
 try {
-  const p = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+  const width = Number(process.env.WIDTH ?? 1280);
+  const height = Number(process.env.HEIGHT ?? Math.round((width * 9) / 16));
+  const deviceScaleFactor = Number(process.env.DPR ?? 1);
+  const p = await browser.newPage({
+    viewport: { width, height },
+    deviceScaleFactor,
+  });
   const errors = [];
   p.on("pageerror", (e) => errors.push(e.message));
   await p.goto("http://127.0.0.1:5173");
@@ -15,6 +21,10 @@ try {
   await p.click("#play");
   await p.waitForSelector("#objective:visible");
   await p.waitForTimeout(1500);
+  const buffer = await p.evaluate(() => {
+    const canvas = document.querySelector("body > canvas");
+    return [canvas.width, canvas.height];
+  });
   const report = await p.evaluate(
     () =>
       new Promise((resolve) => {
@@ -63,7 +73,7 @@ try {
   );
   assert(await p.isHidden("#start"));
   assert.deepEqual(errors, []);
-  console.log(report);
+  console.log({ width, height, deviceScaleFactor, buffer, ...report });
 } finally {
   await browser.close();
 }

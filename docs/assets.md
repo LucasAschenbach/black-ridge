@@ -12,9 +12,9 @@ Run `uv run tools/build-vector.py` from the project root to rebuild both formats
 
 ## Assets
 
-The sky, props and surface maps are CC0 assets from Poly Haven.
+The project uses these CC0 environment assets from Poly Haven.
 
-- [Lonely Road Afternoon sky](https://polyhaven.com/a/lonely_road_afternoon_puresky)
+- [Citrus Orchard Road](https://polyhaven.com/a/citrus_orchard_road_puresky) for the photographed sky, plus [Kloofendal](https://polyhaven.com/a/kloofendal_48d_partly_cloudy) and [Lonely Road Afternoon](https://polyhaven.com/a/lonely_road_afternoon_puresky) for environment lighting
 - [Asphalt 02](https://polyhaven.com/a/asphalt_02)
 - [Concrete Wall 004](https://polyhaven.com/a/concrete_wall_004)
 - [Concrete Road Barrier 02](https://polyhaven.com/a/concrete_road_barrier_02) and [Wooden Crate 01](https://polyhaven.com/a/wooden_crate_01), with simplified triangle indices for repeated instances
@@ -30,18 +30,28 @@ The [forklift by tevy](https://tevy.dev/models/forklift) is CC0. Its compressed 
 
 The gloved arms, first-person prop, rig and optics are CC BY 4.0 assets via [cktang88/3d-fps](https://github.com/cktang88/3d-fps/tree/417d708ea2f14a925d830226d11884182d119e60). [Credits, source links and modifications](../public/credits.html) are included with the game. The project code license excludes this art. Keep the attribution page with any redistribution. The animation curves, arm solver, camera motion and effects are original to this project.
 
-The Flint model is from [tevy](https://tevy.dev/models/pump-shotgun) (CC0).
+Flint uses the supplied Model 680 with a moving pump, foregrip, bolt, trigger and shell carrier. The Remington supplies the shotgun hand rig. Vale uses the original VSS with a rebuilt eyepiece, moving focus collar and action. Older models remain in the working tree for comparison. Check redistribution rights for community ports before publishing.
+
+[Pack the shotgun](../tools/pack-680.py) from the unpacked source with Python, Assimp and cwebp. [Rebuild the VSS surfaces](../tools/vss-surface.mjs) with Node, FFmpeg and cwebp. Start from the original atlas for each bake. The [capture commands](development.md#weapon-and-character-studies) cover poses, shell feeding, inspection and sight alignment.
 
 ### Sound
+
+[Weapon sound sources](../public/audio/weapons/credits.txt) cover the three audio banks for gunshots, moving parts and the S–12. Animation events trigger handling sounds at the point of contact.
+
+Wet footsteps use separate takes for gravel, walking through shallow water and running. To rebuild the 24 takes, download the three MP3s in [puddle credits](../public/audio/puddle-credits.txt) in the order listed. Run `python3 tools/puddle-bank.py boots.mp3 shallow.mp3 rock.mp3` from the repository root with FFmpeg on the path.
 
 *Held Under Restraint* plays in the lobby. Two edits of *Countdown to Impact* cover the closing stretch and the final result. Both tracks were created with Suno. The earlier score in `cold-front.mp3` and `overtime.mp3` is retained for comparison. The CC0 notices below apply to the listed effects.
 
 [Wind1](https://opengameart.org/content/wind1), [Footsteps](https://opengameart.org/content/footsteps-0) and [Metal Impact Sounds by Brian MacIntosh](https://opengameart.org/content/metal-impact-sounds) are CC0. Additional CC0 effects from [The Free Firearm Sound Library](https://github.com/buddingmonkey/FreeFirearmsSFXLibrary) via the same collection include Operation Steel Tide edits. Wind is compressed to mono AAC. The game mixes these samples with synthesized effects.
 
+The S–12 has four close reports and two independent mountain echoes. Inside, the room response takes over and a quieter, filtered return leaks in from the yard. To rebuild the bank, place the two WAV and three MP3 files listed in the [weapon credits](../public/audio/weapons/credits.txt) in one directory and run `uv run tools/sniper-bank.py /path/to/samples` with FFmpeg on the path.
+
 ### Character and animation
 
-Characters share the detailed DanlyVostok suit with original headgear and clothing variations. The BAMEN file provides the source rig and clips for retargeting. Animation blends Quaternius poses with lateral and reverse movement from 100STYLE, head turns, breathing and procedural hit reactions. A two-link arm solve fits each lobby pose. Credit and license details are in [actor-credits.txt](../public/actor-credits.txt). Keep the CC BY 4.0 notices with redistributions. Run `node actor-review.mjs` against the development server for staged front, moving and fall poses in the system temporary directory.
+The two SWAT models by SpatialNeglect share a skeleton based on the DanlyVostok suit. See [actor credits](../public/actor-credits.txt) for licenses and [the Blender import script](../tools/swat/extract.py) and [packer](../tools/swat/pack.py) for conversion instructions. The BAMEN file supplies retargeted clips. Two-link arm and leg solvers place hands on the moving gun and keep the knees facing forward across stances. The lobby uses its own arm poses around the same weapon contacts.
+
+Both SWAT meshes retain the triangle counts of their source models. The lobby streams 2560-pixel material maps for the selected uniform and refines the jacket using [portrait subdivision](../portrait-cloth.js). The match materials stay visible until the detail textures are ready. Switching uniforms or deploying releases the extra textures.
 
 ### Afternoon lighting and industrial scenery
 
-The [outdoor art list](../public/ridge/credits.txt), [warehouse maps](../public/hall-credits.txt) and [utility cabinet](../public/yard-credits.txt) cover the new CC0 assets. All presets sample a 100 × 24 × 100 light volume baked from the level with Blender. Each cell records sky visibility, a single diffuse sunlight bounce, proximity occlusion and direct sun visibility. Structural surfaces use actual triangles and selected props use collision proxies. Dynamic characters sample the field as they move. High quality also traces light shafts through that volume and adds bloom and planar reflections in the yard and Turbine Hall. Ripples are cosmetic.
+The [outdoor art list](../public/ridge/credits.txt), [warehouse maps](../public/hall-credits.txt) and [utility cabinet](../public/yard-credits.txt) cover the environment sources. Three ridges use public-domain North Cascades elevation data from USGS. Black Ridge uses original rock, forest, low cloud, hedera and verge artwork made with OpenAI image generation. The game batches curved, normal-mapped leaves separately from the stems. [Sector lighting](turbine-lighting.md) covers the probe grids and rebaking. High quality adds light shafts, bloom and planar reflections.

@@ -61,7 +61,8 @@ window.soup=(full)=>{
  if(!o.isMesh||o.material.transparent||o.material.isMeshBasicMaterial)return;
  const g=o.geometry, att=g.attributes.position, idx=g.index;
  const color=o.material.color.clone();
- if(o.material.map?.image)color.multiply(average(o.material.map));
+ if(o.material.userData.cargo)color.multiplyScalar(.39);
+ else if(o.material.map!==metalWear&&o.material.map?.image)color.multiply(average(o.material.map));
  if(o.material===road)color.setRGB(.14,.145,.16);
  for(let j=0;j<(o.isInstancedMesh?o.count:1);j++){
  mat.copy(o.matrixWorld);
@@ -104,6 +105,7 @@ window.soup=(full)=>{
           [0, 19, 0, -0.025, 1.65],
           [13.8, -2.1, 0.31, 0.092, 1.65],
         ]) {
+          shot[5] = true;
           times.length = 0;
           window.studyInfo.autoReset = false;
           window.studyInfo.reset();
@@ -128,43 +130,73 @@ window.soup=(full)=>{
       }),
     );
   }
-  const views = process.env.LIFT
+  const views = process.env.IVY
     ? {
-        side: [4.2, 16.3, 0, -0.116, 1.58],
-        nose: [0.14, 15.4, -0.92, -0.105, 1.6],
-        cab: [5.05, 14.61, 0.29, -0.205, 1.51],
-        freight: [-12, 8.52, -0.72, 0.035, 1.65],
-        flank: [8.48, 10.66, 2.01, -0.11, 1.58],
-        apron: [0, 19, 0, -0.025, 1.65],
-        sun: [13.8, -2.1, 0.31, 0.092, 1.65],
-        road: [1.6, 4, 0.02, 0.15, 1.65],
+        cover: [2.74, 5.84, -.565, -.365, 1.59, true],
+        sill: [-12.03, -3.455, .327, -.173, 1.6, true],
+        street: [-12.03, -3.55, .327, -.173, 1.6, true],
+        dispatch: [-13.55, -10.13, -.2, -.09, 1.6, true],
+        loading: [-15.6, 13.31, .46, .06, 1.6, true],
+        steps: [-4.54, 6.25, 2.44, .12, 1.6, true],
+        base: [-5.59, 7.52, 2.02, -.24, 1.44],
+        west: [-22.8, 8.3, -1.23, .056, 1.6, true],
+        steam: [2.06, -6.71, -1.054, .15, 1.6, true],
+        crest: [9.58, -16.8, -2.96, .128, 1.6, true],
+        vine: [7.28, -14.77, -2.56, .576, 1.65],
+        weed: [-.74, 22.09, 2.95, -.29, .98],
+        baseplate: [9.89,-14.88,2.77,-.395,1.31],
+        canal: [24.12, -1.4, -1.24, -.1, 1.6, true],
+        corner: [2.76, 19.49, 2.81, .033, 1.6, true],
+        intake: [9.96, 4.25, .482, .092, 1.6, true],
       }
-    : process.env.YARD
+    : process.env.PORT
+    ? {
+        dock: [-19.75, 16.3, 1.03, 0.095, 1.59, true],
+        steel: [-8.6, -5.24, -0.31, 0.028, 1.59, true],
+        gates: [-13.6, -6.2, -1.03, 0.05, 1.59, true],
+        apron: [6.7, 14.2, -0.53, 0.016, 1.59, true],
+        west: [-29.2, 14.8, -1.23, 0.07, 1.59, true],
+        light: [-1, 15, -0.36, 0.16, 1.59, true],
+        yard: [0, 19, 0, -0.025, 1.65, true],
+        hall: [13.8, -2.1, 0.31, 0.01, 1.65, true],
+      }
+    : process.env.LIFT
       ? {
+          side: [4.2, 16.3, 0, -0.116, 1.58],
+          nose: [0.14, 15.4, -0.92, -0.105, 1.6],
+          cab: [5.05, 14.61, 0.29, -0.205, 1.51],
+          freight: [-12, 8.52, -0.72, 0.035, 1.65],
+          flank: [8.48, 10.66, 2.01, -0.11, 1.58],
           apron: [0, 19, 0, -0.025, 1.65],
-          crane: [1.6, 4, 0.02, 0.15, 1.65],
-          north: [-1, -9, 0.19, 0.075, 1.65],
-          west: [-27.8, 10.6, -0.18, 0.06, 1.65],
-          spill: [24.76, 4.55, 0.09, 0.13, 1.65],
-          freight: [-12, 8.52, 0.19, 0.112, 1.65],
-          lamps: [14.2, 17.4, -0.54, 0.085, 1.65],
-          rear: [16, -21.45, 2.95, 0.07, 1.65],
-          dock: [-17.5, 20.56, 0.55, 0.13, 1.65],
-          mast: [-15.44, 21.5, 0.74, 0.39, 1.65],
-          back: [-10.61, -2.16, -2.77, 0.062, 1.65],
-          transfer: [-25, -10.51, -2.94, 0.09, 1.65],
-          lane: [2.4, -18.54, -2.96, 0.14, 1.65],
+          sun: [13.8, -2.1, 0.31, 0.092, 1.65],
+          road: [1.6, 4, 0.02, 0.15, 1.65],
         }
-      : {
-          paint: [12.73, -3.65, 0.28, -0.105, 0.18],
-          intake: [15.58, -5.7, 0.98, 0.08, 1.53],
-          turbine: [13.8, -2.1, 0.31, 0.092, 1.65],
-          close: [11.8, -5.7, 0.54, 0.15, 1.6],
-          gallery: [12.4, -11.6, -2.19, 0.25, 1.65],
-          gate: [17.8, -6.8, 1.36, 0.06, 1.65],
-          yard: [0, 19, 0, -0.025, 1.65],
-          weapon: [13.8, -2.1, 0.31, 0.01, 1.65, true],
-        };
+      : process.env.YARD
+        ? {
+            apron: [0, 19, 0, -0.025, 1.65],
+            crane: [1.6, 4, 0.02, 0.15, 1.65],
+            north: [-1, -9, 0.19, 0.075, 1.65],
+            west: [-27.8, 10.6, -0.18, 0.06, 1.65],
+            spill: [24.76, 4.55, 0.09, 0.13, 1.65],
+            freight: [-12, 8.52, 0.19, 0.112, 1.65],
+            lamps: [14.2, 17.4, -0.54, 0.085, 1.65],
+            rear: [16, -21.45, 2.95, 0.07, 1.65],
+            dock: [-17.5, 20.56, 0.55, 0.13, 1.65],
+            mast: [-15.44, 21.5, 0.74, 0.39, 1.65],
+            back: [-10.61, -2.16, -2.77, 0.062, 1.65],
+            transfer: [-25, -10.51, -2.94, 0.09, 1.65],
+            lane: [2.4, -18.54, -2.96, 0.14, 1.65],
+          }
+        : {
+            paint: [12.73, -3.65, 0.28, -0.105, 0.18],
+            intake: [15.58, -5.7, 0.98, 0.08, 1.53],
+            turbine: [13.8, -2.1, 0.31, 0.092, 1.65],
+            close: [11.8, -5.7, 0.54, 0.15, 1.6],
+            gallery: [12.4, -11.6, -2.19, 0.25, 1.65],
+            gate: [17.8, -6.8, 1.36, 0.06, 1.65],
+            yard: [0, 19, 0, -0.025, 1.65],
+            weapon: [13.8, -2.1, 0.31, 0.01, 1.65, true],
+          };
   for (const [name, view] of Object.entries(views)) {
     if (process.argv.length > 3 && !process.argv.slice(3).includes(name))
       continue;

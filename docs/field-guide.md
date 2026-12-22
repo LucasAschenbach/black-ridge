@@ -14,14 +14,24 @@ In **Hardpoint**, you and three bots face four opponents. Hold the marked circle
 | --- | --- | --- | --- | --- |
 | Rook | AR–7 automatic, 30 rounds | Onyx–8, 8 rounds | 100 | 100% |
 | Flux | VX–9 automatic, 36 rounds | K–15, 15 rounds | 85 | 116% |
-| Vale | S–12 semi-auto, 12 rounds, magnified view | K–15, 15 rounds | 110 | 94% |
+| Vale | S–12 semi-automatic, 12 rounds, magnified view | K–15, 15 rounds | 110 | 94% |
 | Flint | B–6 pump shotgun, 6 rounds | K–15, 15 rounds | 105 | 98% |
 
-Each loadout has its own accuracy, focus speed, recoil and distance curve. Rook’s first three shots stay grouped. Automatic spread resets after a 225 ms gap. Flux loses less accuracy while moving but loses damage sooner. Vale builds focus while stationary in scope. A closed green ring means a hit will clear a full-health bot. Moving or firing resets focus. Flint can clear a nearby bot with five of nine pellets, with a steep damage drop outside close quarters. Flint uses [tevy’s CC0 model](https://tevy.dev/models/pump-shotgun).
+Each loadout has its own accuracy, focus speed, recoil and distance curve. Rook’s first three shots stay grouped. Automatic spread resets after a 225 ms gap. Flux loses less accuracy while moving but loses damage sooner. Vale builds focus while stationary in scope. A closed green ring means a hit will clear a full-health bot. Moving or firing resets focus. Flint can clear a nearby bot with five of nine pellets, with a steep damage drop outside close quarters.
+
+The B–6 loads one shell at a time. The first reach adds 0.18 seconds to the regular 0.36-second cycle. A single-shell top-up takes 0.54 seconds and all six take 2.34 seconds. The counter updates as each shell seats.
+
+Press reload again or switch weapons to stop. If you have a shell loaded, you can also aim or fire to interrupt. If you tap fire while loading from empty, Flint seats one shell and fires once. You keep every shell already seated.
+
+## Weapon checks
+
+Press **B** or **D-pad up** for the **Field kit**. Choose a part by clicking its picture or cycle the muzzle, rail and optic with **1**, **2** and **3**. On a controller, move up or down to switch slots and left or right to try parts. Use **R** or **Y** to restore the current weapon's stock parts. **B** on the keyboard or **A** on the controller brings the gun back up. You can keep moving with **WASD** or the left stick. Take cover before making changes. Both the match clock and the bots stay active. Pistols have their own rail choices, including a ballast and a laser.
+
+Press **I** or **D-pad down** to inspect your weapon. Vale turns the scope collar, Flint checks the foregrip and Onyx has a short slide check. When you stand still, a longer inspection alternates with a quick grip or magazine check. Automatic checks stop when an opponent comes into view. Moving, aiming, firing, reloading or taking a hit interrupts any check. These gestures cost no ammunition and add no delay to firing.
 
 ## Sound and camera
 
-Below 55% health, a heartbeat and synchronized screen edges intensify as health drops. Nearby actors have directional exertion, injury and fall sounds. Run `node tools/audio.test.mjs` with the game server running to check the mix in Chrome.
+Below 55% health, a heartbeat and synchronized screen edges intensify as health drops. Nearby actors have directional exertion, injury and fall sounds. Listen for reloads and the change in echoes between the open yard and the turbine hall. Run `node tools/audio.test.mjs` with the game server running to check the mix in Chrome.
 
 The [model credits](../public/credits.html) cover both new sidearms. Run `node tools/sidearms.mjs` with Vite on port 5173 to test every operator and save first-person captures in `/tmp`.
 
@@ -33,6 +43,6 @@ Footsteps vary with pace and the road wetness sampled at contact. The raised Fre
 
 The Settings menu saves mouse sensitivity, aim sensitivity, vertical field of view, volume and graphics preferences locally. Each elimination restores half a magazine to reserves. Health recovers after four seconds without damage.
 
-High graphics adds screen-space ambient occlusion, highlight bloom, sharpening and film grain. Balanced and Performance skip the extra rendering pass. Personal best scores are saved for completed missions in the current browser.
+High graphics adds contact shadows, reflections on wet surfaces, light shafts, bloom and film grain. When aiming, the sight and centre of the target stay sharp while nearby metal and the edge of the view soften. Opening the Field kit shifts focus onto the weapon. Balanced and Performance skip this depth-of-field effect. Personal best scores are saved for completed missions in the current browser.
 
-West Transfer extends the western boundary by 12 m. Follow the north or south route around Freight Hall to reach the pipe gantry. It hosts the fourth Hardpoint. The central crane lane connects to Freight Hall on the west and Turbine Hall on the east. Both warehouses have north and south doors plus a side opening onto the yard. The east gate in Turbine Hall opens onto a 24 m spillway with exits to the north and south. The overhead maintenance bridges are scenery. Crouching behind low cover obstructs enemy sight lines.
+West Transfer extends the western boundary by 12 m. Follow the north or south route around Freight Hall to reach the pipe gantry. It hosts the fourth Hardpoint. The central crane lane connects to Freight Hall on the west and Turbine Hall on the east. Both warehouses have north and south doors plus a side opening onto the yard. The east gate in Turbine Hall opens onto a 24 m spillway with exits to the north and south. The overhead maintenance bridges are scenery. Crouching behind low cover obstructs enemy sight lines. You can step across the low forks of parked lifts. Shots can pass through their open cabs.

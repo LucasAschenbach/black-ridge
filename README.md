@@ -62,6 +62,10 @@ The panel saves drafts in this browser. Use **Export** and **Import** for JSON p
 | <kbd>Space</kbd> | Jump or vault | <kbd>Tab</kbd> | Hold for map and standings |
 | <kbd>Q</kbd> / <kbd>E</kbd> | Lean left / right | <kbd>Esc</kbd> | Pause or release mouse |
 
+Open the **Field kit** with <kbd>B</kbd> to change the muzzle, rail and optic on the weapon in your hands. Cycle the three slots with <kbd>1</kbd>–<kbd>3</kbd>, reset with <kbd>R</kbd> and close with <kbd>B</kbd>. Find cover first. Both solo and online matches keep running while you fit parts.
+
+Press <kbd>I</kbd> to inspect the equipped weapon. When you stand still with no opponents in view, operators occasionally check the weapon on their own. Move, aim or fire to interrupt the animation.
+
 ### Controller
 
 Press a button on a standard Xbox or PlayStation controller while the game tab is focused. Navigate with the D-pad, confirm with A / Cross, and deploy or pause with Menu / Options.
@@ -74,6 +78,8 @@ Press a button on a standard Xbox or PlayStation controller while the game tab i
 | X / Square · Y / Triangle | Reload · swap slots |
 | LT / L2 · RT / R2 | Aim · fire |
 | LB / L1 · RB / R1 | Lean left · lean right |
+| D-pad down | Inspect weapon |
+| D-pad up | Field kit · navigate with the D-pad, reset with Y, return with A |
 | View / Share | Hold for map and standings |
 
 Solo movement uses analog speed. Multiplayer uses eight directions. The sensitivity sliders also adjust stick look.

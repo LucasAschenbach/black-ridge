@@ -1,6 +1,6 @@
 # Sector lighting
 
-The map uses the existing Three.js WebGL renderer. The static bake is checked in as `public/hall.bin`. It must be rebuilt after changing the hall's position, surrounding blockers, sun direction or large static surfaces. The browser only needs the binary. The compiler and capture tool are for development.
+The browser runs Three.js on WebGL 2. The native baker traces the static yard and both halls offline. The resulting `public/lighting.bin`, `public/hall.bin`, `public/freight.bin` and four `public/ridge/light-*.webp` reflection atlases are checked in. Rebuild them after changes to the sun, large static surfaces or surrounding blockers. The game loads the baked data and renders moving shadows, puddle reflections and air in real time.
 
 ## Yard
 
@@ -23,10 +23,11 @@ The first Chrome run loads the existing bake to initialize the game. It exports 
 ## Data layout
 
 - Each triangle in the temporary export has twelve float32 values, three world-space positions followed by an approximate linear RGB albedo. Compressed maps use a neutral fallback. Glass transmits sunlight. Actor poses and effects are excluded.
-- The C++ baker traces sky visibility and a single diffuse bounce using a bounding volume hierarchy. Six 40 × 28 × 40 RGBA8 volumes store irradiance toward +X, −X, +Y, −Y, +Z and −Z. RGB is square-root encoded. Alpha holds six offset sun visibility tests per cell for weapon lighting.
-- A 160 × 352 RGBA8 atlas follows the volumes. The first 160 rows cover the floor. Four 48-row strips cover the inner north, south, west and east walls. The atlas and volume must stay in sync with the shader in `hall-light.js`.
-- A 640 × 640 R8 sun depth map closes the file. It encodes the first blocker along each sunlight ray by its world Z coordinate in the range [−15, 1] metres. The shaft shader projects each point to the same plane at Z = −7.
-- One static reflection cube is captured at startup with the actors hidden. Box projection approximates depth for metal highlights. The separate planar reflection supplies moving reflections on the wet floor at high quality.
+- For each hall the C++ baker traces sky visibility and up to two diffuse reflections through a bounding volume hierarchy. It samples direct light at the first hit and traces a cosine-weighted ray from there to the sky or a second surface. Six 40 × 28 × 40 RGBA8 volumes store irradiance toward +X, −X, +Y, −Y, +Z and −Z. RGB is square-root encoded. Alpha holds six offset sun visibility tests per cell for weapon lighting.
+- A 160 × 352 RGBA8 atlas follows the volumes. The first 160 rows cover the floor. Four 48-row strips cover the inner north, south, west and east walls. Freight uses the same layout with the grid moved 26 metres west, 10 metres south and floor samples raised 35.5 mm. The runtime stacks the two sets of six lobes in one 40 × 28 × 480 texture. Both room charts fit above the yard contact field in one 544 × 768 texture, keeping the road shader within 16 samplers.
+- A 640 × 640 R8 sun depth map closes the file. It encodes the first blocker along each sunlight ray by the Z coordinate in the Turbine grid from −15 to 1 metre. The shaft shader projects points to the plane at Z = −7 in this grid. `sun-film.js` projects each room’s window transmittance and the two depth fields into a single RGBA texture. The half-resolution lighting pass uses this data to shade the mist.
+- `tools/reflection-bake.mjs` captures the two rooms, Dispatch and the loading apron without actors at twice the target face resolution. It filters in linear light and packs all levels of each cube into a log-encoded WebP with four-pixel guards. The game decodes to RGB9_E5. If an atlas is missing it captures just that cube on the GPU. Use `node --test probe-atlas.test.mjs` to check layout and precision.
+- The player body shares the other operators’ rig, loadout and pose code. Layer 2 feeds the moving sun shadow, and layer 3 includes the local body in the planar reflection on High. The first-person camera sees the separate weapon and hands. The sun cache restores the old footprints before drawing the current ones.
 
 The bake assumes a fixed sun and static surroundings. Moving characters cast direct shadows. Their indirect bounce is omitted. Check the door thresholds, the turbine shaft, the gallery valves and the reflected windows when tuning the result.
 
@@ -46,3 +47,25 @@ MEASURE=1 LIFT=1 node tools/hall-study.mjs previews/map-lift-final
 ```
 
 The timing test reports the median of 13 six-frame batches in the side, apron and turbine views, with a GPU readback per batch. These are stationary scene measurements without combat or HUD.
+
+### Exterior HDR and first-person camera
+
+The visible sky uses [Citrus Orchard Road Pure Sky](https://polyhaven.com/a/citrus_orchard_road_puresky). Run `node tools/cloud-field.mjs /path/to/citrus_orchard_road_puresky_8k.hdr` to rebuild the log-encoded cloud field. `node tools/terrain.mjs` builds ridge profiles and slope textures from the three alpine cutouts with ImageMagick. The game uses the rock and forest maps for close detail.
+
+Fetch the [USGS 3DEP elevation tile](https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/13/TIFF/current/n49w122/USGS_13_n49w122.tif) and run `uv run tools/cascade-terrain.py /path/to/USGS_13_n49w122.tif` to rebuild `basin.bin`, `basin.webp` and `firs.webp`. The binary stores elevation as a slope on logarithmically spaced rings. The atlas holds baked light and broad surface colour. The three ranges, forest and valley fog move relative to one another in both the world and the reflected camera. Their light matches the fixed sun.
+
+Muzzle flashes share the surface shader with the baked light. The two strongest nearby sources get short light pulses. Each checks two nearby collision boxes for occlusion, so small objects can still leak light. Use `FLASH=local node tools/optics-study.mjs previews/flash intake-wall bay` and repeat without `FLASH` for the neutral view.
+
+The eight shipping containers sit one level high. Palletized turbine cases and transformers share the container wear and normal maps, with a shorter panel height for the seams. Rebuild both lighting volumes after moving these loads.
+
+The rifle samples the yard light volume at the camera and transitions to signed probes indoors. On High, the view model and map share the HDR target. The weapon projection maps depth into the nearest eighth of the range. The atmospheric and motion passes skip that range. The lower presets draw the weapon directly after clearing world depth.
+
+Above 2.6 million output pixels the colour target and its mipmaps use R11F_G11F_B10F where the device supports the required multisampling. The scope copy follows that format. This halves colour storage, with less precision in gradients than RGBA16F. Depth, exposure and atmospheric data keep their original formats.
+
+Use `MEASURE=1 PORT=1 node tools/hall-study.mjs previews/map-port` to capture first-person views. The fixed benchmarks include the active rifle, with no actors or HUD.
+
+### Freight surface maps
+
+Use the CC0 sources listed in `public/ridge/credits.txt`. Save the 2K JPG sets for Green Metal Rust and Rusty Metal 05 as `<id>.jpg` (diffuse), `<id>-nor_gl.jpg` and `<id>-Rough.jpg` in a temporary directory. Save the Brown Mud Leaves 01 1K diffuse and GL normal there as `silt-diff.jpg` and `silt-nor_gl.jpg`. Run `node tools/steel-maps.mjs /path/to/scans` with FFmpeg and libwebp. The steel mask stores wear, paint variation and roughness in RGB. The soil map stores the horizontal normal components and luminance. These textures contain linear data.
+
+Run `node tools/field-check.mjs freight-final` to capture a local match at player height, including the HUD and bots. The harness pins the player's position and restores health between frames. It checks container bounds against the simulation, graphics errors and camera coordinates. Bot movement and shot timing can vary.

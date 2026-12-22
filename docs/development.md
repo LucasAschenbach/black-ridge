@@ -1,6 +1,6 @@
 # Developing Black Ridge
 
-[Back to Black Ridge](../README.md) · [Asset notes](assets.md)
+[Back to Black Ridge](../README.md) · [Engine overview and roadmap](engine.md) · [Asset notes](assets.md)
 
 ## Run the client and server
 
@@ -12,6 +12,8 @@ Use Node 22.12 or later. Run `npm ci` once. For hot reload, run `npm run dev` on
 | Private room on one machine | `npm run build && npm run server` | [Local game](http://127.0.0.1:2567) in two browser profiles |
 | Private room on a trusted LAN | `npm run lan` | Open the printed **Network lobby** address on the host before copying an invite. The host serves the build and WebSockets on port 2568. |
 | Development matchmaking | Both development terminals above | Choose **Local 4v4** under Solo on port 5173. Unused seats go to bots. |
+
+The multiplayer server indexes `dist` at startup. After a rebuild, restart it between matches so private-room links can load the new JavaScript filenames. A 404 for `/assets/index-*.js` on port 2567 usually means the server is still using the previous index.
 
 Rooms live in memory. Closing the server ends them. The private room host can change settings between rounds. A disconnected player has a short window to rejoin from the same tab.
 
@@ -46,19 +48,54 @@ Run `sh multiplayer/stage-server.sh` to create a temporary Docker build context.
 
 ### Rebuild the light volume
 
-After structural edits, rebuild both [lighting assets](turbine-lighting.md) using the native baker. Install Chrome and Clang, then run these commands from the project root. The exporter starts a local Vite server and requires the checked-in lighting files to launch the game.
+After structural edits, rebuild the [three light volumes and four reflection probes](turbine-lighting.md). Install Chrome, FFmpeg and Clang, then run these commands from the project root. The exporter starts a local Vite server and requires the checked-in lighting files to launch the game.
 
 ```sh
 clang++ -O3 -std=c++17 -pthread tools/hall-bake.cpp -o /tmp/bake-ridge
 EXPORT=1 YARD=1 node tools/hall-study.mjs previews/map-bake export-only
 /tmp/bake-ridge previews/map-bake/yard.f32 public/lighting.bin --yard
 /tmp/bake-ridge previews/map-bake/yard.f32 public/hall.bin
+/tmp/bake-ridge previews/map-bake/yard.f32 public/freight.bin --freight
+node tools/reflection-bake.mjs
 YARD=1 node tools/hall-study.mjs previews/map-after
 ```
 
-The previous Blender script outputs the legacy volume layout. The current renderer needs the full yard volume and floor chart in one file. Rebuild the fixture samples in `setupLights` when moving the corresponding lights in `site-works.js`.
+The yard volume and its floor chart share a file. Bake the two halls from the same world export so buildings outside their bounds can cast shadows into them. Run the reflection bake last, after all three volumes are in place. Rebuild the fixture samples in `setupLights` when moving the corresponding lights in `site-works.js`.
 
 ## Captures
+
+### Weapon and character studies
+
+These commands start their own Vite server and use local Chrome. Each run writes to its own directory in `previews/`. The `feet` and `ground` checks measure the skinned mesh and joint positions at fixed points in each stance. The `gesture` check renders the weapon inspection from several angles.
+
+```sh
+node tools/animation-study.mjs stances portraits actors contacts feet ground gesture
+ONLY=vale,flint node tools/animation-study.mjs closeups weapons idle short aim charge shells raking
+```
+
+With FFmpeg on the path, the same tool records a film. It steps the game at a fixed frame rate and schedules the real weapon sounds on an offline stereo audio clock. Use `cuts.json` for the first frame of each chapter. Run live performance tests separately.
+
+```sh
+WIDTH=1920 FPS=60 node tools/animation-study.mjs first-person film
+CAST=1 WIDTH=1920 FPS=60 node tools/animation-study.mjs operators film
+IDLE=1 WIDTH=1920 FPS=60 node tools/animation-study.mjs idles film
+node tools/animation-study.mjs shell-timing cadence
+CONTACTS=1 WIDTH=1920 FPS=60 node tools/animation-study.mjs contacts film
+```
+
+The idle film advances the quiet timer between takes. It checks all six short gestures and verifies that aiming cancels a long inspection without consuming ammunition.
+
+### Map and lobby
+
+For first-person comparisons at fixed camera positions, run the following from the project root. The camera script uses the current game without the HUD. The film steps real controls and stages the other operators on repeatable paths. The film's nominal 60 fps is an export setting. Measure live frame pacing separately.
+
+```sh
+KIT=0 WIDTH=1920 HEIGHT=1080 node tools/optics-study.mjs previews/freight freight-in freight-out dispatch shadow
+KIT=0 node tools/optics-study.mjs previews/yard intake-wall pylon verge
+VISTAS=1 WIDTH=1920 FPS=60 node tools/animation-study.mjs sector film
+```
+
+Add `ONLY=freight,reverse,dispatch,shade` to capture just those takes. Use `BENCH=12` on the optics command for frame timing, triangle counts and draw calls. Set `COMPARE_SOURCE` to a directory of saved top-level JavaScript files and matching lighting binaries to repeat a view against earlier scene code. Other assets and dependencies come from the current checkout.
 
 Run `node tools/portrait.mjs` for operator captures. Use `OUT=previews node tools/survey.mjs` for fixed camera views. Add `CLEAN=1` to hide the HUD, operator and bots. With FFmpeg installed, `TOUR=1 node tools/survey.mjs` exports a flythrough and `node preview.mjs` builds a scripted gameplay clip. Files under `previews/` are local outputs.
 
@@ -66,9 +103,13 @@ Run `node tools/portrait.mjs` for operator captures. Use `OUT=previews node tool
 
 With the development server running, use `node tools/profile.mjs` to compare the four projection and movement combinations at 1280×720 in Chrome. The diagnostic repeats a scripted turn with and without scene rendering. It synchronizes the GPU once per batch. The measurements include frame preparation but exclude browser compositing, input and live bot simulation. They are not gameplay FPS.
 
-Use `BENCH=1 RUNS=3 node tools/profile.mjs` to measure scripted turns on the apron and in Freight Hall at High and Balanced. Set `CENSUS=1` to inspect geometry and draw submissions by render pass. Run `node tools/play-profile.mjs` for a separate 12-second live Hardpoint frame timing sample with movement and bots. Browser scheduling and the display refresh rate affect the live result.
+Use `BENCH=1 RUNS=3 node tools/profile.mjs` to measure scripted turns on the apron and in Freight Hall at High and Balanced. Set `CENSUS=1` to inspect geometry and draw submissions by render pass. Run `node tools/play-profile.mjs` for a separate 12-second live Hardpoint frame timing sample with movement and bots. Set `WIDTH=1920` for 1080p or use `DPR=2 WIDTH=1920 HEIGHT=960` for a large Retina window. The report includes the actual drawing buffer dimensions after the game's pixel ratio cap. Browser scheduling and the display refresh rate affect the live result.
 
-Run `node tools/rendering.test.mjs` to check restoration of the sun depth buffer and instanced props. Static level geometry and the sun must stay fixed after the lobby capture. Put moving shadow casters under the actor scene and include their bounds in the shadow restoration pass. Only stationary instance batches belong in the visibility cache.
+`STUDY=previews/aim node tools/focus-profile.mjs` compares aiming blur on and off at 1080p and 720p. It holds the camera, lighting and rifle still, checks that the central aiming area is unchanged, and saves both frames. Each timing pair alternates which version runs first. The reported difference includes readback overhead and isolates the final image processing step. Omit `STUDY` to skip the screenshots.
+
+Run `node tools/rendering.test.mjs` to check restoration of the sun depth buffer and instanced props. The check also verifies that the baked probes upload, the local body casts and clears shadows across stance and equipment changes, and the S–12 lens survives a switch to 1440p and back.
+
+Static level geometry and the sun must stay fixed after the lobby capture. Put moving shadow casters under the actor scene and include their bounds in the shadow restoration pass. Only stationary instance batches belong in the visibility cache. Give dynamic effects `frustumCulled = false` if they manage their own transforms. The main and reflected cameras independently compact their visible instances. Base persistent details such as lot numbers on placement or an instance attribute, since `gl_InstanceID` can change with the view.
 
 `node tools/audio.test.mjs` renders isolated effects in a stereo offline context and checks levels, decoding and panning. `node tools/sound-preview.mjs` uses FFmpeg to export a scripted sound walk to `previews/footsteps.m4a`.
 
