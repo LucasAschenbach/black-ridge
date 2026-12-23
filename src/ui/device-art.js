@@ -80,95 +80,142 @@ export function desktop() {
     </g>${mouse()}</svg>`;
 }
 
-function stick(x, y, side) {
-  return `<g transform="translate(${x} ${y})" data-key="${side}S ${side}3">
-    <circle r="42" class="socket"/><circle r="35" fill="#0b1017"/>
-    <g data-stick="${side}">
-      <circle r="30" class="cap" stroke-width="2.2"/>
-      <circle r="25" fill="none" stroke-dasharray=".8 1.2" stroke-width="4" opacity=".65"/>
-      <circle r="22" fill="none" stroke-width="1"/>
-      <path d="M0 -21v4M0 21v-4M-21 0h4M21 0h-4" opacity=".52"/>
-      <circle r="19" fill="transparent" stroke="none" data-press="${side}3"/>
-      ${text(0, 1, side + "S", 13)}
-    </g>
-  </g>`;
-}
-
-function dpad(x, y, ps) {
-  return `<g transform="translate(${x} ${y})">
-    ${ps ? "" : '<circle class="socket" r="41"/>'}
-    ${["↑", "→", "↓", "←"]
-      .map(
-        (key, i) => `<g transform="rotate(${i * 90})" data-key="${key}">
-      <path class="cap" d="${ps ? "M-12 -30Q-12 -36 -6 -36H6Q12 -36 12 -30V-15L2 -6Q0 -4 -2 -6L-12 -15Z" : "M-12 -12V-29Q-12 -35 -6 -35H6Q12 -35 12 -29V-12L0 0Z"}"/>
-      <path d="M-5 -21L0 -27L5 -21Z" fill="currentColor" stroke="none"/>
-    </g>`,
-      )
-      .join("")}
-  </g>`;
-}
+// The controller drawings use the coordinates of the supplied 2688px sheets.
+// Mirror the hardware around the centreline but keep the labels upright.
+const mirror = "translate(2688 0) scale(-1 1)";
+const padFinish = `<defs>
+  <radialGradient id="padBody" cx=".5" cy=".58" r=".59">
+    <stop stop-color="#13151b"/><stop offset=".76" stop-color="#17191f"/>
+    <stop offset=".94" stop-color="#262931"/><stop offset="1" stop-color="#41444c"/>
+  </radialGradient>
+  <linearGradient id="padEdge" x2="0" y2="1">
+    <stop stop-color="#42464e"/><stop offset=".48" stop-color="#202329"/><stop offset="1" stop-color="#111319"/>
+  </linearGradient>
+</defs>`;
 
 function shoulder(side, ps) {
-  const flipped = side === "R";
-  const label = (key, y) =>
-    `<g transform="translate(103 ${y}) scale(${flipped ? -1 : 1} 1) rotate(${flipped ? 9 : -9})">${text(0, 0, padLabel(side + key), 12)}</g>`;
-  return `<g transform="${flipped ? "translate(460 0) scale(-1 1)" : ""}">
+  const right = side === "R";
+  const label = (key, x, y, angle) =>
+    `<g transform="translate(${x} ${y}) rotate(${angle}) scale(${right ? -1 : 1} 1)">${text(0, 0, padLabel(side + key), 44)}</g>`;
+  const trigger = ps
+    ? "M790 343C814 284 858 225 922 236C960 242 977 260 982 292L985 360Z"
+    : "M813 351C835 301 862 254 882 238C898 226 944 212 961 231L987 299Z";
+  const bumper = ps
+    ? "M768 402L775 358C780 322 851 298 913 296Q966 294 978 304L985 356Q989 395 952 400L813 418Q762 423 768 402Z"
+    : "M778 424L794 367C843 326 937 295 1024 287C1067 283 1096 322 1136 322L1125 365C1091 367 1063 347 1015 353C907 364 820 416 778 424Z";
+  return `<g transform="${right ? mirror : ""}">
     <g data-key="${side}T">
-      <path class="cap" d="M66 51Q77 3 109 5Q126 6 127 21L130 36Z"/>
-      <path d="M82 16L89 40" opacity=".38"/>${label("T", 22)}
+      <path class="cap" d="${trigger}"/>
+      ${ps ? "" : '<path d="M882 239Q884 278 901 310" opacity=".65" fill="none"/>'}
+      ${ps ? label("T", 914, 269, -5) : label("T", 929, 262, -12)}
     </g>
     <g data-key="${side}B">
-      <path class="cap" d="${ps ? "M60 58L65 42Q76 30 126 30Q138 53 123 55L71 65Q59 66 60 58Z" : "M60 60L65 43Q116 23 128 31L167 43V58Q126 40 60 60Z"}"/>
-      <path d="M66 47Q99 32 127 35" opacity=".48"/>${label("B", 44)}
+      <path class="cap" d="${bumper}"/>
+      <path fill="none" opacity=".55" d="${ps ? "M775 364C788 401 902 374 940 360Q972 348 973 304" : "M790 392Q846 384 953 352Q1033 326 1077 341L1126 355"}"/>
+      ${ps ? label("B", 912, 330, -8) : label("B", 951, 325, -13)}
     </g>
   </g>`;
 }
 
-function centerButtons(ps) {
-  if (ps)
-    return `<path d="M165 46Q230 42 295 46Q321 47 317 70L306 124Q301 148 280 148H180Q159 148 154 124L143 70Q139 47 165 46Z" fill="url(#cap)"/>
-    <path d="M141 66L152 127Q157 154 181 154H279Q304 154 308 127L319 66M220 38H240" opacity=".6"/>
-    <path d="M123 67l-3 -4M127 66v-6M131 67l3 -4M329 61h9m-9 4h9m-9 4h9"/>
-    <rect data-key="View" class="cap" transform="rotate(-12 129 83)" x="123" y="73" width="12" height="22" rx="6"/>
-    <rect data-key="Menu" class="cap" transform="rotate(12 331 83)" x="325" y="73" width="12" height="22" rx="6"/>
-    <rect x="219" y="208" width="22" height="4" rx="2"/>`;
-  return `<g data-key="View"><circle class="cap" cx="197" cy="122" r="13"/>
-      <path d="M198 119V116H190V123H193M195 121H203V128H195Z"/></g>
-    <g data-key="Menu"><circle class="cap" cx="263" cy="122" r="13"/>
-      <path d="M257 118h12m-12 4h12m-12 4h12"/></g>`;
+function housing(ps, xbox) {
+  // The lower edge of each bumper meets the body. The body is painted first
+  // so its outline never crosses a trigger, legend or pointer target.
+  const body = ps
+    ? "M985 344Q1344 308 1703 344L1916 382Q1934 385 1946 409C2080 689 2149 1052 2053 1214Q2012 1281 1962 1273L1894 1278C1843 1276 1791 1066 1720 1014Q1679 983 1658 996Q1593 1034 1516 1000H1172Q1095 1034 1030 996Q1009 983 968 1014C897 1066 845 1276 794 1278L726 1273Q676 1281 635 1214C539 1052 608 689 742 409Q754 385 772 382Z"
+    : `M782 408L993 322H1695L1906 408Q1944 434 1956 467C2058 747 2233 1211 1972 1287C${xbox
+      ? "1927 1300 1908 1233 1728 1118Q1670 1080 1592 1080H1096Q1018 1080 960 1118C780 1233 761 1300"
+      : "1868 1310 1772 1061 1592 1061H1096C916 1061 820 1310"} 716 1287C455 1211 630 747 732 467Q744 434 782 408Z`;
+  const seams = ps
+    ? "M748 401Q748 441 820 428L951 407Q1008 397 1026 439L1061 616Q1078 687 1024 744C824 969 785 1261 726 1273M797 1274Q874 1110 930 1057"
+    : xbox
+      ? "M734 464Q863 412 995 389Q1041 382 1071 414L1173 522Q1193 545 1228 545H1344M740 1284Q801 1219 950 1125"
+      : "M678 624C664 785 909 1058 1080 1061M721 1285Q889 945 1096 942H1344";
+  return `<path class="padShell" d="${body}"/>
+    <path d="${seams}" opacity=".54"/><path transform="${mirror}" d="${seams}" opacity=".54"/>
+    ${ps ? '<path d="M985 345Q985 380 1082 369Q1344 349 1606 369Q1703 380 1703 345"/><rect x="1302" y="338" width="84" height="9" rx="5"/>' :
+      xbox ? '<path d="M1125 365V348H1563V365M1125 362Q1130 380 1166 380H1522Q1558 380 1563 362M1262 330l5 8M1278 330l5 8M1294 330l5 8"/><ellipse cx="1226" cy="334" rx="25" ry="7"/>' :
+      '<path d="M1125 365Q1344 339 1563 365"/>'}
+    ${shoulder("L",ps)}${shoulder("R",ps)}`;
+}
+
+function stick(x,y,side,ps,generic) {
+  return `<g transform="translate(${x} ${y}) scale(${ps ? .92 : 1})" data-key="${side}S ${side}3">
+    <circle r="151" fill="url(#padEdge)" stroke="#5c6068"/>
+    <circle r="119" fill="#101217" stroke-width="3"/>
+    <g data-stick="${side}">
+      <circle r="102" class="cap" stroke-width="6"/>
+      <circle r="87" stroke-width="4"/>
+      <circle r="77" stroke-dasharray="2.7 3.2" stroke-width="12" opacity=".64"/>
+      <circle r="61" stroke-width="3"/>
+      ${generic ? "" : '<path d="M0 -60v10M0 60v-10M-60 0h10M60 0h-10" opacity=".72"/>'}
+      <circle r="60" fill="transparent" stroke="none" data-press="${side}3"/>
+      ${text(0,1,side+"S",38)}
+    </g>
+  </g>`;
+}
+
+function dpad(x,y,ps,generic) {
+  const cross = "M1092 776Q1092 756 1137 756Q1182 756 1182 776V827Q1182 836 1191 836H1241Q1262 836 1262 881Q1262 926 1241 926H1191Q1182 926 1182 935V986Q1182 1006 1137 1006Q1092 1006 1092 986V935Q1092 926 1083 926H1033Q1012 926 1012 881Q1012 836 1033 836H1083Q1092 836 1092 827Z";
+  return `<g transform="translate(${x} ${y})">
+    ${ps ? "" : `<circle r="${generic ? 151:136}" fill="url(#padEdge)" stroke="#60646b"/>
+      <path d="${cross}" transform="translate(-1137 -881)" fill="#12151b"/>
+      <path d="${cross}" transform="scale(.915) translate(-1137 -881)" opacity=".55"/>`}
+    ${["↑","→","↓","←"].map((key,i)=>`<g transform="rotate(${i*90})" data-key="${key}">
+      ${ps ? `<path class="cap" d="M-44 -106Q-44 -128 0 -128Q44 -128 44 -106L40 -60Q40 -52 32 -45L10 -23Q0 -14 -10 -23L-32 -45Q-40 -52 -40 -60Z"/>
+        <path d="M-42 -93Q-42 -116 0 -116Q42 -116 42 -93" opacity=".54"/>`
+        : '<path class="direction" d="M-43 -115Q0 -130 43 -115V-43L0 -4L-43 -43Z"/>'}
+      ${generic ? "" : '<path d="M-13 -86L0 -102L13 -86Z" fill="currentColor" stroke="none"/>'}
+    </g>`).join("")}
+  </g>`;
+}
+
+function centerButtons(ps, generic) {
+  const panel = ps ? `
+    <path d="M1042 410Q1020 420 1028 454L1068 659Q1086 731 1162 731H1526Q1602 731 1620 659L1660 454Q1668 420 1646 410"/>
+    <path fill="url(#padEdge)" d="M1100 374Q1344 359 1588 374Q1663 376 1645 460L1606 639Q1590 710 1526 710H1162Q1098 710 1082 639L1043 460Q1025 376 1100 374Z"/>
+    <rect x="1308" y="929" width="72" height="14" rx="7"/>` : "";
+  return panel + ["View", "Menu"].map((key,i) => {
+    const x = ps ? 988 : 1229;
+    const icon = i ? '<path d="M-15 -11H15M-15 0H15M-15 11H15"/>'
+      : ps ? '<path d="M-17 6l-7 -9M0 4V-12M17 6l7 -9"/>'
+      : '<path d="M-11 0H-16V-13H4V-9M-4 -1H16V13H-4Z"/>';
+    const button = ps ? `<rect class="cap" x="-18" y="-34" width="36" height="68" rx="18" transform="rotate(${i ? 12 : -12})"/>`
+      : generic ? `<rect x="-53" y="-30" width="106" height="60" rx="30" opacity=".35"/>
+        <rect class="cap" x="-42" y="-20" width="84" height="40" rx="20"/>`
+      : '<circle r="40" opacity=".4"/><circle class="cap" r="33"/>';
+    return `<g data-key="${key}" transform="translate(${i ? 2688-x : x} ${ps ? 496 : 630})">
+      ${button}${generic ? "" : `<g pointer-events="none" transform="translate(0 ${ps ? -55 : 0})">${icon}</g>`}
+    </g>`;
+  }).join("");
+}
+
+function faceButtons(ps, generic) {
+  const symbols = {
+    A: "M-23 -23L23 23M23 -23L-23 23",
+    B: "M-27 0a27 27 0 1 0 54 0a27 27 0 1 0 -54 0",
+    X: "M-23 -23H23V23H-23Z",
+    Y: "M0 -29L27 19H-27Z",
+  };
+  return [["A",0,1],["B",1,0],["X",-1,0],["Y",0,-1]].map(([key,u,v]) => {
+    const x = (ps ? 1817 : 1755) + 110*u;
+    const y = ps ? 663 + 110*v : 630 + 108*v;
+    const r = ps ? 51 : 53;
+    return `<g data-key="${key}" transform="translate(${x} ${y})">
+      <circle class="cap" r="${r}"/>
+      <path d="M${5-r} 0a${r-5} ${r-5} 0 0 1 ${2*r-10} 0" opacity=".44"/>
+      ${ps ? `<path d="${symbols[key]}" stroke-width="8" stroke-linecap="butt" stroke-linejoin="miter"/>`
+        : generic ? "" : text(0,0,key,74)}
+    </g>`;
+  }).join("");
 }
 
 export function gamepad(type) {
-  const ps = type === "ps",
-    xbox = type === "xbox";
-  const shell = ps
-    ? "M128 37Q230 30 332 37L394 51C414 52 449 155 450 226Q452 295 418 306Q404 311 388 307C366 296 362 225 324 225Q301 240 277 228H183Q159 240 136 225C98 225 94 296 72 307Q56 311 42 306Q8 295 10 226C11 155 46 52 66 51Z"
-    : "M60 56Q112 36 168 39H292Q348 36 400 56Q419 62 446 192C464 280 431 303 406 308C371 315 352 246 304 246H156C108 246 89 315 54 308C29 303 -4 280 14 192Q41 62 60 56Z";
-  const seams = ps
-    ? "M47 64C65 80 114 44 135 59C154 77 161 128 140 151Q90 204 54 307M413 64C395 80 346 44 325 59C306 77 299 128 320 151Q370 204 406 307"
-    : xbox
-      ? "M47 73Q117 42 144 54L179 90Q183 96 200 96H260Q277 96 281 90L316 54Q343 42 413 73M54 308L117 258M406 308L343 258"
-      : "M39 97C27 148 108 245 156 246M421 97C433 148 352 245 304 246M53 308Q99 218 151 218H309Q361 218 407 308";
-  const symbols = {
-    A: "M-7 -7L7 7M7 -7L-7 7",
-    B: "M-8 0a8 8 0 1 0 16 0a8 8 0 1 0 -16 0",
-    X: "M-7 -7H7V7H-7Z",
-    Y: "M0 -9L9 7H-9Z",
-  };
-  const face = ["A", "B", "X", "Y"]
-    .map(
-      (key, i) => `
-    <g data-key="${key}" transform="translate(${(ps ? 367 : 350) + [0, 34, -34, 0][i]} ${(ps ? 128 : 121) + [34, 0, 0, -34][i]})">
-      <circle r="16" class="cap" stroke-width="1.8"/>
-      <path d="M-13 0A13 13 0 0 1 13 0" opacity=".42"/>
-      ${ps ? `<path d="${symbols[key]}" fill="none" stroke-width="2.4"/>` : text(0, 1, key, 19)}
-    </g>`,
-    )
-    .join("");
-  return `<svg viewBox="0 0 460 315">${finishes}
-    <path d="${shell}" class="shell"/><path d="${seams}" opacity=".54"/>
-    ${shoulder("L", ps)}${shoulder("R", ps)}${centerButtons(ps)}
-    ${stick(xbox ? 109 : 160, xbox ? 121 : 191, "L")}${stick(300, 191, "R")}
-    ${xbox ? dpad(169, 193, false) : dpad(ps ? 93 : 110, ps ? 128 : 121, ps)}${face}
+  const ps = type === "ps", xbox = type === "xbox", generic = type === "generic";
+  return `<svg viewBox="550 198 1588 1114" class="padDrawing">
+    ${finishes}${padFinish}${housing(ps,xbox)}${centerButtons(ps,generic)}
+    ${stick(xbox ? 933 : ps ? 1102 : 1137, xbox ? 630 : 879, "L", ps, generic)}
+    ${stick(ps ? 1586 : 1550, 879, "R", ps, generic)}
+    ${dpad(xbox ? 1137 : ps ? 868 : 928, xbox ? 881 : ps ? 663 : 630, ps, generic)}
+    ${faceButtons(ps,generic)}
   </svg>`;
 }

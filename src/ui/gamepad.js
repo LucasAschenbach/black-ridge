@@ -39,23 +39,39 @@ const hints = [
   "View Stats",
   "Menu Match menu",
 ];
-function menu(dx, dy, accept, back, start) {
+function menu({ dx = 0, dy = 0, accept, back, start, previous }) {
   const dialog = document.querySelector("dialog[open]");
-  const root = dialog || document.getElementById("start");
+  const notice = document.getElementById("replayNotice");
+  const root =
+    dialog || (notice.hidden ? document.getElementById("start") : notice);
   const controls = [
-    ...root.querySelectorAll("button:enabled,input:enabled,select:enabled"),
+    ...root.querySelectorAll(
+      "button:enabled,input:enabled,select:enabled,a[href],summary",
+    ),
   ].filter(
     (el) =>
       el.getClientRects().length &&
       getComputedStyle(el).visibility === "visible",
   );
   const play = document.getElementById("play");
-  const fallback = controls.includes(play) ? play : controls[0];
+  // Multiplayer rebuilds its rule buttons after a room update.
+  const replacement =
+    previous?.dataset.key &&
+    controls.find(
+      (el) =>
+        el.dataset.key === previous.dataset.key &&
+        el.dataset.value === previous.dataset.value,
+    );
+  const fallback =
+    replacement ||
+    controls.find((el) => el.matches("#play,#launch,#joinRoom,#cancelExit")) ||
+    controls[0];
   const focused = controls.includes(document.activeElement)
     ? document.activeElement
     : fallback;
   if (back) {
     if (dialog) dialog.close();
+    else if (root === notice) focused?.click();
     else if (play.textContent === "Resume") play.click();
     else if (root.classList.contains("multi"))
       document.getElementById("soloTab").click();
@@ -64,8 +80,10 @@ function menu(dx, dy, accept, back, start) {
     return;
   }
   if (!focused) return;
+  if (focused !== document.activeElement) focused.focus();
   if (start && controls.includes(play)) return play.click();
   if (accept) return focused.click();
+  if (!dx && !dy) return;
   if (dx && (focused.type === "range" || focused.tagName === "SELECT")) {
     if (focused.type === "range")
       dx > 0 ? focused.stepUp() : focused.stepDown();
@@ -78,18 +96,21 @@ function menu(dx, dy, accept, back, start) {
       focused.dispatchEvent(new Event(type, { bubbles: true }));
     return;
   }
-  function center(el) {
-    const r = el.getBoundingClientRect();
-    return [r.left + r.width / 2, r.top + r.height / 2];
-  }
-  const [x, y] = center(focused);
+  // A wide input can sit directly above two narrower buttons. Prefer the
+  // adjacent row over a distant button that happens to share its center.
+  const bounds = (el) => (el.closest("label") || el).getBoundingClientRect();
+  const from = bounds(focused);
   let nearest = focused,
     best = Infinity;
   for (const el of controls) {
-    const [u, v] = center(el);
-    const along = (u - x) * dx + (v - y) * dy;
+    const to = bounds(el);
+    const u = (to.left + to.right - from.left - from.right) / 2;
+    const v = (to.top + to.bottom - from.top - from.bottom) / 2;
+    const along = u * dx + v * dy;
     if (along < 3) continue;
-    const cost = along + Math.abs((u - x) * dy - (v - y) * dx) * 3;
+    const cross = Math.abs(u * dy - v * dx);
+    const span = dy ? from.width + to.width : from.height + to.height;
+    const cost = along + cross * 0.2 + Math.max(0, cross - span / 2) * 3;
     if (cost < best) {
       nearest = el;
       best = cost;
@@ -119,6 +140,7 @@ export function controller({
   function show(value, refresh = false) {
     if (value === using && !refresh) return;
     using = value;
+    document.documentElement.classList.toggle("padNav", value);
     footer.innerHTML = value
       ? hints
           .map(
@@ -147,6 +169,8 @@ export function controller({
   }
   const settings = document.getElementById("settings");
   const controls = document.getElementById("controlsPanel");
+  const skipButton = document.getElementById("skipFinale");
+  let lastFocus;
   return (dt, now, active, finale) => {
     if (!navigator.getGamepads) return;
     let pads;
@@ -172,6 +196,7 @@ export function controller({
           break;
         }
     if (!pad) return;
+    const connected = index === null;
     index = pad.index;
     trackController(pad);
     let mask = 0;
@@ -192,7 +217,22 @@ export function controller({
         new CustomEvent("padpreview", { detail: { mask, x, y, rx, ry } }),
       );
     }
-    if (pressed || x || y || rx || ry) show(true);
+    if (pressed || x || y || rx || ry || (connected && !active)) show(true);
+    // Keep an idle controller's next action visible across screen changes.
+    // Only measure the menu when focus is lost or the player navigates.
+    if (using && finale) {
+      if (document.activeElement !== skipButton) skipButton.focus();
+    } else if (using && !active) {
+      const current = document.activeElement;
+      if (
+        current === document.body ||
+        current.disabled ||
+        current.closest("[hidden]") ||
+        current.tagName === "DIALOG"
+      )
+        menu({ previous: lastFocus });
+      lastFocus = document.activeElement;
+    } else lastFocus = null;
     if (!mask && !held.size && !x && !y && !rx && !ry) {
       direction = "";
       if (active && !finale) move(0, 0);
@@ -236,7 +276,14 @@ export function controller({
             pressed & 512,
             pressed,
           );
-        else menu(dx, dy, pressed & 1, pressed & 2, pressed & 512);
+        else
+          menu({
+            dx,
+            dy,
+            accept: pressed & 1,
+            back: pressed & 2,
+            start: pressed & 512,
+          });
       }
       direction = dir;
       return;

@@ -51,8 +51,32 @@ try {
       },
       [buttons, axes],
     );
+  const ring = async (target) => {
+    await p.waitForSelector("html.padNav " + target);
+    assert(
+      await p.locator(target).evaluate((el) => {
+        const style = getComputedStyle(el);
+        return (
+          style.outlineStyle === "solid" && parseFloat(style.outlineWidth) >= 2
+        );
+      }),
+      target,
+    );
+  };
+  await input();
+  if (await p.isVisible("#noticeDone")) {
+    await ring("#noticeDone:focus");
+    await input([0]);
+    await input();
+  }
+  await ring("#play:focus");
+  await input([12]);
+  await input();
+  await ring("#start button:focus");
+  assert(!(await p.locator("#play:focus").count()));
   // Test diagram selection against the very same pad gameplay will read.
   await p.click("#options");
+  assert.equal(await p.locator("html.padNav").count(), 0);
   await p.click("#controlsTab");
   const device = () => p.locator("#deviceDiagram").getAttribute("data-device");
   const binding = (text) =>
@@ -77,11 +101,33 @@ try {
   assert.equal(await p.textContent("#inputReadout strong"), "Fire");
   assert.equal(await binding("Fire").locator("kbd").textContent(), "R2");
   assert.equal(await binding("Reload").locator("kbd").textContent(), "□");
+  await ring("#settings button:focus");
+  async function checkShoulders(names) {
+    for (const [i, key] of ["LB", "RB", "LT", "RT"].entries()) {
+      await input([4 + i]);
+      const part = p.locator(`#deviceDiagram [data-key="${key}"].lit`);
+      assert.equal(await part.locator("text").textContent(), names[i]);
+      // Check the hit area under the label, including mirrored right buttons.
+      assert(
+        await part.evaluate((g) => {
+          const r = g.querySelector("text").getBoundingClientRect();
+          return (
+            document
+              .elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)
+              ?.closest("[data-key]") === g
+          );
+        }),
+        key,
+      );
+    }
+  }
+  await checkShoulders(["L1", "R1", "L2", "R2"]);
   await input([], [0, 0, 0.75, 0]);
   assert.equal(await p.textContent("#inputReadout strong"), "Look");
   await p.selectOption("#padLayout", "xbox");
   assert.equal(await device(), "xbox");
   assert.equal(await binding("Reload").locator("kbd").textContent(), "X");
+  await checkShoulders(["LB", "RB", "LT", "RT"]);
   await p.selectOption("#padLayout", "auto");
   assert.equal(await device(), "ps");
   await p.evaluate(() => {
@@ -110,11 +156,21 @@ try {
   });
   const bench = await input([12]);
   assert(bench.field);
+  const activePart =
+    '#fieldKit.usingPad .kitCard.selected button[aria-pressed="true"]';
   await input();
+  await ring(activePart);
   assert.equal((await input([15])).build, 1);
   await input();
   await input([13]);
   await input();
+  await ring(activePart);
+  assert.equal(
+    await p
+      .locator(activePart)
+      .evaluate((el) => el.closest(".kitCard").dataset.slot),
+    "1",
+  );
   const changing = await input([15, 7], [0, -0.5, 0.6, 0]);
   assert.equal(changing.build, 4);
   assert(changing.elapsed > bench.elapsed);
@@ -152,6 +208,17 @@ try {
     timeout: 5000,
   });
   assert(!(await input([9])).active);
+  await input();
+  await ring("#play:focus");
+  // The compact pause layout stacks Back to lobby below Resume.
+  await input([13]);
+  await input();
+  await ring("#return:focus");
+  await input([0]);
+  await ring("#cancelExit:focus");
+  await input();
+  await input([1]);
+  await ring("#return:focus");
   await input();
   assert((await input([9])).active);
   await input([6]);

@@ -87,13 +87,19 @@ export function setupControls() {
     preview(index);
   }
   function restore() {
-    preview(selected);
+    const focused = rows.findIndex(
+      ({ button }) => button === document.activeElement,
+    );
+    preview(focused < 0 ? selected : focused);
   }
   function find(key) {
     return rows.findIndex((row) => row.keys.includes(key));
   }
 
   function show(controller) {
+    const focusIndex = rows?.findIndex(
+      ({ button }) => button === document.activeElement,
+    );
     pad = controller;
     lastInput = "";
     buttons.forEach((b, i) => {
@@ -123,6 +129,7 @@ export function setupControls() {
     });
     list.replaceChildren(...rows.map((row) => row.button));
     select(0);
+    if (focusIndex >= 0) rows[focusIndex].button.focus();
   }
 
   function onPart(event) {
@@ -205,7 +212,7 @@ export function setupControls() {
       ]) {
         diagram
           .querySelector(`[data-stick="${side}"]`)
-          .setAttribute("transform", `translate(${dx * 6} ${dy * 6})`);
+          .setAttribute("transform", `translate(${dx * 18} ${dy * 18})`);
       }
       clearTimeout(timer);
       const keys = padButtons.filter((k, i) => mask & (1 << i) && find(k) >= 0);

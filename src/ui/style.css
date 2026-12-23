@@ -2910,6 +2910,25 @@ h3:after {
 #deviceDiagram .lit { color:#ffb673; filter: drop-shadow(0 1px 4px #f473144d); }
 #deviceDiagram .lit text { fill:white; }
 #deviceDiagram :is(.lit.cap,.lit .cap) { fill:url(#litCap); stroke:#ff9c45; }
+#deviceDiagram .padDrawing {
+  color:#f5f6fa;
+  stroke-width:4;
+  stroke-linecap:round;
+}
+#deviceDiagram .padShell { fill:url(#padBody); stroke-width:7; }
+#deviceDiagram .padDrawing .unused { opacity:1; color:#bfc3cc; }
+#deviceDiagram .padDrawing [data-key] > path.direction {
+  fill:transparent;
+  stroke:none;
+  pointer-events:all;
+}
+#deviceDiagram .padDrawing [data-key].lit > path.direction {
+  fill:url(#litCap);
+  stroke:#ffa663;
+}
+#deviceDiagram .padDrawing .lit { filter:drop-shadow(0 3px 14px #f473144d); }
+#deviceDiagram .padDrawing [data-key]:not(.lit) [data-stick] text { opacity:.58; }
+#deviceDiagram[data-device="generic"] [data-key]:not(.lit) text { opacity:0; }
 #inputReadout {
   margin: 0 4%;
   display:flex;
@@ -2986,4 +3005,35 @@ h3:after {
   #inputReadout { min-height:32px; }
   .controlToolbar { margin-bottom:10px; }
   #deviceDiagram { padding-block:6px; }
+}
+
+/* Navigation is independent of the orange equipped / selected state. */
+html.padNav :is(#start, dialog, #replayNotice, #finale) :is(button,input,select,a,summary):focus,
+html.padNav #fieldKit.usingPad .kitCard.selected .kitParts button[aria-pressed="true"] {
+  outline:2px solid #ecffff !important;
+  outline-offset:2px !important;
+  box-shadow:0 0 0 2px #092331, 0 0 0 5px #47d9fe, 0 0 18px #3cd9ff85 !important;
+  scroll-margin:10px;
+  transition:none !important;
+  z-index:2;
+}
+/* Leave room for the ring inside the scrolling panel's clipping edge. */
+html.padNav #settings :is(.settingsGrid, #recordings, #controlsPanel) {
+  margin-left:-6px;
+  padding-left:6px;
+  margin-bottom:-6px;
+  padding-bottom:6px;
+}
+html.padNav #settings label:has(:is(input,select):focus) {
+  color:#adf5ff !important;
+  background-color:#58dafa12;
+  box-shadow:0 0 0 5px #58dafa12;
+}
+html.padNav #settings :is(#assignments, .settingsTabs, .deviceSwitch) button:focus {
+  outline-offset:-2px !important;
+  box-shadow:inset 0 0 0 3px #47d9fe, inset 0 0 18px #3cd9ff4d !important;
+}
+html.padNav #fieldKit.usingPad .kitCard.selected {
+  border-color:#76e5ff;
+  background-color:#082633bf;
 }

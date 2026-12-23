@@ -271,7 +271,10 @@ export function fieldKit(change, exit) {
         cycle(station, e.code === "ArrowRight" ? 1 : -1);
     },
     gamepad(dx, dy, accept, back, start, buttons) {
-      if (!pad) inputStyle(true);
+      if (!pad) {
+        inputStyle(true);
+        root.focus({ preventScroll: true });
+      }
       if (accept || back || start) return done.click();
       if (buttons & 8) return restore.click();
       if (dy) mark((station + dy + 3) % 3);
