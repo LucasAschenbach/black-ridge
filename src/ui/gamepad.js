@@ -1,3 +1,4 @@
+import { padLabel, trackController } from "./input-layout.js";
 // Standard Gamepad API layout. Keep analog look independent of frame rate.
 export function stick(x = 0, y = 0, dead = 0.16, curve = 1) {
   const length = Math.hypot(x, y);
@@ -36,7 +37,7 @@ const hints = [
   "↓ Inspect",
   "LB/RB Lean",
   "View Stats",
-  "Menu Pause",
+  "Menu Match menu",
 ];
 function menu(dx, dy, accept, back, start) {
   const dialog = document.querySelector("dialog[open]");
@@ -115,15 +116,15 @@ export function controller({
     using = false;
   const footer = document.querySelector("#start .keys"),
     original = footer.innerHTML;
-  function show(value) {
-    if (value === using) return;
+  function show(value, refresh = false) {
+    if (value === using && !refresh) return;
     using = value;
     footer.innerHTML = value
       ? hints
           .map(
             (h) =>
               "<span><kbd>" +
-              h.split(" ")[0] +
+              h.split(" ")[0].split("/").map(padLabel).join("/") +
               "</kbd>" +
               h.slice(h.indexOf(" ") + 1) +
               "</span>",
@@ -131,6 +132,9 @@ export function controller({
           .join("")
       : original;
   }
+  window.addEventListener("padlayoutchange", () => {
+    if (using) show(true, true);
+  });
   window.addEventListener("keydown", () => show(false));
   window.addEventListener("pointerdown", () => show(false));
   function release() {
@@ -141,6 +145,8 @@ export function controller({
     held.clear();
     move(0, 0);
   }
+  const settings = document.getElementById("settings");
+  const controls = document.getElementById("controlsPanel");
   return (dt, now, active, finale) => {
     if (!navigator.getGamepads) return;
     let pads;
@@ -149,7 +155,8 @@ export function controller({
     } catch {
       return;
     }
-    if (index !== null && !pads[index]) {
+    if (index !== null && pads[index]?.mapping !== "standard") {
+      trackController(null);
       release();
       if (active && using) pause();
       index = null;
@@ -166,6 +173,7 @@ export function controller({
         }
     if (!pad) return;
     index = pad.index;
+    trackController(pad);
     let mask = 0;
     for (let i = 0; i < Math.min(16, pad.buttons.length); i++) {
       const b = pad.buttons[i];
@@ -179,6 +187,11 @@ export function controller({
     }
     const [x, y] = stick(pad.axes[0], pad.axes[1]);
     const [rx, ry] = stick(pad.axes[2], pad.axes[3], 0.13, 1.7);
+    if (settings.open && !controls.hidden) {
+      window.dispatchEvent(
+        new CustomEvent("padpreview", { detail: { mask, x, y, rx, ry } }),
+      );
+    }
     if (pressed || x || y || rx || ry) show(true);
     if (!mask && !held.size && !x && !y && !rx && !ry) {
       direction = "";

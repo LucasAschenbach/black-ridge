@@ -2419,7 +2419,7 @@ h3:after {
   font-variant-numeric: tabular-nums;
   color: #ffaf65;
 }
-#settings .settingsGrid input[type="range"] {
+#settings :is(.settingsGrid, #controlsPanel) input[type="range"] {
   cursor: pointer;
   margin: 4px 0 0;
   accent-color: #ff862c;
@@ -2509,7 +2509,7 @@ h3:after {
     padding: 0 10px;
   }
 }
-#settings .settingsGrid input[type="range"] {
+#settings :is(.settingsGrid, #controlsPanel) input[type="range"] {
   appearance: none;
   height: 16px;
   background: linear-gradient(
@@ -2811,47 +2811,179 @@ h3:after {
 #boot #status { font-size: 16px; color: #e4ecf1; }
 #boot #progress { width: 100%; margin: 10px 0 0; background: #fff3; }
 #progress > div { box-shadow: 0 0 12px #ff841766; }
-#controlsPanel { min-height: 0; overflow: auto; padding-right: 5px; }
-.deviceSwitch { display: flex; width: fit-content; margin-bottom: 16px; }
+/* Input guide */
+#settings:has(#controlsPanel:not([hidden])) { width: min(1000px, 96vw); max-height: 96vh; }
+#controlsPanel { min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 2px 6px 2px 2px; }
+.controlToolbar, .deviceSwitch, #padOptions {
+  display: flex;
+  align-items: center;
+}
+.controlToolbar { gap: 12px; justify-content: space-between; margin-bottom: 16px; flex-wrap: wrap; }
 #settings .deviceSwitch button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
   margin: 0;
-  padding: 8px 18px;
+  padding: 9px 18px;
   width: auto;
   border: 1px solid #ffffff24;
-  background: #ffffff08;
-  color: #bdc9d0;
-  font: 600 16px Ridge, sans-serif;
+  background: #ffffff06;
+  color: #b6c1cb;
+  font: 600 16px/18px Ridge, sans-serif;
   letter-spacing: .065em;
+  text-transform: uppercase;
 }
+.deviceSwitch svg { width: 23px; fill: none; stroke: currentColor; stroke-width: 1.65; }
 #settings .deviceSwitch button[aria-pressed=true] {
   border-color: #ff892d;
   color: white;
-  background: #ff892d24;
+  background: linear-gradient(0deg,#ff892d30,#ff892d12);
+  box-shadow: inset 0 -2px var(--accent);
 }
-.controlLayout {
-  display: grid;
-  grid-template-columns: 1.12fr 1fr;
-  gap: 32px;
-}
-#deviceDiagram {
-  background: radial-gradient(ellipse,#34435066,transparent),#060a0e73;
-  padding: 10px;
-  margin-bottom: 20px;
-}
-#deviceDiagram svg { display: block; width: 100%; fill: #151c21; stroke: #64727c; }
-#deviceDiagram rect { fill: #28323b; }
-#deviceDiagram [data-key=""] { opacity: .38; }
-#deviceDiagram text { text-anchor: middle; font: 600 15px Ridge, sans-serif; fill: white; stroke: none; }
-#deviceDiagram .lit rect { fill: #994611; stroke: #ff9749; }
-#assignments { margin: 0; font-size: 16px; }
-#assignments div {
+.deviceSwitch button[aria-pressed=true] svg, #settings .deviceSwitch button:hover { color: #ffa55c; }
+#padOptions { gap: 14px; }
+#padStatus {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  padding: 3px 4px;
-  border-bottom: 1px solid #ffffff14;
+  gap: 8px;
+  color: #c1ccd3;
+  font: 15px "Ridge Standings", Ridge, sans-serif;
+  letter-spacing: .03em;
 }
-#assignments div:hover { background:#ff8a281a; color:var(--accent); }
-#assignments dd { margin: 0; display: flex; gap: 4px; }
-#assignments kbd { font: 600 14px/18px Ridge, sans-serif; padding: 0 5px; border: 1px solid #84929b80; border-radius: 3px; }
-@media(max-width:680px) { .controlLayout { grid-template-columns: 1fr; gap: 12px; } }
+#padStatus:before { content:""; width:6px; height:6px; background:#919aa4; border-radius:50%; }
+#padStatus[data-connected=true]:before { background:#80efd4; box-shadow:0 0 7px #80efd488; }
+.controlLayout {
+  display: grid;
+  grid-template-columns: minmax(0,1.9fr) minmax(265px,1fr);
+  gap: clamp(16px,2.4vw,36px);
+}
+.controlPreview {
+  display: grid;
+  grid-template-rows: 1fr auto;
+  gap: 20px;
+}
+#deviceStage {
+  display: grid;
+  grid-template-rows: 1fr auto;
+  background: radial-gradient(ellipse at 48% 42%,#252b34a1,transparent 71%), #0b0e13;
+  border: 1px solid #c8d6e524;
+  position: relative;
+}
+#deviceStage:before {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  pointer-events: none;
+  background:
+    linear-gradient(#acb8c5,#acb8c5) left top/11px 1px,
+    linear-gradient(#acb8c5,#acb8c5) left top/1px 11px,
+    linear-gradient(#acb8c5,#acb8c5) right bottom/11px 1px,
+    linear-gradient(#acb8c5,#acb8c5) right bottom/1px 11px;
+  background-repeat:no-repeat;
+}
+#deviceDiagram { display:grid; place-items:center; padding:12px 3.5%; user-select:none; }
+#deviceDiagram svg {
+  display:block;
+  width:100%;
+  height:clamp(195px,32vh,314px);
+  fill:none;
+  color:#e7edf3;
+  stroke:currentColor;
+  stroke-width:1.35;
+  stroke-linejoin:round;
+}
+#deviceDiagram .shell { stroke-width:2.2; fill:url(#case); }
+#deviceDiagram [data-key] > path:not(.cap,.shell) { pointer-events:none; }
+#deviceDiagram .socket { stroke:#596069; fill:url(#cap); }
+#deviceDiagram .cap { fill:url(#cap); }
+#deviceDiagram .unused { color:#77838e; opacity:.65; }
+#deviceDiagram text {
+  text-anchor:middle;
+  dominant-baseline:central;
+  font-family:Arial,sans-serif;
+  font-weight:600;
+  stroke:none;
+  fill:currentColor;
+}
+#deviceDiagram [data-key]:not(.unused) { cursor:pointer; }
+#deviceDiagram .lit { color:#ffb673; filter: drop-shadow(0 1px 4px #f473144d); }
+#deviceDiagram .lit text { fill:white; }
+#deviceDiagram :is(.lit.cap,.lit .cap) { fill:url(#litCap); stroke:#ff9c45; }
+#inputReadout {
+  margin: 0 4%;
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  min-height:44px;
+  border-top:1px solid #ffffff26;
+  letter-spacing:.08em;
+  text-transform:uppercase;
+  font:600 16px Ridge, sans-serif;
+}
+#inputReadout strong { color:#ffa052; margin:0; font:700 21px/1 Ridge,sans-serif; }
+#inputReadout span { font-family:Arial,sans-serif; font-size:12px; }
+#padSettings, #mouseSettings { display:grid; grid-template-columns:1fr 1fr; gap:22px; }
+#settings #controlsPanel label:has(input) {
+  font: 17px "Ridge Standings", Ridge, sans-serif;
+  margin:0;
+  color:#e1e6e9;
+}
+#settings #controlsPanel input[type=range] { margin: 7px 0 0; }
+#assignments { display:grid; grid-template-rows:repeat(15,1fr); }
+#settings #assignments button {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:5px;
+  min-height:clamp(24px,3.54vh,33px);
+  padding:2px 8px 2px 11px;
+  margin:0;
+  border:0;
+  border-bottom:1px solid #ffffff16;
+  background:none;
+  color:#dee5e9;
+  font:400 16px/1.1 "Ridge Standings", Ridge, sans-serif;
+  text-transform:none;
+  letter-spacing:.03em;
+  text-align:left;
+}
+#settings #assignments button.lit {
+  background:linear-gradient(90deg, #ff882d25, #ff882d07);
+  box-shadow:inset 2px 0 var(--accent);
+  color:#ffab66;
+}
+#assignments button span:last-child { display:flex; gap:4px; }
+#assignments kbd {
+  background:#ffffff06;
+  color:#f1f4f6;
+  font:600 11px/17px Arial,sans-serif;
+  letter-spacing:0;
+  border:1px solid #798691a6;
+  border-radius:3px;
+  text-align:center;
+  min-width:21px;
+  margin:0;
+  padding:0 5px;
+}
+#assignments kbd.symbol, #inputReadout .symbol {
+  font:700 15px/17px Arial,sans-serif;
+}
+#assignments .lit kbd { border-color:#ff943e; background:#ff8a2c20; }
+#settings #controlsPanel button:focus-visible { outline:1px solid white; outline-offset:-1px; }
+@media (max-width:740px) {
+  .controlLayout { grid-template-columns:1fr; gap:16px; }
+  .controlPreview { gap:14px; }
+  .deviceSwitch { width:100%; }
+  #settings .deviceSwitch button { padding:8px; flex:auto; font-size:14px; gap:6px; }
+  #padOptions { width:100%; justify-content:space-between; }
+  #deviceDiagram svg { height: min(45vw,220px); }
+  #settings #assignments button { min-height:32px; }
+}
+@media (max-height:700px) {
+  .controlPreview { gap:10px; }
+  #settings #assignments button { padding-block: 1px; min-height:22px; }
+  #inputReadout { min-height:32px; }
+  .controlToolbar { margin-bottom:10px; }
+  #deviceDiagram { padding-block:6px; }
+}

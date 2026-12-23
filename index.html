@@ -331,13 +331,33 @@
           </section>
         </div>
         <section id="controlsPanel" hidden aria-label="Controls">
-          <div class="deviceSwitch" role="group" aria-label="Input device">
-            <button type="button" aria-pressed="true" aria-controls="mouseSettings">Keyboard &amp; mouse</button>
-            <button type="button" aria-pressed="false" aria-controls="padSettings">Controller</button>
+          <div class="controlToolbar">
+            <div class="deviceSwitch" role="group" aria-label="Input device">
+              <button type="button" aria-pressed="true" aria-controls="mouseSettings">
+                <svg viewBox="0 0 24 18" aria-hidden="true"><rect x="1" y="2" width="22" height="14" rx="2"/><path stroke-dasharray="2 2" d="M3 6h18M3 9h18"/><path d="M7 12h10"/></svg>
+                Keyboard &amp; mouse
+              </button>
+              <button type="button" aria-pressed="false" aria-controls="padSettings">
+                <svg viewBox="0 0 24 18" aria-hidden="true"><path d="M7 3h10q4 0 5 9t-6 0H8q-7 9-6 0T7 3Z M5 8h5M7.5 5.5v5M15 9h2M18 7h2"/></svg>
+                Controller
+              </button>
+            </div>
+            <div id="padOptions" hidden>
+              <span id="padStatus" role="status"></span>
+              <select id="padLayout" aria-label="Controller layout">
+                <option value="auto">Auto</option>
+                <option value="xbox">Xbox</option>
+                <option value="ps">PlayStation</option>
+                <option value="generic">Generic</option>
+              </select>
+            </div>
           </div>
           <div class="controlLayout">
-            <div>
-              <div id="deviceDiagram" aria-hidden="true"></div>
+            <div class="controlPreview">
+              <div id="deviceStage">
+                <div id="deviceDiagram" aria-hidden="true"></div>
+                <div id="inputReadout"><strong></strong><span></span></div>
+              </div>
               <div id="mouseSettings">
             <label
               >Mouse sensitivity <output id="sensValue"></output
@@ -363,7 +383,7 @@
                 </label>
               </div>
             </div>
-            <dl id="assignments"></dl>
+            <div id="assignments" role="group" aria-label="Control bindings"></div>
           </div>
         </section>
         <section id="recordings" aria-label="Replays" hidden>

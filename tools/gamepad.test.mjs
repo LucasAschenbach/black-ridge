@@ -51,6 +51,51 @@ try {
       },
       [buttons, axes],
     );
+  // Test diagram selection against the very same pad gameplay will read.
+  await p.click("#options");
+  await p.click("#controlsTab");
+  const device = () => p.locator("#deviceDiagram").getAttribute("data-device");
+  const binding = (text) =>
+    p.locator("#assignments button").filter({ hasText: text });
+  await input();
+  assert.equal(await device(), "generic");
+  await p.click('[aria-controls="mouseSettings"]');
+  await binding("Swap weapon").hover();
+  assert.equal(await p.locator("#deviceDiagram .lit").count(), 3);
+  await p.click('#deviceDiagram [data-key="R"]');
+  assert.equal(await binding("Reload").getAttribute("aria-pressed"), "true");
+  await p.keyboard.press("z");
+  assert.equal(await p.textContent("#inputReadout strong"), "Toggle prone");
+  await p.click('[aria-controls="padSettings"]');
+  await p.evaluate(
+    () =>
+      (window.pad.id =
+        "Wireless Controller (STANDARD GAMEPAD Vendor: 054c Product: 0ce6)"),
+  );
+  await input([7]);
+  assert.equal(await device(), "ps");
+  assert.equal(await p.textContent("#inputReadout strong"), "Fire");
+  assert.equal(await binding("Fire").locator("kbd").textContent(), "R2");
+  assert.equal(await binding("Reload").locator("kbd").textContent(), "□");
+  await input([], [0, 0, 0.75, 0]);
+  assert.equal(await p.textContent("#inputReadout strong"), "Look");
+  await p.selectOption("#padLayout", "xbox");
+  assert.equal(await device(), "xbox");
+  assert.equal(await binding("Reload").locator("kbd").textContent(), "X");
+  await p.selectOption("#padLayout", "auto");
+  assert.equal(await device(), "ps");
+  await p.evaluate(() => {
+    window.savedPad = window.pad;
+    window.pad = null;
+  });
+  await p.waitForSelector('[data-device="generic"]');
+  await p.evaluate(() => {
+    window.pad = window.savedPad;
+    window.pad.id = "Xbox Wireless Controller";
+  });
+  await input();
+  assert.equal(await device(), "xbox");
+  await p.click("#settings .settingsActions button");
   await input([12]);
   assert(await p.evaluate(() => document.activeElement !== document.body));
   await input();

@@ -1,3 +1,4 @@
+import { padLabel } from "./input-layout.js";
 import { Vector3, MathUtils } from "three";
 import {
   choices,
@@ -97,8 +98,8 @@ export function fieldKit(change, exit) {
   function inputStyle(isPad) {
     pad = isPad;
     root.classList.toggle("usingPad", pad);
-    done.querySelector("kbd").textContent = pad ? "A" : "B";
-    restore.querySelector("kbd").textContent = pad ? "Y" : "R";
+    done.querySelector("kbd").textContent = pad ? padLabel("A") : "B";
+    restore.querySelector("kbd").textContent = pad ? padLabel("Y") : "R";
     el(".kitHint").textContent = pad
       ? "D-pad   Choose parts"
       : "1  2  3   Cycle parts";

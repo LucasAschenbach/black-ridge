@@ -1,4 +1,13 @@
-// Each row links a game action to both diagrams. Input switching remains automatic.
+import { desktop, gamepad } from "./device-art.js";
+import {
+  chooseLayout,
+  connectedFamily,
+  layout,
+  padButtons,
+  padLabel,
+  preferenceName,
+} from "./input-layout.js";
+
 const bindings = [
   ["Move", "W A S D", "LS"],
   ["Look", "Mouse", "RS"],
@@ -16,69 +25,194 @@ const bindings = [
   ["Map & stats", "Tab", "View"],
   ["Match menu", "Esc", "Menu"],
 ];
-function key(label, x, y, w = 30, h = 30, radius = 4) {
-  return `<g data-key="${label}"><rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${radius}"/>
-    <text x="${x+w/2}" y="${y+h/2+5}">${label}</text></g>`;
-}
-function keyboard() {
-  const keys = [
-    ["Esc", "1", "2", "", "", "", "", "", ""],
-    ["Tab", "Q", "W", "E", "R", "", "", "", "I"],
-    ["", "A", "S", "D", "", "", "", ""],
-    ["Shift", "Z", "", "C", "", "B", "", ""],
-    ["Ctrl", "", "Space"],
-  ];
-  let svg = "";
-  keys.forEach((row, i) => {
-    let x = 5;
-    for (const label of row) {
-      const w = label === "Space" ? 153 : label === "Shift" ? 55 :
-        label === "Ctrl" ? 43 : label === "Tab" ? 36 :
-        i === 2 && x === 5 ? 44 : 22;
-      svg += key(label, x, 20 + i * 35, w);
-      x += w + 5;
-    }
-  });
-  return svg + `<path d="M265 67 Q265 22 310 22 Q355 22 355 67 V127 Q355 184 310 184 Q265 184 265 127Z"/>
-    ${key("LMB",271,44,37,41,9)}${key("RMB",312,44,37,41,9)}
-    ${key("Wheel",284,91,52,24,7)}${key("Mouse",282,133,56,28,12)}`;
-}
-function gamepad() {
-  return `<path d="M94 41 Q52 38 40 77 L17 169 Q15 199 43 198 Q59 198 88 159 L272 159 Q301 198 317 198 Q345 199 343 169 L320 77 Q308 38 266 41Z"/>
-    ${key("LT",66,5,50,24,8)}${key("RT",244,5,50,24,8)}
-    ${key("LB",60,33,62,22,6)}${key("RB",238,33,62,22,6)}
-    ${key("View",134,68,42,21,10)}${key("Menu",184,68,42,21,10)}
-    ${key("LS",62,66,47,47,24)}${key("L3",68,119,35,20,8)}
-    ${key("RS",193,99,47,47,24)}${key("R3",246,132,34,20,8)}
-    ${key("↑",128,100,24,24)}${key("↓",128,127,24,24)}
-    ${key("X",243,78,25,25,13)}${key("B",293,78,25,25,13)}
-    ${key("Y",268,54,25,25,13)}${key("A",268,102,25,25,13)}`;
-}
+const names = { xbox: "Xbox", ps: "PlayStation", generic: "Generic" };
+const $ = (id) => document.getElementById(id);
+
 export function setupControls() {
   const buttons = document.querySelectorAll(".deviceSwitch button");
-  const diagram = document.getElementById("deviceDiagram");
-  const list = document.getElementById("assignments");
-  function show(device) {
-    buttons.forEach((b, i) => {
-      b.setAttribute("aria-pressed", String(i === device));
-      document.getElementById(b.getAttribute("aria-controls")).hidden = i !== device;
+  const diagram = $("deviceDiagram"),
+    list = $("assignments");
+  const status = $("padStatus"),
+    selector = $("padLayout");
+  const readout = $("inputReadout");
+  let pad = false,
+    picked = false,
+    selected = 0,
+    rows,
+    parts;
+  let previous = "",
+    lastInput = "",
+    timer;
+  const label = (key) => (pad ? padLabel(key) : key);
+  const symbol = (key) => /[×○□△↑↓]/.test(label(key));
+
+  function highlight(index, keys = rows[index].keys) {
+    const signature = index + ":" + keys.join();
+    if (signature === previous) return;
+    previous = signature;
+    for (const part of parts)
+      part.el.classList.toggle(
+        "lit",
+        part.keys.some((k) => keys.includes(k)),
+      );
+    rows.forEach(({ button, keys: group }, i) => {
+      button.classList.toggle(
+        "lit",
+        group.some((k) => keys.includes(k)),
+      );
+      button.setAttribute("aria-pressed", String(i === selected));
     });
-    diagram.innerHTML = `<svg viewBox="0 0 360 205">${device ? gamepad() : keyboard()}</svg>`;
-    list.replaceChildren();
-    for (const [action, keyboardKeys, padKeys] of bindings) {
-      const row = document.createElement("div");
-      const labels = (device ? padKeys : keyboardKeys).split(" ");
-      row.innerHTML = `<dt>${action}</dt><dd>${labels.map(k => "<kbd>"+k+"</kbd>").join("")}</dd>`;
-      row.onmouseenter = () => highlight(labels);
-      list.append(row);
+    for (const side of ["L", "R"]) {
+      const stick = diagram.querySelector(`[data-stick="${side}"] text`);
+      if (stick)
+        stick.textContent = keys.includes(side + "3") ? side + "3" : side + "S";
     }
-    function highlight(labels) {
-      for (const g of diagram.querySelectorAll("g"))
-        g.classList.toggle("lit", labels.includes(g.dataset.key));
-    }
-    list.onmouseleave = () => highlight(device ? ["LS","RS"] : ["W","A","S","D"]);
-    list.onmouseleave();
+    readout.firstElementChild.textContent = rows[index].action;
+    readout.lastElementChild.classList.toggle(
+      "symbol",
+      symbol(rows[index].keys[0]),
+    );
+    readout.lastElementChild.textContent = rows[index].keys
+      .map(label)
+      .join("  /  ");
   }
-  buttons.forEach((button, i) => button.onclick = () => show(i));
-  show(0);
+
+  function preview(index, keys) {
+    clearTimeout(timer);
+    highlight(index, keys);
+  }
+  function select(index) {
+    selected = index;
+    previous = "";
+    preview(index);
+  }
+  function restore() {
+    preview(selected);
+  }
+  function find(key) {
+    return rows.findIndex((row) => row.keys.includes(key));
+  }
+
+  function show(controller) {
+    pad = controller;
+    lastInput = "";
+    buttons.forEach((b, i) => {
+      const current = i === Number(pad);
+      b.setAttribute("aria-pressed", String(current));
+      $(b.getAttribute("aria-controls")).hidden = !current;
+    });
+    $("padOptions").hidden = !pad;
+    diagram.dataset.device = pad ? layout() : "keyboard";
+    diagram.innerHTML = pad ? gamepad(layout()) : desktop();
+    parts = Array.from(diagram.querySelectorAll("[data-key]"), (el) => {
+      const keys = el.dataset.key.split(" ");
+      if (!bindings.some((b) => b[pad ? 2 : 1].split(" ").includes(keys[0]))) {
+        el.classList.add("unused");
+      }
+      return { el, keys };
+    });
+    rows = bindings.map(([action, kb, controller], index) => {
+      const keys = (pad ? controller : kb).split(" ");
+      const button = document.createElement("button");
+      button.type = "button";
+      button.innerHTML = `<span>${action}</span><span>${keys.map((k) => `<kbd class="${symbol(k) ? "symbol" : ""}">${label(k)}</kbd>`).join("")}</span>`;
+      button.onpointerenter = button.onfocus = () => preview(index);
+      button.onblur = restore;
+      button.onclick = () => select(index);
+      return { action, button, keys };
+    });
+    list.replaceChildren(...rows.map((row) => row.button));
+    select(0);
+  }
+
+  function onPart(event) {
+    const key =
+      event.target.dataset.press ||
+      event.target.closest("[data-key]")?.dataset.key;
+    if (!key) return restore();
+    const keys = key.split(" ");
+    const index = find(keys[0]);
+    if (index < 0) return restore();
+    if (event.type === "click") select(index);
+    else preview(index, [keys[0]]);
+  }
+  diagram.onpointerover = diagram.onclick = onPart;
+  diagram.onpointerleave = list.onpointerleave = restore;
+  buttons.forEach(
+    (button, i) =>
+      (button.onclick = () => {
+        picked = true;
+        show(i === 1);
+      }),
+  );
+
+  function refresh() {
+    const family = connectedFamily();
+    selector.value = preferenceName();
+    status.dataset.connected = String(!!family);
+    status.textContent = family
+      ? names[family] + " connected"
+      : navigator.getGamepads
+        ? "Press a controller button to connect"
+        : "Controller input unavailable";
+    if (!picked || pad) show(picked ? pad : !!family);
+  }
+  selector.onchange = () => chooseLayout(selector.value);
+  window.addEventListener("padlayoutchange", refresh);
+  refresh();
+
+  // Preview input without consuming keyboard navigation or changing bindings.
+  const visible = () => $("settings").open && !$("controlsPanel").hidden;
+  function pulse(keys) {
+    const index = find(keys[0]);
+    if (index < 0) return;
+    preview(index, keys);
+    timer = setTimeout(restore, 650);
+  }
+  window.addEventListener("keydown", (e) => {
+    if (!visible() || pad || e.metaKey || e.altKey) return;
+    const key =
+      e.key?.toLowerCase() === "z"
+        ? "Z"
+        : e.code
+            .replace(/^(Digit|Key)/, "")
+            .replace(/^Control(Left|Right)$/, "Ctrl")
+            .replace(/^Shift(Left|Right)$/, "Shift")
+            .replace(/^Escape$/, "Esc");
+    pulse([key]);
+  });
+  diagram.addEventListener("pointerdown", (e) => {
+    if (!pad && e.button === 2) pulse(["RMB"]);
+  });
+  diagram.oncontextmenu = (e) => e.preventDefault();
+  diagram.addEventListener(
+    "wheel",
+    () => {
+      if (!pad) pulse(["Wheel"]);
+    },
+    { passive: true },
+  );
+  window.addEventListener(
+    "padpreview",
+    ({ detail: { mask, x, y, rx, ry } }) => {
+      if (!pad) return;
+      const signature = [mask, x, y, rx, ry].join();
+      if (signature === lastInput) return;
+      lastInput = signature;
+      for (const [side, dx, dy] of [
+        ["L", x, y],
+        ["R", rx, ry],
+      ]) {
+        diagram
+          .querySelector(`[data-stick="${side}"]`)
+          .setAttribute("transform", `translate(${dx * 6} ${dy * 6})`);
+      }
+      clearTimeout(timer);
+      const keys = padButtons.filter((k, i) => mask & (1 << i) && find(k) >= 0);
+      if (x || y) keys.push("LS");
+      if (rx || ry) keys.push("RS");
+      if (keys.length) preview(find(keys[0]), keys);
+      else timer = setTimeout(restore, 350);
+    },
+  );
 }
