@@ -724,3 +724,58 @@ test("all covered cars support standing and prone with server reconciliation", (
     assert.deepEqual(predicted.eye,a.player.eye);
   }
 });
+
+test("free for all has unique sides, independent scores and safe respawns", () => {
+  const sim = new Simulation({ mode: "ffa", duration: 60, limit: 2, difficulty: 1 });
+  const a = sim.join(0);
+  sim.join(1);
+  const b = sim.join(2); // Would be allied with a in a team mode.
+  assert.equal(new Set(sim.actors.map(p => p.team)).size, 8);
+  assert.equal(new Set(sim.actors.map(({p}) => p.x + "," + p.z)).size, 8);
+  for (const {p} of sim.actors) assert(open(p.x, p.z, .55));
+  sim.game.tick(3);
+  sim.hurt(b, a, 200);
+  assert.deepEqual(sim.game.scores, [0,0,1,0,0,0,0,0]);
+  a.round++;
+  sim.deploy(a);
+  assert(open(a.p.x, a.p.z, .55));
+  sim.hurt(b, a, 200);
+  assert.equal(a.hp, 100);
+  sim.game.tick(3);
+  sim.hurt(b, a, 200);
+  const {game} = sim.snapshot();
+  assert.equal(game.mode, "ffa");
+  assert.equal(game.scores[b.idx], 2);
+  assert(game.finished);
+});
+
+test("domination replicates captures, freezes contests and keeps unattended flags", () => {
+  const sim = new Simulation({ mode: "domination", duration: 60, limit: 4, difficulty: 1 });
+  const a = sim.join(0), b = sim.join(1);
+  const {game} = sim;
+  const [west, center] = game.points;
+  Object.assign(a.p, west);
+  game.tick(2, [a]);
+  const early = sim.snapshot().game;
+  assert.equal(early.points[0].progress, 2);
+  Object.assign(b.p, west);
+  game.tick(1, [a,b]);
+  assert(west.contested);
+  assert.equal(west.progress, 2);
+  Object.assign(b.p, center);
+  game.tick(3, [a,b]);
+  assert.deepEqual(game.points.map(p => p.owner), [0,1,-1]);
+  assert.deepEqual(game.scores, [1,1]);
+  assert.equal(early.points[0].owner, -1);
+  game.tick(3, []);
+  assert.deepEqual(game.scores, [2,2]);
+  Object.assign(a.p, center);
+  game.tick(3, [a,b]);
+  assert.deepEqual(game.scores, [3,2]);
+  b.hp = 0;
+  game.tick(10, [a,b]);
+  assert.equal(center.owner, 0);
+  assert.deepEqual(game.scores, [4,2]);
+  assert(game.finished);
+  assert.equal(game.seconds, 15);
+});

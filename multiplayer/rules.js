@@ -1,7 +1,16 @@
 export const modes = {
-  hardpoint: { label: "Hardpoint", limits: [30, 75, 150, 250] },
   tdm: { label: "Team deathmatch", limits: [5, 15, 30, 50] },
+  domination: { label: "Domination", limits: [50, 100, 150, 200] },
+  hardpoint: { label: "Hardpoint", limits: [30, 75, 150, 250] },
+  ffa: { label: "Free For All", limits: [5, 10, 20, 30] },
 };
+export function needsOpponent(settings, members) {
+  if (settings.fill) return false;
+  const online = members.filter((m) => m.online);
+  return settings.mode === "ffa"
+    ? online.length < 2
+    : [0, 1].some((team) => !online.some((m) => m.team === team));
+}
 export const defaults = {
   mode: "hardpoint",
   duration: 300,

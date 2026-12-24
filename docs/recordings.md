@@ -52,6 +52,22 @@ Client us is monotonic microseconds since capture began. Solo tick counts actual
 
 BRG1 begins with a little-endian uint32 byte count and a UTF-8 JSON header with metadata, geometry and checkpoint sizes. Each gzip checkpoint contains a length-prefixed JSON column directory and typed little-endian data. Nullable columns have one validity byte per row. String columns use per-checkpoint dictionaries. New scalar fields and streams are additive. Bump component versions in `recording/schema.js` for semantic changes and the codec version for incompatible layouts. Set VITE_BUILD_ID and server BUILD_ID to the same release identifier for experiments.
 
+## Objective fields in BRG1
+
+New archives keep `meta.schema = 1` and set `meta.objective = 2`. Treat a missing objective version as version 1. Use `meta.mode` to interpret each `game` row. The `seconds` field measures elapsed match time, even when recording starts mid-match.
+
+| Mode | Fields |
+| --- | --- |
+| `domination` | `score0`, `score1` and three flag groups. For each prefix `flag0`, `flag1`, `flag2` (A, B, C), append `Zone` for the index in `map.zones`, `Owner` and `Capturing` for team IDs (−1 means none), `Progress` for accumulated capture seconds and `Contested` for 0 or 1. |
+| `ffa` | `score0` through `score7`. Look up a player's score with `game["score" + actor.team]`. The solo player has ID −1 and score slot 0. |
+| `hardpoint` | `score0`, `score1`, `zone`, `owner` and `remaining` in seconds. |
+| `tdm` | `score0` and `score1`. |
+| `elimination` | No `game` rows. |
+
+For Domination, divide `flag0Progress` by `meta.captureSeconds` for the fraction captured at A. Progress can decay or freeze. The legacy `flag0` through `flag2` values still encode the owner or 2 during a contest. Older archives with only those values cannot recover the underlying owner during a contest or the capture progress.
+
+The `events` stream records an initial `objective` event per flag and another whenever ownership, capturing team or contest status changes. These events carry `flag`, `zone`, `owner`, `capturing`, `progress` and `contested`. Read continuous progress from `game`. Neither deathmatch mode emits zone events.
+
 ## Checks
 
 Run `npm run verify`. With a Vite preview configured with the upload URL on port 4187, `node recording/settings.test.mjs` checks both upload paths using a simulated receiver. With Vite running, `npm run test:recording` checks the worker and the solo browser flow. With the multiplayer server also running, use `node recording/transport.test.mjs` and `TEST_ONLINE=1 node recording/browser.test.mjs`.

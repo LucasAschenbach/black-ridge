@@ -3,7 +3,8 @@ import { mkdir, writeFile, rename } from "node:fs/promises";
 import { join } from "node:path";
 import { compress, archive } from "./codec.js";
 import {
-  versions,
+  recordingMeta,
+  recordingMode,
   body,
   entity,
   decision,
@@ -53,7 +54,7 @@ export class MatchCapture {
     const time = { tick: frame.tick, us: Math.round((frame.tick * 1e6) / 60) };
     this.duration = frame.game.duration;
     this.limit = frame.game.limit;
-    this.mode = frame.game.tdm ? "tdm" : "hardpoint";
+    this.mode = recordingMode(frame.game);
     this.world(
       time,
       objective(frame.game),
@@ -90,12 +91,11 @@ export class MatchCapture {
     const streams = this.streams;
     this.streams = {};
     const meta = {
-      ...versions,
+      ...recordingMeta(this.mode),
       session: this.session.id,
       id: randomUUID(),
       part: this.index++,
       mapHash,
-      mode: this.mode,
       difficulty: this.session.difficulty,
       duration: this.duration,
       limit: this.limit,

@@ -6,6 +6,7 @@ import {
   gunshot,
   zones,
   hardpoint,
+  teamDeathmatch,
   clearPath,
   orders,
   resetBot,
@@ -337,4 +338,35 @@ test("a second loss warns approaching teammates after a delay", () => {
   orders(game, actors, open);
   assert.equal(actors[0].route.danger.length, 2);
   assert.equal(actors[1].route, near);
+});
+
+test("deathmatch scores enemy kills once, ignores zone time and ends at the limit", () => {
+  const match = teamDeathmatch({ limit: 2 });
+  const [a, b, enemy] = [0, 0, 1].map((team, idx) => ({ team, idx, hp: 100, p: zones[0] }));
+  resetStats([a, b, enemy]);
+  match.tick(65, [a, b]);
+  assert.equal(match.inside(a.p), false);
+  assert.equal(match.owner, -1);
+  assert.equal(damage(a, b, 100, 65, match), 0);
+  enemy.hp -= damage(a, enemy, 90, 65, match);
+  assert.deepEqual(match.scores, [0, 0]);
+  enemy.hp -= damage(b, enemy, 20, 66, match);
+  assert.equal(damage(b, enemy, 20, 66, match), 0);
+  assert.deepEqual(match.scores, [1, 0]);
+  assert.equal(a.stats.assists, 1);
+  enemy.hp = 100;
+  enemy.hp -= damage(a, enemy, 100, 70, match);
+  assert.equal(match.finished, true);
+  assert.equal(match.score(0), 2);
+});
+
+test("deathmatch ends on time with either team leading or tied", () => {
+  for (const team of [0, 1, null]) {
+    const game = teamDeathmatch({ duration: 60 });
+    if (team !== null) game.scores[team]++;
+    game.tick(61);
+    assert.equal(game.seconds, 60);
+    assert.equal(game.finished, true);
+    assert.deepEqual(game.scores, [Number(team === 0), Number(team === 1)]);
+  }
 });

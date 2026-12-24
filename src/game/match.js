@@ -32,6 +32,7 @@ export function hardpoint({
   period = 60,
 } = {}) {
   const game = {
+    mode: "hardpoint",
     duration,
     limit,
     seconds: 0,
@@ -89,6 +90,134 @@ export function hardpoint({
   game.score = (team) => Math.floor(game.scores[team] + 1e-7);
   return game;
 }
+// Deathmatches share the clock. Only lethal hits advance the score.
+export function teamDeathmatch({ duration = 300, limit = 30 } = {}) {
+  const game = hardpoint({ duration, limit });
+  game.mode = "tdm";
+  game.tdm = true;
+  game.inside = () => false;
+  game.changed = false;
+  game.tick = (dt) => {
+    if (game.finished) return;
+    game.seconds = Math.min(duration, game.seconds + dt);
+    game.finished = game.seconds >= duration - 1e-7;
+  };
+  return game;
+}
+
+const soloStarts = [
+  [0, 19], [6, -17], [-26, 10], [20, -14],
+  [-12, 3], [21, 4], [-26, -10], [-18, 18],
+  [-6, -14], [14, 0], [5, 14], [-12, -4],
+];
+export function individualSpawn(id, round, actors) {
+  // Spread the initial seats, then respawn away from live opponents.
+  let best = -1, point;
+  for (let i = 0; i < soloStarts.length; i++) {
+    const [x, z] = soloStarts[(id + round + i) % soloStarts.length];
+    if (!round) return { x, z };
+    let nearest = Infinity;
+    for (const a of actors)
+      if (a.team !== id && a.hp > 0)
+        nearest = Math.min(nearest, Math.hypot(x - a.p.x, z - a.p.z));
+    if (nearest > best) {
+      best = nearest;
+      point = { x, z };
+    }
+  }
+  return point;
+}
+
+export function freeForAll({ duration = 300, limit = 20 } = {}) {
+  const game = teamDeathmatch({ duration, limit });
+  game.mode = "ffa";
+  game.tdm = false;
+  game.scores = Array(8).fill(0);
+  game.losses = game.scores.map(() => []);
+  return game;
+}
+
+// Scores in the renderer are relative to the viewer. FFA compares the
+// viewer with the best other player, including when several players tie.
+export function rivalScore(game, self = 0) {
+  if (game.mode !== "ffa") return Math.floor(game.scores[self ^ 1] + 1e-7);
+  let best = 0;
+  for (let i = 0; i < game.scores.length; i++)
+    if (i !== self) best = Math.max(best, game.scores[i]);
+  return best;
+}
+
+export const dominationZones = [zones[3], zones[0], zones[4]];
+export const captureSeconds = 3;
+export function domination({ duration = 300, limit = 150 } = {}) {
+  const game = hardpoint({ duration, limit });
+  game.mode = "domination";
+  game.points = dominationZones.map((zone) => ({
+    ...zone, owner: -1, capturing: -1, progress: 0, contested: false,
+  }));
+  game.inside = (p) => game.points.some((zone) => inZone(p, zone, game.radius));
+  // A point stays owned after players leave. Contest freezes the capture
+  // and scoring. Score both sides together every three seconds.
+  let nextScore = 3;
+  game.tick = (dt, actors) => {
+    game.changed = false;
+    while (!game.finished && dt > 1e-8) {
+      const step = Math.min(dt, nextScore - game.seconds, duration - game.seconds);
+      for (const point of game.points) {
+        let sides = 0;
+        for (const actor of actors)
+          if (actor.hp > 0 && inZone(actor.p, point, game.radius))
+            sides |= 1 << actor.team;
+        point.contested = sides === 3;
+        if (point.contested) continue;
+        const team = sides - 1;
+        if (team < 0 || team === point.owner) {
+          point.progress = Math.max(0, point.progress - step);
+          if (!point.progress) point.capturing = -1;
+        } else {
+          if (point.capturing !== team) point.progress = 0;
+          point.capturing = team;
+          point.progress += step;
+          if (point.progress >= captureSeconds - 1e-7) {
+            point.owner = team;
+            point.capturing = -1;
+            point.progress = 0;
+            game.changed = true;
+          }
+        }
+      }
+      game.seconds += step;
+      dt -= step;
+      if (game.seconds >= nextScore - 1e-7) {
+        for (const { owner, contested } of game.points)
+          if (owner >= 0 && !contested && game.scores[owner] < limit)
+            game.scores[owner]++;
+        nextScore += 3;
+      }
+      game.finished = game.seconds >= duration - 1e-7 || Math.max(...game.scores) >= limit;
+    }
+  };
+  return game;
+}
+
+export function createMatch(settings) {
+  switch (settings.mode) {
+    case "tdm": return teamDeathmatch(settings);
+    case "ffa": return freeForAll(settings);
+    case "domination": return domination(settings);
+    default: return hardpoint(settings);
+  }
+}
+export function inZone(p, zone, radius) {
+  return Math.hypot(p.x - zone.x, p.z - zone.z) <= radius;
+}
+export function defending(game, actor) {
+  if (actor.hp <= 0) return false;
+  if (!game.points) return game.owner === actor.team && game.inside(actor.p);
+  return game.points.some((point) =>
+    !point.contested && point.owner === actor.team && inZone(actor.p, point, game.radius));
+}
+
 // Assign distinct spaces within the active objective. Stable assignments
 // let the team spread out without renegotiating destinations every frame.
 export function orders(game, actors, open) {
@@ -126,7 +255,7 @@ export function orders(game, actors, open) {
   }
   const routeFor = (a) =>
     a.brain.chooseRoute?.(game.losses[a.team], a.slot, game.seconds);
-  if (game.tdm) {
+  if (game.tdm || game.mode === "ffa") {
     for (const a of actors)
       if (a.brain && a.hp > 0 && (!a.route || game.seconds >= a.route.review))
         a.route = routeFor(a);
@@ -168,9 +297,21 @@ export function orders(game, actors, open) {
   }
   for (const a of actors) {
     if (!a.brain || a.hp <= 0) continue;
-    const early = game.runners[a.team] === a.slot;
-    const zone = early ? next : game.zone;
-    if (a.order?.index !== game.index || a.order.early !== early) {
+    const early = !game.points && game.runners[a.team] === a.slot;
+    // Cover both flanks and the central lane. The fourth seat reinforces
+    // an unowned or contested flag instead of camping a secure point.
+    let index = game.index;
+    if (game.points) {
+      const flank = a.team ? 2 : 0;
+      index = [1, flank, 2 - flank, 1][a.slot];
+      if (a.slot === 3) {
+        const threat = game.points.findIndex((p) => p.contested || p.capturing === (a.team ^ 1));
+        const target = game.points.findIndex((p) => p.owner !== a.team);
+        index = threat >= 0 ? threat : target >= 0 ? target : 1;
+      }
+    }
+    const zone = game.points?.[index] ?? (early ? next : game.zone);
+    if (a.order?.index !== index || a.order.early !== early) {
       // Spread slots relative to their approach and look across the point.
       const start = spawn(a.team, a.slot);
       const approach = Math.atan2(start.x - zone.x, start.z - zone.z);
@@ -184,7 +325,7 @@ export function orders(game, actors, open) {
       }
       a.route = routeFor(a);
       a.order = {
-        index: game.index,
+        index,
         early,
         x,
         z,
@@ -203,7 +344,8 @@ export function orders(game, actors, open) {
         a.route = routeFor(a);
     }
     a.order.urgency =
-      early || occupied[a.team] === 0 || game.owner === 2
+      early || occupied[a.team] === 0 || game.owner === 2 ||
+        (game.points && (zone.owner !== a.team || zone.contested))
         ? 1
         : a.slot === 0
           ? 0.9

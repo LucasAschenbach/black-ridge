@@ -8,7 +8,7 @@ import sirv from "sirv";
 import { Simulation } from "./simulation.js";
 import { step } from "./player.js";
 import { roster } from "../src/game/loadouts.js";
-import { callsign, configure, defaults } from "./rules.js";
+import { callsign, configure, defaults, needsOpponent } from "./rules.js";
 
 type Seat = ReturnType<Simulation["join"]>;
 type Member = {
@@ -195,7 +195,7 @@ class Squad extends Arena {
     if (member.seat) return;
     // Replace a bot first, then expand into a vacant slot on the same team.
     const available = this.sim.actors.filter(
-      (a) => a.team === member.team && !a.player,
+      (a) => (this.settings.mode === "ffa" || a.team === member.team) && !a.player,
     );
     const seat = available.find((a) => !a.vacant) ?? available[0];
     this.capture.close();
@@ -204,6 +204,7 @@ class Squad extends Arena {
       // Keep health, ammo, position and score. Never reuse the previous
       // occupant's input queue, acknowledgment or lag compensation history.
       Object.assign(seat, member.saved);
+      if (this.settings.mode === "ffa") this.sim.game.scores[seat.idx] = seat.stats.kills;
       const { x, y, z } = seat.player.eye;
       Object.assign(seat.p, { x, z, eye: y });
       delete member.saved;
@@ -249,10 +250,11 @@ class Squad extends Arena {
       round,
     };
     delete member.seat;
+    const individual = this.settings.mode === "ffa";
     const count = this.sim.actors.filter(
-      (a) => a.team === member.team && !a.vacant,
+      (a) => (individual || a.team === member.team) && !a.vacant,
     ).length;
-    if (count <= this.settings.fill) this.sim.replace(seat, null);
+    if (count <= this.settings.fill * (individual ? 2 : 1)) this.sim.replace(seat, null);
     else this.sim.vacant(seat);
     if (!this.seats.size) this.emptySince = Date.now();
   }
@@ -277,6 +279,7 @@ class Squad extends Arena {
       if (member.seat || !["operator", "team"].includes(data.action)) return;
     }
     if (data.action === "team" && (data.value === 0 || data.value === 1)) {
+      if (this.settings.mode === "ffa") return;
       if (data.value === member.team) return;
       if (this.team(data.value).length >= 4) return error("Team is full.");
       member.team = data.value;
@@ -304,12 +307,11 @@ class Squad extends Arena {
       if (JSON.stringify(this.settings) !== before)
         for (const m of this.members.values()) m.ready = false;
     } else if (data.action === "start") {
-      if (
-        !this.settings.fill &&
-        [0, 1].some((team) => !this.team(team).some((m) => m.online))
-      )
-        return error("Both teams need a player when bots are off.");
       const participants = [...this.members.values()].filter((m) => m.online);
+      if (needsOpponent(this.settings, participants))
+        return error(this.settings.mode === "ffa"
+          ? "Free for all needs two players when bots are off."
+          : "Both teams need a player when bots are off.");
       if (participants.some((m) => m.id !== this.host && !m.ready))
         return error("Waiting for all players to ready up.");
       this.capture.close();

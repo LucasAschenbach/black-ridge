@@ -3,11 +3,115 @@ import assert from "node:assert/strict";
 import { archive, compress, unpack } from "./codec.js";
 import { shouldUpload, evictionPlan } from "./storage.js";
 import { MatchCapture } from "./server.js";
+import { objective, recordingMeta, recordingMode, timeline } from "./schema.js";
+import {
+  captureSeconds,
+  domination,
+  freeForAll,
+  zones,
+} from "../src/game/match.js";
 import { Simulation } from "../multiplayer/simulation.js";
 import { mkdtemp, readFile, readdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
+
+test("Domination retains ownership and partial captures across a contest", async () => {
+  const game = domination();
+  const streams = { game: [], events: [] };
+  const frame = timeline((name, row) => streams[name].push(row));
+  const sample = (dt, ...teams) => {
+    game.tick(
+      dt,
+      teams.map((team) => ({ hp: 100, p: game.points[1], team })),
+    );
+    frame({ tick: streams.game.length }, objective(game), []);
+  };
+  sample(captureSeconds, 0);
+  sample(0.5, 1);
+  sample(0.25, 1);
+  sample(0.5, 0, 1);
+  sample(captureSeconds - 0.75, 1);
+  const file = archive(recordingMeta(game.mode), { zones }, [
+    await compress(streams),
+  ]);
+  const { meta, streams: decoded } = await unpack(file);
+  assert.equal(meta.schema, 1);
+  assert.equal(meta.objective, 2);
+  assert.equal(meta.captureSeconds, captureSeconds);
+  const contested = decoded.game[3];
+  assert.deepEqual(
+    [contested.flag0Zone, contested.flag1Zone, contested.flag2Zone],
+    [3, 0, 4],
+  );
+  assert.equal(contested.flag1, 2);
+  assert.equal(contested.flag1Owner, 0);
+  assert.equal(contested.flag1Capturing, 1);
+  assert.equal(contested.flag1Progress, 0.75);
+  assert.equal(contested.flag1Contested, 1);
+  assert.equal(decoded.game[4].flag1Owner, 1);
+  assert.equal(decoded.game[4].flag1Capturing, -1);
+  assert.equal(decoded.game[4].flag1Progress, 0);
+  assert.deepEqual(
+    decoded.events.map((e) => [e.tick, e.flag]),
+    [
+      [0, 0],
+      [0, 1],
+      [0, 2],
+      [1, 1],
+      [3, 1],
+      [4, 1],
+    ],
+  );
+  assert.equal(decoded.events[4].owner, 0);
+  assert.equal(decoded.events[4].progress, 0.75);
+});
+
+test("FFA scores use team slots including solo self and emit no Hardpoint events", async () => {
+  const game = freeForAll();
+  game.scores = [6, 2, 0, 4, 1, 3, 5, 7];
+  const streams = {};
+  const frame = timeline((name, row) => (streams[name] ??= []).push(row));
+  frame(
+    { tick: 1 },
+    objective(game),
+    game.scores.map((_, team) => ({
+      id: team - 1,
+      team,
+      hp: 100,
+    })),
+  );
+  const file = archive(recordingMeta(game.mode), { zones }, [
+    await compress(streams),
+  ]);
+  const { streams: decoded } = await unpack(file);
+  const row = decoded.game[0];
+  assert.deepEqual(
+    decoded.world.map((a) => row["score" + a.team]),
+    game.scores,
+  );
+  assert.equal(row.zone, undefined);
+  assert(!decoded.events.some((e) => e.kind === "objective"));
+});
+
+test("legacy snapshots retain Hardpoint fields and TDM has no zone", () => {
+  const old = { scores: [1, 2], index: 3, owner: 0, remaining: 5, seconds: 55 };
+  assert.equal(recordingMode(old), "hardpoint");
+  assert.deepEqual(objective(old), {
+    seconds: 55,
+    score0: 1,
+    score1: 2,
+    zone: 3,
+    owner: 0,
+    remaining: 5,
+  });
+  assert.deepEqual(objective({ ...old, tdm: true }), {
+    seconds: 55,
+    score0: 1,
+    score1: 2,
+  });
+});
+
 test("column archives preserve missing data, signed input, IDs, sparse events and future fields", async () => {
   const rows = [
     { id: -1, us: 3e9, dx: -40000, mask: 65536, a: 0, event: "x" },

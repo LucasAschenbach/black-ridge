@@ -182,6 +182,32 @@ try {
   assert.equal(fresh.r.roomId, id);
   assert.equal(fresh.state.phase, "waiting");
   assert.equal(fresh.state.host, fresh.r.sessionId);
+  const second = await enter("Second", id);
+  fresh.send("configure", "royale", "mode");
+  await until(() => fresh.notice?.includes("Invalid"), "unreleased mode rejected");
+  assert.equal(fresh.state.settings.mode, "hardpoint");
+  second.send("team", 0);
+  fresh.send("configure", 0, "fill");
+  await until(() => fresh.state.members.every((m) => !m.team) && !fresh.state.settings.fill, "same team");
+  for (const mode of ["ffa", "domination"]) {
+    fresh.send("configure", mode, "mode");
+    await until(() => second.state.settings.mode === mode, "new mode");
+    if (mode === "domination") {
+      second.send("team", 1);
+      await until(() => fresh.state.members[1].team === 1, "teams restored");
+    }
+    second.send("ready", true);
+    await until(() => fresh.state.members[1].ready, "mode accepted");
+    fresh.send("start");
+    await until(() => [fresh, second].every((p) => p.frame?.game.mode === mode), "both deployed");
+    const { actors, game } = fresh.frame;
+    assert.equal(actors.filter(a => !a.vacant).length, 2);
+    assert.notEqual(actors[fresh.frame.id].team, actors[second.frame.id].team);
+    if (mode === "domination") assert.equal(game.points.length, 3);
+    else assert.equal(game.scores.length, 8);
+    fresh.send("end");
+    await until(() => second.state.phase === "results", "host ends new mode");
+  }
   console.log(
     "Ready checks, automatic start, waiting lobby, recovery, rematch, capacity and invite reuse passed",
   );

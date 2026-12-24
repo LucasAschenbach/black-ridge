@@ -1,7 +1,9 @@
 import sector from "../tools/sector07.json" with { type: "json" };
 import { Box3, Euler, Ray, Vector3 } from "three";
 import {
-  hardpoint,
+  createMatch,
+  individualSpawn,
+  defending,
   spawn,
   orders,
   resetBot,
@@ -55,15 +57,13 @@ export class Simulation {
   constructor(settings = defaults, random = Math.random) {
     this.random = random;
     this.tick = 0;
-    this.game = hardpoint(settings);
+    this.game = createMatch(settings);
     this.rules = difficulty[settings.difficulty];
-    this.game.tdm = settings.mode === "tdm";
-    if (this.game.tdm) this.game.inside = () => false;
     this.events = [];
     this.history = [];
     this.actors = Array.from({ length: 8 }, (_, idx) => ({
       idx,
-      team: idx % 2,
+      team: settings.mode === "ffa" ? idx : idx % 2,
       slot: idx >> 1,
       p: { id: idx },
       life: 0,
@@ -76,7 +76,9 @@ export class Simulation {
     a.nextOperator = index === a.operator ? undefined : index;
   }
   deploy(a) {
-    const p = spawn(a.team, a.slot, a.round ?? 0);
+    const p = this.game.mode === "ffa"
+      ? individualSpawn(a.idx, a.round ?? 0, this.actors)
+      : spawn(a.team, a.slot, a.round ?? 0);
     a.life++;
     a.protectedUntil = this.game.seconds + spawnShield;
     a.plan = null;
@@ -125,6 +127,7 @@ export class Simulation {
       if (other.target === a) other.target = null;
     }
     resetStats([a]);
+    if (this.game.mode === "ffa") this.game.scores[a.idx] = 0;
     a.nextOperator = undefined;
     a.operator = index;
     a.player = index == null ? null : new Player(index, open);
@@ -157,16 +160,11 @@ export class Simulation {
   }
   hurt(a, b, amount, critical = false) {
     if (!b.hp || b.team === a.team || protectedAt(b, this.game.seconds)) return;
-    b.hp -= damage(a, b, amount, this.game.seconds);
+    b.hp -= damage(a, b, amount, this.game.seconds, this.game);
     b.stagger = 0.15;
     b.lastHit = this.tick;
     b.inspect = undefined;
     if (!b.hp) {
-      if (this.game.tdm) {
-        this.game.scores[a.team]++;
-        if (this.game.scores[a.team] >= this.game.limit)
-          this.game.finished = true;
-      }
       if (critical) a.criticals++;
       if (a.player) {
         const p = a.player;
@@ -240,7 +238,6 @@ export class Simulation {
     if (this.game.finished) return;
     this.tick++;
     this.game.tick(step, this.actors);
-    if (this.game.tdm) this.game.owner = -1;
     orders(this.game, this.actors, open);
     for (const a of this.actors) {
       if (this.game.finished) break;
@@ -253,8 +250,7 @@ export class Simulation {
         }
         continue;
       }
-      if (this.game.owner === a.team && this.game.inside(a.p))
-        a.stats.held += step;
+      if (defending(this.game, a)) a.stats.held += step;
       if (!a.player) {
         const { action, target, hit, plan } = runBot(
           a,
@@ -339,10 +335,13 @@ export class Simulation {
       tick: this.tick,
       events: this.events.splice(0),
       game: {
+        mode: game.mode,
+        ...(game.points && { points: game.points.map(({owner, capturing, progress, contested}) =>
+          ({owner, capturing, progress: Math.round(progress * 100) / 100, contested})) }),
         seconds: game.seconds,
         duration: game.duration,
         limit: game.limit,
-        tdm: game.tdm,
+        tdm: !!game.tdm,
         scores: game.scores.slice(),
         index: game.index,
         owner: game.owner,

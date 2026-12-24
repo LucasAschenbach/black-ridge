@@ -1,5 +1,6 @@
 import {
-  versions,
+  recordingMeta,
+  recordingMode,
   entity,
   timeline,
   objective,
@@ -105,7 +106,7 @@ export function createRecorder(config, notice) {
     }
     const start = performance.now();
     const meta = {
-      ...versions,
+      ...recordingMeta(info.mode),
       id: crypto.randomUUID(),
       created: Date.now(),
       count: 0,
@@ -150,7 +151,7 @@ export function createRecorder(config, notice) {
           personal: !checkpoint && !session,
           session,
           self: f.id,
-          mode: f.game.tdm ? "tdm" : "hardpoint",
+          mode: recordingMode(f.game),
           hz: 60,
           worldHz: checkpoint ? 60 : 20,
           difficulty: checkpoint?.difficulty ?? capture?.difficulty,
