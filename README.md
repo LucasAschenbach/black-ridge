@@ -23,15 +23,17 @@ The first point opens under the crane. A minute later it moves into Freight Hall
 | Mode | Players | Objective |
 | :--- | :--- | :--- |
 | **Elimination** | Solo | Clear the sector against 4, 6 or 8 bots. Add a time limit for a faster round. |
+| **Team Deathmatch** | Solo with bots or private 4v4 | Score one point per elimination for your team. |
+| **Domination** | Solo with bots or private 4v4 | Capture a flag in three seconds. Each uncontested flag earns a point every three seconds, even after you leave. |
 | **Hardpoint** | Solo with bots or private 4v4 | Hold the rotating zone. Each uncontested second earns a point. |
-| **Team Deathmatch** | Private 4v4 | Reach the score limit or lead when time runs out. |
+| **Free For All** | Solo with bots or 2–8 private players | Compete individually. Reach the kill limit or lead when time runs out. |
 
 <a name="private-matches"></a>
 <h2><img src="docs/images/private-matches.svg" height="20" alt="Private matches"></h2>
 
 1. [Open the game](https://black-ridge-sector-07.floralteal256.chatgpt.site) and select **Multiplayer → Host room**.
 2. Enter a callsign, select **Create room**, then **Copy invite**. Friends can also choose **Join with code**.
-3. Choose Alpha or Bravo and an operator. The host sets the mode, time, score limit, bot fill and difficulty.
+3. Pick an operator and, in team modes, choose Alpha or Bravo. The host sets the mode, time, score limit, bot fill and difficulty.
 4. Guests select **Ready**. Once everyone is ready, the host selects **Start match** to bring everyone into the game together. Changing the rules resets all guests’ readiness. Switching operator or team resets your own.
 
 Press **Escape** to see the live score and clock. Select an operator under **Next respawn** to switch on your next life. Picking your current operator cancels the change.

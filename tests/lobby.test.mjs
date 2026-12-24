@@ -34,14 +34,84 @@ try {
       await document.fonts.ready;
       return items.map((el) => {
         const family = getComputedStyle(el).fontFamily;
-        return family.startsWith('"Black Ridge Vector"') &&
+        return (
+          family.startsWith('"Black Ridge Vector"') &&
           document.fonts.check('20px "Black Ridge Vector"') &&
-          el.scrollWidth <= el.clientWidth + 1;
+          el.scrollWidth <= el.clientWidth + 1
+        );
       });
     });
     assert(titles.length && titles.every(Boolean), selector);
   };
   await checkTitles(".brand, #identity, h1");
+  if (await p.isVisible("#noticeDone")) await p.click("#noticeDone");
+  const checkRatings = async () => {
+    assert.deepEqual(
+      await p.locator("#kit .weaponRatings span").allTextContents(),
+      ["Damage", "Accuracy", "Range"],
+    );
+    const [bar, tab] = await Promise.all([
+      p.locator("#kit .weaponRatings").boundingBox(),
+      p.locator("#kit [aria-pressed=true]").boundingBox(),
+    ]);
+    assert(Math.abs(bar.x - tab.x) < 1 && bar.width <= tab.width + 1);
+    assert(bar.y >= tab.y + tab.height);
+  };
+  const weaponBoxes = () =>
+    p.locator("#kit img").evaluateAll((images) =>
+      images.map((image) => {
+        const { x, width } = image.getBoundingClientRect();
+        return { x, width };
+      }),
+    );
+  const before = await weaponBoxes();
+  assert(Math.abs(before[0].width / before[1].width - 1.005 / 0.242) < 0.01);
+  await checkRatings();
+  await p.click('#kit [data-slot="1"]');
+  await checkRatings();
+  const after = await weaponBoxes();
+  for (const [i, image] of after.entries()) {
+    assert.equal(image.width, before[i].width);
+    assert(image.x < before[i].x);
+  }
+  assert.equal(await p.getAttribute("#heroName", "data-slot"), "1");
+  await p.keyboard.press("1");
+  assert.equal(await p.getAttribute("#heroName", "data-slot"), "0");
+  await p.keyboard.press("2");
+  await p.keyboard.press("a");
+  assert.equal(await p.getAttribute("#heroName", "data-slot"), "0");
+  assert.equal(await p.textContent("#identity"), "Flint");
+  assert.equal(
+    await p.locator("#kit img").first().getAttribute("src"),
+    "/view/loadout/shotgun.svg",
+  );
+  await p.keyboard.press("d");
+  assert.equal(await p.textContent("#identity"), "Rook");
+  await p.keyboard.press("Escape");
+  await p.waitForSelector("#settings[open]");
+  await p.keyboard.press("Escape");
+  await p.waitForSelector("#settings", { state: "hidden" });
+  const surface = () => p.locator("#play").evaluate((el) => {
+    const face = getComputedStyle(el, "::after");
+    const flash = getComputedStyle(el, "::before");
+    return {
+      outline: getComputedStyle(el).backgroundColor,
+      outer: getComputedStyle(el).clipPath,
+      inner: face.clipPath,
+      fill: face.backgroundImage,
+      sweep: new DOMMatrix(flash.transform).m41,
+    };
+  });
+  const normal = await surface();
+  await p.hover("#play");
+  await p.waitForTimeout(620);
+  const hover = await surface();
+  assert.match(hover.outer, /^polygon/);
+  assert.match(hover.inner, /^polygon/);
+  assert.match(hover.fill, /sector07\.jpg/);
+  assert.notEqual(normal.outline, hover.outline);
+  assert(hover.sweep > 0 && hover.sweep === -normal.sweep);
+  await p.mouse.move(640, 360);
   const shot = async (name) => {
     await p.waitForTimeout(470);
     await p.screenshot({ path: "/tmp/" + name + ".jpg", quality: 92 });
@@ -57,7 +127,8 @@ try {
   ]) {
     await p.click("#operator button:nth-child(" + i + ")");
     await shot(name);
-    await p.click("#play");
+    if (i === 2) await p.keyboard.press("Enter");
+    else await p.click("#play");
     await p.waitForSelector("#life:visible");
     // Keep this loadout check independent of random Veteran encounters.
     await p.evaluate(() => window.qaLobby.freeze());
@@ -173,7 +244,13 @@ try {
   await p.click("#settings .settingsActions button");
   await p.setViewportSize({ width: 900, height: 610 });
   await shot("compact");
+  await checkRatings();
+  await p.click('#kit [data-slot="1"]');
+  await checkRatings();
   await p.click("#play");
+  await p.waitForFunction(
+    () => Number(document.getElementById("mag").textContent) === 15,
+  );
   await p.waitForSelector("#life:visible");
   await shot("movement");
   for (const [curve, sway, name] of [

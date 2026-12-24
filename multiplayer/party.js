@@ -1,7 +1,8 @@
 import { monitor } from "./telemetry.js";
 import "./party.css";
 import { roster } from "../src/game/loadouts.js";
-import { choices, modes, difficulty, callsign } from "./rules.js";
+import { modeCard, showLoadout } from "../src/ui/deployment.js";
+import { choices, modes, difficulty, callsign, needsOpponent } from "./rules.js";
 
 const $ = (id) => document.getElementById(id);
 // Only the explicit action button commits. Escape, gamepad Back and server
@@ -47,28 +48,28 @@ export function privateLobby(options, back, deploy) {
     $("start").scrollTop = 0;
   }
   panel.innerHTML = `
-    <div class="partyTop"><small>Sector 07 &nbsp; / &nbsp; Private match</small></div>
     <h2 id="partyTitle">Multiplayer</h2>
     <form id="entry">
       <p>Create a room for up to eight players or join a friend’s room.</p>
       <label>Callsign<input id="partyName" maxlength="14" placeholder="Your name" autocomplete="off"></label>
       <div class="pair" id="entryMode"><button type="button" id="hostMode">Host room</button><button type="button" id="joinMode">Join with code</button></div>
       <label id="codeField">Room code<input id="roomCode" maxlength="12" autocomplete="off" placeholder="12-character code"></label>
-      <button class="primary" id="joinRoom">Create room</button>
+      <button class="primary launchAction" id="joinRoom">Create room</button>
     </form>
     <div id="roomPanel" hidden>
       <aside id="teams">
       <div class="pair"><h3 id="roomNumber"></h3><output id="teamPing"></output></div>
-      <div class="pair"><input readonly aria-label="Invite link" id="inviteLink"><button id="copyLink">Copy invite</button></div>
+      <div class="pair"><input readonly aria-label="Invite link" id="inviteLink" hidden><button id="copyLink">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M9 15l6-6m-5-1 4-4a4.25 4.25 0 016 6l-4 4m-2 2-4 4a4.25 4.25 0 01-6-6l4-4"/></svg>Copy invite</button></div>
       <p id="inviteScope"></p>
+      <div id="teamStatus" role="status"></div>
       <div class="squads"><section id="alpha"></section><section id="bravo"></section></div>
       </aside>
       <h3>Operators</h3>
       <div id="partyOperators" role="group" aria-label="Your operator"></div>
       <div id="partyKit"></div>
-      <h3>Match rules</h3>
       <div id="partyRules"></div>
-      <button class="primary" id="launch"></button>
+      <button class="primary launchAction" id="launch"></button>
       <button id="endRound" class="endMatch" hidden>End match</button>
       <p id="startHint" hidden></p>
     </div>
@@ -139,8 +140,6 @@ export function privateLobby(options, back, deploy) {
     $("entry").hidden = false;
     $("partyTitle").textContent = "Multiplayer";
     $("teamPing").textContent = "";
-    panel.querySelector(".partyTop small").textContent =
-      "Sector 07  /  Private match";
     $("codeField").hidden = !joining;
     $("hostMode").setAttribute("aria-pressed", String(!joining));
     $("joinMode").setAttribute("aria-pressed", String(joining));
@@ -152,6 +151,7 @@ export function privateLobby(options, back, deploy) {
     else url.searchParams.delete("room");
     history.replaceState(null, "", url);
     $("inviteLink").value = url.href;
+    $("inviteLink").hidden = true;
   }
   function request(action, value, key) {
     note("");
@@ -172,61 +172,54 @@ export function privateLobby(options, back, deploy) {
       live = phase === "playing";
     const guests = members.filter((m) => m.online && m.id !== host);
     const ready = guests.filter((m) => m.ready).length;
-    const needsTeam =
-      !s.fill &&
-      [0, 1].some((team) => !members.some((m) => m.online && m.team === team));
+    const individual = s.mode === "ffa";
+    const needsTeam = needsOpponent(s, members);
     $("entry").hidden = true;
     $("roomPanel").hidden = false;
     $("leaveRoom").textContent = "Leave room";
     $("partyTitle").textContent = modes[s.mode].label;
     $("roomNumber").textContent = "Room  /  " + room.roomId;
     party.selected = me.operator;
-    const op = roster[me.operator];
-    $("partyKit").textContent = [
-      op.role,
-      op.weapon,
-      op.secondary.weapon,
-      op.hp + " HP",
-    ].join("   /   ");
+    showLoadout($("partyKit"), me.operator);
     Array.from($("partyOperators").children).forEach((b, i) => {
       b.setAttribute("aria-pressed", String(i === me.operator));
       b.disabled = live && !me.canChoose;
     });
     $("endRound").hidden = !owner || !live;
     $("endMatch").hidden = !owner || !live || !party.playing;
-    panel.querySelector(".partyTop small").textContent =
-      "Sector 07  /  " +
-      (live
-        ? `In progress  /  ${members.filter((m) => m.deployed).length} deployed`
-        : (owner ? "Host controls" : "Private match") +
-          (guests.length
-            ? `  /  Guests ready  ${ready}/${guests.length}`
-            : ""));
+    $("teamStatus").textContent = live
+      ? `In progress · ${members.filter((m) => m.deployed).length} deployed`
+      : guests.length ? `Guests ready  ${ready}/${guests.length}` : "";
     $("inviteScope").textContent = live
-      ? "Match in progress. Choose your operator and team for the next match."
+      ? "Match in progress. Choose your operator" + (individual ? "" : " and team") + " for the next match."
       : online
         ? "Share this link privately. Ready up to start together."
         : ["localhost", "127.0.0.1"].includes(location.hostname)
           ? "This link works on this device only. For Wi-Fi play, run npm run lan and open the network address."
           : "Share this link with friends on your network.";
-    for (const [i, id] of ["alpha", "bravo"].entries()) {
-      const team = members.filter((m) => m.team === i);
+    $("bravo").hidden = individual;
+    for (const [i, id] of (individual ? ["alpha"] : ["alpha", "bravo"]).entries()) {
+      const team = individual ? members : members.filter((m) => m.team === i);
       const selected = me.team === i;
+      const capacity = individual ? 8 : 4;
+      const fill = individual ? s.fill * 2 : s.fill;
+      const switchTeam = individual ? "" :
+        `<button ${selected || me.deployed || team.length === 4 ? "disabled" : ""}>${selected ? "Your team" : "Switch"}</button>`;
       $(id).innerHTML =
-        `<div class="pair"><b>${id} &nbsp; ${team.length}/4</b><button ${selected || me.deployed || team.length === 4 ? "disabled" : ""}>${selected ? "Your team" : "Switch"}</button></div>` +
-        Array.from({ length: 4 }, (_, slot) => {
+        `<div class="pair"><b>${individual ? "Players" : id} &nbsp; ${team.length}/${capacity}</b>${switchTeam}</div>` +
+        Array.from({ length: capacity }, (_, slot) => {
           const m = team[slot];
           return m
-            ? `<div class="seat"><strong>${m.name}</strong><small>${m.id === host ? "HOST " : ""}${m === me ? "YOU" : ""}</small><span>${!m.online ? "Reconnecting" : live ? (m.deployed ? "In game" : "In lobby") : roster[m.operator].name}</span>${!live && m.online && m.id !== host ? `<small class="${m.ready ? "ready" : "pending"}">${m.ready ? "Ready" : "Not ready"}</small>` : ""}</div>`
-            : `<div class="seat empty">${slot < s.fill ? "Bot" : "Open"}</div>`;
+            ? `<div class="seat${m === me ? " self" : ""}"><strong>${m.name}</strong><small>${m.id === host ? "HOST" : m === me ? "YOU" : ""}</small><span>${!m.online ? "Reconnecting" : live ? (m.deployed ? "In game" : "In lobby") : roster[m.operator].name}</span>${!live && m.online && m.id !== host ? `<small class="${m.ready ? "ready" : "pending"}">${m.ready ? "Ready" : "Not ready"}</small>` : ""}</div>`
+            : `<div class="seat empty">${slot < fill ? "Bot" : "Open"}</div>`;
         }).join("");
-      $(id).querySelector("button").onclick = () => request("team", i);
+      if (!individual) $(id).querySelector("button").onclick = () => request("team", i);
     }
     const fields = [
       ["mode", "Game mode", Object.keys(modes), (k) => modes[k].label],
       ["duration", "Time limit", choices.duration, (n) => n / 60 + " min"],
       ["limit", "Score limit", modes[s.mode].limits, (n) => n],
-      ["fill", "Fill per team", choices.fill, (n) => (n ? String(n) : "Off")],
+      ["fill", individual ? "Fill to" : "Fill per team", choices.fill, (n) => (n ? String(individual ? 2*n : n) : "Off")],
       [
         "difficulty",
         "Bot skill",
@@ -235,10 +228,26 @@ export function privateLobby(options, back, deploy) {
       ],
     ];
     $("partyRules").innerHTML = fields
-      .map(
-        ([k, title, values, label]) =>
-          `<div class="rule"><span>${title}</span><div role="group" aria-label="${title}" id="rule-${k}">${values.map((v) => `<button data-key="${k}" data-value="${v}" aria-pressed="${v === s[k]}" ${live || !owner || (k === "difficulty" && !s.fill) ? "disabled" : ""}>${label(v)}</button>`).join("")}</div></div>`,
-      )
+      .map(([k, title, values, label]) => {
+        const mode = k === "mode";
+        const disabled = live || !owner || (k === "difficulty" && !s.fill);
+        const buttons = values
+          .map(
+            (v) =>
+              `<button data-key="${k}" data-value="${v}" aria-label="${label(v)}" aria-pressed="${v === s[k]}" ${disabled ? "disabled" : ""}>${mode ? modeCard(v, label(v)) : label(v)}</button>`,
+          )
+          .join("");
+        // A preview only. Never include it in the server's allowed modes.
+        const preview = mode
+          ? `<button class="comingSoon" disabled title="Coming soon" aria-label="Battle Royale, coming soon">
+              <small>Coming soon</small>${modeCard("royale", "Battle Royale")}
+            </button>`
+          : "";
+        const group = `<div role="group" aria-label="${title}" id="rule-${k}">${buttons}${preview}</div>`;
+        return mode
+          ? `<div class="modePicker"><h3>${title}</h3>${group}</div><h3 class="rulesTitle">Match rules</h3>`
+          : `<div class="rule"><span>${title}</span>${group}</div>`;
+      })
       .join("");
     const launch = $("launch");
     launch.disabled = live || (owner && (needsTeam || ready !== guests.length));
@@ -251,9 +260,10 @@ export function privateLobby(options, back, deploy) {
           ? "Cancel ready"
           : "Ready";
     const hint = $("startHint");
+    $("roomAction").textContent = launch.textContent;
     hint.hidden = live || !owner || !launch.disabled;
     hint.textContent = needsTeam
-      ? "Each team needs a player when bot fill is off."
+      ? individual ? "Add another player or turn on bot fill." : "Each team needs a player when bot fill is off."
       : "Waiting for all guests to ready up.";
     if (!live && !owner) launch.setAttribute("aria-pressed", String(me.ready));
     else launch.removeAttribute("aria-pressed");
@@ -273,18 +283,22 @@ export function privateLobby(options, back, deploy) {
     deploy();
   }
   $("partyRules").onclick = (e) => {
-    const { key, value } = e.target.dataset;
-    if (key && e.target.getAttribute("aria-pressed") !== "true")
+    const button = e.target.closest("button:enabled");
+    if (!button) return;
+    const { key, value } = button.dataset;
+    if (key && button.getAttribute("aria-pressed") !== "true")
       request("configure", key === "mode" ? value : Number(value), key);
   };
   $("copyLink").onclick = async () => {
     const input = $("inviteLink");
-    input.select();
     try {
       await navigator.clipboard.writeText(input.value);
     } catch {
+      input.hidden = false;
+      input.select();
       if (!document.execCommand("copy"))
         return note("Select and copy the highlighted link.");
+      input.hidden = true;
     }
     note("Invite copied.");
   };

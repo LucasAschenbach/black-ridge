@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 260" fill="#f3f5f5">
+  <path d="M2 62h152q22 0 39-12l39-20h22l-5-12h22l5-11 9 4-5 12 8 10h139v44l-7 7 6 29-46 10-7-26 2 28H271l-13-22h-41q-17-10-33-2L25 164H2Z"/>
+  <path d="M264 41h316V5h22v31h8v18h27v18h-45v9h46v30h-95l-17-13h-95V80h-9V51H264Z"/>
+  <path d="M270 124l43 4-4 14-38 68-36-17 37-57zM384 126l41-9q10 67 42 125l-38 16q-32-66-45-132Z"/>
+  <path fill="none" stroke="#f3f5f5" stroke-width="7" d="M305 125v31h67v-33m-43 0q-8 15 6 26M313 28h111" />
+  <path fill="#b7c1c6" d="M12 72h160l-3 15-157 64zm201-16h39v26h-39zm61 77h26l-34 65-19-9zm162-53h88l31 17h30v8h-42l-19-13h-88z"/>
+  <g stroke="#43515c" fill="none">
+    <path stroke-width="4" d="M10 69v86M211 50v33h49M262 61h138M262 76h159M258 102l15 18m96-41h46m-39 1 6 39m43-68v28m164-28v53m-195 25q12 62 43 118m-29-120q12 60 41 114"/>
+    <path stroke-width="3" d="M277 39h147M280 47h38m7 0h94m14 4h123m-93 32h53l26 15h31m-312-4h39m58 0h14v16m228-49h35m-47-51v21"/>
+    <path stroke-width="11" stroke-dasharray="3 7" d="M453 64h113m42 30h26"/>
+    <path stroke-width="6" stroke-dasharray="2 5" d="M257 189l28-49M314 32h109"/>
+  </g>
+  <path stroke="#41505b" stroke-width="8" stroke-linecap="round" d="M52 99h.1m179-5h.1m61 13 13-7m50 12h.1m44-20h.1m132-41h20"/>
+</svg>

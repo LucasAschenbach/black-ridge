@@ -1,3 +1,4 @@
+import { modes } from "../multiplayer/rules.js";
 import { mossLayer } from "./world/nature/moss.js";
 import { forkliftCollision, vehicles } from "./world/props/forklift-collision.js";
 import { switchgear } from "./world/props/switchgear.js";
@@ -9,6 +10,7 @@ import { machineryFinish } from "./world/props/machinery.js";
 import { propFinish } from "./world/materials/props-finish.js";
 import { paintLine, serviceMarkings } from "./world/materials/floor-paint.js";
 import { wallRaise } from "./weapons/weapon-motion.js";
+import { lobbySlot } from "./ui/deployment.js";
 import { setupControls } from "./ui/controls.js";
 import { controller } from "./ui/gamepad.js";
 import { fitKit, variants } from "./game/attachments.js";
@@ -55,6 +57,13 @@ import { roof, spillway, turbine } from "./world/powerhouse.js";
 import { transmissionTower } from "./world/props/pylon.js";
 import {
   hardpoint,
+  createMatch,
+  defending,
+  individualSpawn,
+  rivalScore,
+  dominationZones,
+  inZone,
+  captureSeconds,
   zones,
   orders,
   spawn,
@@ -70,6 +79,8 @@ import {
 } from "./game/match.js";
 import {
   lobby,
+  soloSettings,
+  soloTitle,
   kitSummary,
   showcase,
   progress,
@@ -203,6 +214,7 @@ function readRecording() {
     spotted,
     points,
     blood,
+    ...(blood > 0 && !rec.personal && { incoming }),
     hitTime,
     viewTick: network?.displayTick,
     sensitivity: +$("sens").value,
@@ -273,6 +285,13 @@ for (const id of [
   } catch {}
   function displayRange() {
     $(id + "Value").textContent = el.value + (id === "fov" ? "°" : "%");
+    if (id === "fov") {
+      // Approximate framing from a fixed image, relative to the widest angle.
+      $("viewPreview").style.setProperty(
+        "--zoom",
+        Math.tan((+el.max * pi) / 360) / Math.tan((el.valueAsNumber * pi) / 360),
+      );
+    }
     const fill =
       (el.valueAsNumber - Number(el.min)) / (Number(el.max) - Number(el.min));
     el.style.setProperty("--fill", 100 * fill + "%");
@@ -1353,7 +1372,12 @@ const ring = new T.Mesh(
 );
 ring.rotation.x = -pi / 2;
 ring.visible = false;
-world.add(ring);
+const objectiveRings = [ring, ...[1, 2].map(() => {
+  const mesh = ring.clone();
+  mesh.material = ring.material.clone();
+  return mesh;
+})];
+world.add(...objectiveRings);
 function flashOrigin(f) {
   return f.prop
     .getObjectByName("MuzzleSocket")
@@ -1383,9 +1407,12 @@ function deployBot(f) {
   f.lean = 0;
   f.poseTime = 0;
   f.p.y = 0;
-  f.team = match && f.idx >= 4 ? 0 : 1;
+  f.team = match?.mode === "ffa" ? f.idx + 1 : match && f.idx >= 4 ? 0 : 1;
   f.slot = f.team ? f.idx : f.idx - 3;
-  resetBot(f, match ? spawn(f.team, f.slot, f.lives) : f, open);
+  const start = match?.mode === "ffa"
+    ? individualSpawn(f.team, f.lives, actors)
+    : match ? spawn(f.team, f.slot, f.lives) : f;
+  resetBot(f, start, open);
   if (!match) f.yaw = Math.atan2(-f.x, 19 - f.z);
   f.root.rotation.set(0, f.yaw, 0);
   f.root.visible = f.body.visible = true;
@@ -1460,10 +1487,10 @@ function equip(index) {
     slot + 1 + "  /  " + weapon.weapon + "  ·  " + weapon.mode;
   $("rounds").style.setProperty("--mag-size", weapon.mag);
 }
-function resetLoadout() {
+function resetLoadout(initialSlot = 0) {
   sounds?.cancelReload();
   swapTime = 0;
-  equip(trial?.sidearm ? 1 : 0);
+  equip(trial ? Number(!!trial.sidearm) : initialSlot);
   ammo = weapon.mag;
   reserve = weapon.mag * (slot ? 2 : 5);
   const backup = localKit(1 - slot);
@@ -1511,7 +1538,9 @@ function advanceSwap(dt) {
 }
 let recordLife = 0, nextSoloOperator;
 function redeploy() {
-  const { x, z } = spawn(0, 0, human.stats.deaths);
+  const { x, z } = match.mode === "ffa"
+    ? individualSpawn(0, human.stats.deaths, actors)
+    : spawn(0, 0, human.stats.deaths);
   pos.set(x, 1.65, z);
   motion.reset(x, z);
   recordLife++;
@@ -1634,25 +1663,27 @@ function reset(boot = false) {
   lastCountdown = 0;
   nextSoloOperator = undefined;
   setOperator();
-  match =
-    (trial?.mode ?? options.mode)
-      ? hardpoint(
-          trial
-            ? {
-                rotation: trial.map.zones.map((p, i) => ({
-                  ...p,
-                  name:
-                    zones[i].x === p.x && zones[i].z === p.z
-                      ? zones[i].name
-                      : "Zone " + (i + 1),
-                })),
-                period: trial.map.period,
-              }
-            : undefined,
-        )
-      : null;
+  const settings = !trial && soloSettings(options);
+  if (settings) {
+    match = createMatch(settings);
+  } else if (trial?.mode ?? options.mode) {
+    match = hardpoint(
+      trial
+        ? {
+            rotation: trial.map.zones.map((p, i) => ({
+              ...p,
+              name:
+                zones[i].x === p.x && zones[i].z === p.z
+                  ? zones[i].name
+                  : "Zone " + (i + 1),
+            })),
+            period: trial.map.period,
+          }
+        : undefined,
+    );
+  } else match = null;
   respawn = 0;
-  ring.visible = !!match;
+  for (const mesh of objectiveRings) mesh.visible = false;
   $("teamHud").hidden = !match;
   foes = pool.slice(0, trial?.range ? pool.length : match ? 7 : options.size);
   actors = [human, ...foes];
@@ -1685,7 +1716,7 @@ function reset(boot = false) {
   lastYaw = yaw;
   pitch = -0.025;
   hp = operator.hp;
-  resetLoadout();
+  resetLoadout(!boot && options.mode !== 2 ? lobbySlot(false) : 0);
   ended = aim = fire = false;
   score = cool = loading = kick = zoom = elapsed = blood = feedback = 0;
   lastHit = -10;
@@ -1701,7 +1732,7 @@ function reset(boot = false) {
     rec.start(
       {
         online: false,
-        mode: match ? "hardpoint" : "elimination",
+        mode: match?.mode ?? "elimination",
         self: -1,
         hz: "variable",
         worldHz: 20,
@@ -1779,7 +1810,7 @@ function finish(won, shot = null) {
   const bestKey =
     "blackridge.best." +
     (match
-      ? ["hp", options.operator, options.difficulty]
+      ? [match.mode === "hardpoint" ? "hp" : match.mode, options.operator, options.difficulty]
       : Object.values(options).slice(0, 4)
     ).join(".");
   let best = 0,
@@ -1803,7 +1834,7 @@ function finish(won, shot = null) {
   $("start").querySelector("h1").textContent = match
     ? won
       ? "Victory"
-      : match.score(0) === match.score(1)
+      : match.score(0) === rivalScore(match)
         ? "Draw"
         : "Defeat"
     : won
@@ -1832,9 +1863,13 @@ function updateMatchMenu() {
   const snapshot = network?.latest;
   const game = snapshot?.game;
   if (game) {
-    setLabel("kicker", game.tdm ? "Sector 07 / Team deathmatch" : "Sector 07 / Hardpoint");
-    setLabel("alphaScore", game.scores[0]);
-    setLabel("bravoScore", game.scores[1]);
+    const solo = game.mode === "ffa";
+    const self = solo ? snapshot.id : 0;
+    setLabel("kicker", "Sector 07 / " + matchLabel(game));
+    setLabel("alphaLabel", solo ? "You" : "Alpha");
+    setLabel("bravoLabel", solo ? "Best rival" : "Bravo");
+    setLabel("alphaScore", Math.floor(game.scores[self] + 1e-7));
+    setLabel("bravoScore", rivalScore(game, self));
     setLabel("matchClock", clockText(Math.max(0, Math.ceil(game.duration - game.seconds))));
   }
   $("matchScore").hidden = !game;
@@ -1865,6 +1900,9 @@ function updateMatchMenu() {
   setLabel("operatorStatus", selected === current ? "Current operator" : "Rejoining as " + op.name);
   $("nextKit").innerHTML = kitSummary(op);
 }
+function matchLabel(game) {
+  return modes[game?.mode]?.label ?? (game?.tdm ? "Team deathmatch" : game ? "Hardpoint" : "Elimination");
+}
 function pause() {
   fittings.hide(true);
   recoverLock = false;
@@ -1883,7 +1921,9 @@ function pause() {
   $("start").style.display = "block";
   $("play").textContent = "Resume";
   $("start").querySelector("h1").textContent = network ? "Match menu" : "Paused";
-  const mode = trial?.range ? "Range" : match ? "Hardpoint" : "Elimination";
+  const mode = trial?.range
+    ? "Range"
+    : matchLabel(match);
   $("kicker").textContent = (trial?.map?.name || "Sector 07") + " / " + mode;
   $("start").classList.toggle("liveMenu", !!network && !ended);
   if (!ended) updateMatchMenu();
@@ -1921,14 +1961,9 @@ function returnToLobby() {
   $("matchScore").hidden = $("respawnKit").hidden = true;
   $("start").classList.add("lobby");
   $("inGame").hidden = true;
-  $("start").querySelector("h1").textContent = options.mode
-    ? "Hardpoint"
-    : "Elimination";
+  soloTitle(options);
   $("start").classList.remove("completed");
   $("summary").textContent = "";
-  $("kicker").textContent = options.mode
-    ? "Sector 07 / 4v4 · 5 min · 150 points"
-    : "Sector 07   /   Solo operation";
   $("play").textContent = "Deploy";
   $("return").hidden = true;
 }
@@ -2273,11 +2308,13 @@ function shoot() {
   }
   // One accuracy event per trigger, one damage event per actor.
   if (struck.size) hits++;
-  for (const [f, result] of struck)
+  for (const [f, result] of struck) {
     confirmHit(f, result.amount, result.critical, result.point);
+    if (ended) break;
+  }
 }
 function confirmHit(f, amount, critical, point) {
-  f.hp -= damage(human, f, amount, elapsed);
+  f.hp -= damage(human, f, amount, elapsed, match);
   if (trial?.range) editor.report(amount, pos.distanceTo(point), f.hp);
   actorReaction(f, true);
   const kind = critical ? "critical" : f.hp <= 0 ? "kill" : "hit";
@@ -2315,7 +2352,7 @@ function confirmHit(f, amount, critical, point) {
             ? "Point breaker"
             : "",
     );
-    if (!trial?.range && !match && score === foes.length)
+    if (match?.finished || (!trial?.range && !match && score === foes.length))
       finish(true, { start: pos.clone(), end: point.clone(), target: f });
   }
 }
@@ -2337,8 +2374,12 @@ function onlineUpdate(dt) {
   if (!frame) return;
   const current = frame.actors[frame.id],
     side = current.team;
+  const joining = !net.applied;
   const fresh = net.reconcile();
   if (fresh) {
+    // Let the server handle the normal draw time, once on initial deployment.
+    if (joining && !labRun && lobbySlot(!!party?.playing) && !net.player.slot)
+      net.key("Digit2");
     if (roster[current.operator] && currentOperator !== current.operator && !labRun) {
       fittings.hide(true);
       setOperator(current.operator);
@@ -2356,12 +2397,15 @@ function onlineUpdate(dt) {
   }
   const player = net.player;
   elapsed = frame.game.seconds;
+  const relativeTeam = (team) => team === 0 || team === 1 ? team ^ side : team;
   Object.assign(match, frame.game, {
     zone: zones[frame.game.index],
-    scores: side ? [...frame.game.scores].reverse() : frame.game.scores,
-    owner: [0, 1].includes(frame.game.owner)
-      ? frame.game.owner ^ side
-      : frame.game.owner,
+    scores: side ? frame.game.scores.map((_, i) => frame.game.scores[i ^ side]) : frame.game.scores,
+    owner: relativeTeam(frame.game.owner),
+    points: frame.game.points?.map((point, i) => ({
+      ...dominationZones[i], ...point,
+      owner: relativeTeam(point.owner), capturing: relativeTeam(point.capturing),
+    })),
   });
   hp = current.hp;
   human.protectedUntil = frame.protectedUntil ?? 0;
@@ -2563,7 +2607,7 @@ function onlineUpdate(dt) {
       target = lookup[event.to];
     if (
       match.finished &&
-      match.tdm &&
+      (match.tdm || match.mode === "ffa") &&
       event.dead &&
       Math.max(...match.scores) >= match.limit
     ) {
@@ -2625,7 +2669,7 @@ function onlineUpdate(dt) {
     net.close();
     network = null;
     $("connection").hidden = true;
-    finish(match.score(0) > match.score(1), closingHit);
+    finish(match.score(0) > rivalScore(match), closingHit);
   }
 }
 
@@ -2645,9 +2689,9 @@ function update(dt) {
     match.tick(dt, actors);
     const before = Math.floor(human.stats.held);
     for (const a of actors)
-      if (a.hp > 0 && a.team === match.owner && match.inside(a.p))
+      if (defending(match, a))
         a.stats.held += dt;
-    if (match.owner === 0 && hp > 0 && match.inside(pos)) {
+    if (defending(match, human)) {
       const held = Math.floor(human.stats.held);
       if (held > before) {
         points += 10;
@@ -2661,7 +2705,7 @@ function update(dt) {
       }
     }
     if (match.finished) {
-      finish(match.score(0) > match.score(1));
+      finish(match.score(0) > rivalScore(match));
       return;
     }
     if (match.changed || owner !== match.owner)
@@ -2857,7 +2901,7 @@ function update(dt) {
         (-x * Math.cos(yaw) + z * Math.sin(yaw)) / Math.max(0.1, d),
       );
       if (hit && target !== human && !protectedAt(target, elapsed)) {
-        target.hp -= damage(f, target, 22, elapsed);
+        target.hp -= damage(f, target, 22, elapsed, match);
         target.stagger = 0.12;
         actorReaction(target, clearPath(target.p, pos, blocks));
       }
@@ -2867,7 +2911,7 @@ function update(dt) {
         !protectedAt(human, elapsed) &&
         elapsed - lastHit > (options.difficulty === 0 ? 0.21 : 0.125)
       ) {
-        hp -= damage(f, human, rules.impact, elapsed);
+        hp -= damage(f, human, rules.impact, elapsed, match);
         playerHitSound(hp <= 0);
         lastHit = elapsed;
         incoming = Math.atan2(-x, z);
@@ -2890,6 +2934,10 @@ function update(dt) {
           feedback = zoom = 0;
         }
       }
+      if (match?.finished) {
+        finish(match.score(0) > rivalScore(match));
+        return;
+      }
     }
   }
   if (active) sounds.vitals(dt, danger(hp / operator.hp));
@@ -2903,40 +2951,66 @@ function setLabel(id, value) {
 }
 const markers = document.querySelectorAll(".ally"),
   projected = new T.Vector3();
+const pointColors = ["#ffe4a0", "#5aebff", "#ff765e", "#ffc358"];
+function objectiveDistance(zone) {
+  const dx = zone.x - pos.x, dz = zone.z - pos.z;
+  const bearing = Math.atan2(dx, -dz) + yaw;
+  const arrow = Math.cos(bearing) > 0.94 ? "" : Math.sin(bearing) > 0 ? "  ››" : "  ‹‹";
+  return Math.round(Math.hypot(dx, dz)) + " m" + arrow;
+}
+function flagHud(points) {
+  const objective = $("objective");
+  if (!objective.childElementCount) {
+    objective.innerHTML = '<div class="flags"><span></span><span></span><span></span></div><div id="flagHint"></div>';
+    objective.style.color = "#fff";
+  }
+  let nearest, distance = Infinity;
+  for (const [i, point] of points.entries()) {
+    const status = point.contested ? "Contested" : point.capturing >= 0
+      ? (point.capturing ? "Losing" : "Taking") + " " + Math.floor(100 * point.progress / captureSeconds) + "%"
+      : ["Neutral", "Held", "Enemy"][point.owner + 1];
+    const label = objective.firstElementChild.children[i];
+    const text = "ABC"[i] + " · " + status;
+    if (label.textContent !== text) {
+      label.textContent = text;
+      label.style.color = pointColors[point.contested ? 3 : (point.capturing >= 0 ? point.capturing : point.owner) + 1];
+    }
+    const d = Math.hypot(pos.x - point.x, pos.z - point.z);
+    if (d < distance && (point.owner !== 0 || point.contested || point.capturing >= 0)) {
+      nearest = i;
+      distance = d;
+    }
+  }
+  const here = hp > 0 && points.find(p => inZone(pos, p, match.radius));
+  const target = nearest == null ? "Defend all flags" :
+    "ABC"[nearest] + " / " + points[nearest].name + "  " + objectiveDistance(points[nearest]);
+  setLabel("flagHint", (here ? here.name : target) + "   ·   First to " + match.limit);
+}
 function teamHud() {
   const { zone, owner, index, remaining } = match;
-  const color = ["#ffe4a0", "#5aebff", "#ff765e", "#ffc358"][owner + 1];
-  const status = [
-    "Capture",
-    match.inside(pos) && hp > 0 ? "Defending" : "Controlled",
-    "Enemy control",
-    "Contested",
-  ][owner + 1];
-  ring.visible = !match.tdm;
-  ring.position.set(zone.x, 0.067, zone.z);
-  ring.material.color.set(color);
-  const dx = zone.x - pos.x,
-    dz = zone.z - pos.z;
-  const bearing = Math.atan2(dx, -dz) + yaw;
-  const arrow =
-    Math.cos(bearing) > 0.94 ? "" : Math.sin(bearing) > 0 ? "  ››" : "  ‹‹";
-  $("objective").style.color = color;
-  setLabel(
-    "objective",
-    match.tdm
-      ? "Team deathmatch  /  First to " + match.limit
-      : String.fromCharCode(65 + index) +
-          "  /  " +
-          zone.name +
-          "  ·  " +
-          clockText(Math.ceil(remaining)) +
-          "\n" +
-          status +
-          "   " +
-          Math.round(Math.hypot(dx, dz)) +
-          " m" +
-          arrow,
-  );
+  const individual = match.mode === "ffa";
+  const points = match.points;
+  const noZone = match.tdm || individual;
+  for (const [i, mesh] of objectiveRings.entries()) {
+    const point = points ? points[i] : i === 0 && !noZone ? zone : null;
+    mesh.visible = !!point;
+    if (!point) continue;
+    mesh.position.set(point.x, 0.067, point.z);
+    mesh.material.color.set(pointColors[point.contested ? 3 : (point.owner ?? owner) + 1]);
+  }
+  if (points) {
+    flagHud(points);
+  } else if (noZone) {
+    $("objective").style.color = pointColors[0];
+    setLabel("objective", matchLabel(match) + "  /  First to " + match.limit);
+  } else {
+    const status = ["Capture", match.inside(pos) && hp > 0 ? "Defending" : "Controlled",
+      "Enemy control", "Contested"][owner + 1];
+    $("objective").style.color = pointColors[owner + 1];
+    setLabel("objective", String.fromCharCode(65 + index) + "  /  " + zone.name +
+      "  ·  " + clockText(Math.ceil(remaining)) + "\n" + status + "   " +
+      objectiveDistance(zone));
+  }
   for (const label of markers) label.hidden = true;
   $("respawning").hidden = !respawn;
   if (respawn) setLabel("respawning", "Redeploying  /  " + Math.ceil(respawn));
@@ -3004,7 +3078,7 @@ function hud(now) {
   setLabel(
     "count",
     match
-      ? match.scores.map((_, i) => match.score(i)).join(" / ")
+      ? match.score(0) + " / " + rivalScore(match)
       : trial?.range
         ? String(score)
         : score + " / " + foes.length,
@@ -3171,12 +3245,24 @@ function drawMap() {
     c.fillStyle = b.h > 3 ? "#7a8b9899" : "#809aa552";
     c.fillRect(b.x - b.w, b.z - b.d, 2 * b.w, 2 * b.d);
   }
-  if (match && !match.tdm) {
-    c.beginPath();
-    c.arc(match.zone.x, match.zone.z, match.radius, 0, 2 * pi);
-    c.strokeStyle = "#ffe292";
-    c.lineWidth = 0.48;
-    c.stroke();
+  if (match && !match.tdm && match.mode !== "ffa") {
+    for (const [i, p] of (match.points ?? [match.zone]).entries()) {
+      c.beginPath();
+      c.arc(p.x, p.z, match.radius, 0, 2 * pi);
+      c.strokeStyle = match.points ? pointColors[p.contested ? 3 : p.owner + 1] : "#ffe292";
+      c.lineWidth = 0.48;
+      c.stroke();
+      if (match.points) {
+        c.save();
+        c.translate(p.x, p.z);
+        c.rotate(-yaw);
+        c.font = "bold 3px Arial";
+        c.fillStyle = c.strokeStyle;
+        c.textAlign = "center";
+        c.fillText("ABC"[i], 0, 1);
+        c.restore();
+      }
+    }
   }
   for (const f of foes)
     if (f.hp > 0 && f.spotted) {

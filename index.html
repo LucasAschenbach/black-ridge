@@ -20,6 +20,7 @@
     <title>Black Ridge</title>
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <link rel="stylesheet" href="/src/ui/style.css" />
+    <link rel="stylesheet" href="/src/ui/settings.css" />
   </head>
   <body>
     <div id="hud">
@@ -172,19 +173,14 @@
             Settings
           </button>
         </header>
-        <div id="heroName">
-          <div id="spec"></div>
-          <div id="identity"></div>
-        </div>
+        <aside id="heroName" aria-label="Operator loadout"></aside>
         <main id="soloPanel">
-          <div class="tag" id="kicker">
-            Sector 07 &nbsp; / &nbsp; Solo operation
-          </div>
+          <div class="tag" id="kicker"></div>
           <h1>Elimination</h1>
           <div id="matchScore" hidden>
-            <span>Alpha <b id="alphaScore"></b></span>
+            <span><span id="alphaLabel">Alpha</span> <b id="alphaScore"></b></span>
             <time id="matchClock"></time>
-            <span><b id="bravoScore"></b> Bravo</span>
+            <span><b id="bravoScore"></b> <span id="bravoLabel">Bravo</span></span>
           </div>
           <div id="summary"></div>
           <section id="respawnKit" hidden>
@@ -196,23 +192,32 @@
           <section id="setup">
             <h3>Operators</h3>
             <div id="operator" aria-label="Operator" role="group"></div>
-            <div id="kit"></div>
-            <div id="specialty"></div>
-            <h3>Match rules</h3>
-            <div id="rules"></div>
+            <div id="rules" role="group" aria-label="Match setup"></div>
             <p id="objectiveHelp" hidden>
               Hold the marked zone to score every second. Both teams inside
               stops scoring. The zone moves every minute.
             </p>
           </section>
           <div class="deploy">
-            <button id="play" disabled>Deploy</button
+            <button id="play" class="launchAction" disabled>Deploy</button
             ><button id="return" hidden>Back to lobby</button>
             <button id="endMatch" class="endMatch" hidden>End match</button>
           </div>
+          <button id="playTogether" type="button">Play with friends</button>
         </main>
         <section id="party" aria-labelledby="partyTitle" hidden></section>
         <footer>
+          <div class="lobbyKeys padKeys">
+            <span><kbd>D-pad / LS</kbd> Navigate</span>
+            <span><kbd id="selectKey">A</kbd> Select</span>
+            <span><kbd id="backKey">B</kbd> Back</span>
+          </div>
+          <div class="lobbyKeys">
+            <span class="chooseHint"><kbd>A/D</kbd> Operator</span>
+            <span class="deployHint"><kbd>Enter</kbd> Deploy</span>
+            <span class="roomHint"><kbd>Enter</kbd> <span id="roomAction"></span></span>
+            <span><kbd>Esc</kbd> Settings</span>
+          </div>
           <div class="keys">
             <span><kbd>WASD</kbd>Move</span><span><kbd>Shift</kbd>Sprint</span
             ><span><kbd>C</kbd>Crouch / slide</span
@@ -238,34 +243,45 @@
     </dialog>
     <dialog id="settings" aria-labelledby="settingsTitle">
       <form method="dialog">
-        <h2 id="settingsTitle">Settings</h2>
-        <nav class="settingsTabs" aria-label="Settings section">
-          <button
-            type="button"
-            id="generalTab"
-            aria-controls="generalPanel"
-            aria-pressed="true"
-          >
-            Game
-          </button>
-          <button type="button" id="controlsTab" aria-controls="controlsPanel" aria-pressed="false">Controls</button>
-          <button
-            type="button"
-            id="recOpen"
-            aria-controls="recordings"
-            aria-pressed="false"
-          >
-            Replays
-          </button>
-        </nav>
+        <header class="settingsHead">
+          <h2 id="settingsTitle">Settings</h2>
+          <nav class="settingsTabs" aria-label="Settings section">
+            <button
+              type="button"
+              id="generalTab"
+              aria-controls="generalPanel"
+              aria-pressed="true"
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h4m4 0h10M3 12h10m4 0h4M3 18h4m4 0h10"/><circle cx="9" cy="6" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="9" cy="18" r="2"/></svg>Game
+            </button>
+            <button type="button" id="controlsTab" aria-controls="controlsPanel" aria-pressed="false">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 6h10c3 0 4 5 5 10 0 4-3 4-6-1H8c-3 5-6 5-6 1C3 11 4 6 7 6ZM6 11h4m-2-2v4m7-1h1m1-2h1"/></svg>Controls
+            </button>
+            <button
+              type="button"
+              id="recOpen"
+              aria-controls="recordings"
+              aria-pressed="false"
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8a9 9 0 1 1-1 7M4 3v5h5"/><path d="m10 8 6 4-6 4z" fill="currentColor" stroke="none"/></svg>Replays
+            </button>
+          </nav>
+          <button class="settingsClose" aria-label="Close settings"><kbd>Esc</kbd><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 5 14 14M5 19 19 5"/></svg></button>
+        </header>
         <div id="generalPanel" class="settingsGrid">
           <section>
-            <h3>View</h3>
+            <h3><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12Q12-3 22 12 12 27 2 12Z"/><circle cx="12" cy="12" r="3.5"/></svg>View</h3>
+            <div id="viewPreview" aria-hidden="true">
+              <img src="/sector07.jpg" alt="" />
+              <svg viewBox="0 0 48 48"><path d="M4 24h12m16 0h12M24 4v12m0 16v12"/><circle cx="24" cy="24" r="1"/></svg>
+            </div>
             <label
               >Vertical field of view <output id="fovValue"></output
               ><input id="fov" type="range" min="55" max="90" value="66"
             /></label>
-            <h3>Audio</h3>
+          </section>
+          <section>
+            <h3><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-5v16l-5-5H3zM16 8q4 4 0 8m3-11q7 7 0 14"/></svg>Audio</h3>
             <label
               >Master volume <output id="volValue"></output
               ><input id="vol" type="range" min="0" max="100" value="80"
@@ -280,7 +296,7 @@
             /></label>
           </section>
           <section>
-            <h3>Graphics</h3>
+            <h3><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 4h20v13H2zM12 17v4m-5 0h10"/></svg>Graphics</h3>
             <label
               >Quality
               <select id="quality">
@@ -302,13 +318,15 @@
               </select>
             </label>
             <label
-              >Motion blur · High<select id="blur">
+              ><span>Motion blur <small>High quality only</small></span><select id="blur">
                 <option value="0">Off</option>
                 <option value="0.4" selected>Subtle</option>
                 <option value="0.85">Strong</option>
               </select></label
             >
-            <h3>Camera &amp; HUD</h3>
+          </section>
+          <section>
+            <h3><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7.5"/><path d="M2 12h6m8 0h6M12 2v6m0 8v6"/></svg>Camera &amp; HUD</h3>
             <label class="hudSwitch"
               >Spherical projection<input
                 type="checkbox"
@@ -387,54 +405,65 @@
           </div>
         </section>
         <section id="recordings" aria-label="Replays" hidden>
-          <div id="recBody">
-            <label>
-              <input type="checkbox" id="recEnable" aria-describedby="recDescription" />Enable match replays
-            </label>
-            <p id="recDescription"></p>
-            <label>
-              <input type="checkbox" id="recLocal" aria-describedby="recLocalInfo" />Save replays locally
-            </label>
-            <p id="recLocalInfo"></p>
-            <label id="recLimitRow" class="recLimitRow">Storage limit
-              <select id="recLimit">
-                <option value="64" selected>64 MiB</option>
-                <option value="256">256 MiB</option>
-                <option value="1024">1 GiB</option>
-              </select>
-            </label>
-            <nav class="replayLinks" aria-label="Replay policies">
-              <a href="/replay-privacy.html" target="_blank" rel="noopener"
-                >Privacy</a
-              >
-              <a href="/replay-terms.html" target="_blank" rel="noopener"
-                >Terms</a
-              >
-            </nav>
-            <div class="recSummary">
+          <div class="replayLayout">
+            <section id="replayPrefs">
+              <h3><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4" fill="currentColor"/></svg>Recording</h3>
+              <label>
+                <input type="checkbox" id="recEnable" aria-describedby="recDescription" />Enable match replays
+              </label>
+              <p id="recDescription"></p>
+              <label>
+                <input type="checkbox" id="recLocal" aria-describedby="recLocalInfo" />Save replays locally
+              </label>
+              <p id="recLocalInfo"></p>
+              <h3><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m2 14 4-10h12l4 10v6H2zM2 14h20M6 17h1m3 0h1"/></svg>Local storage</h3>
+              <label id="recLimitRow" class="recLimitRow">Storage limit
+                <select id="recLimit">
+                  <option value="64" selected>64 MiB</option>
+                  <option value="256">256 MiB</option>
+                  <option value="1024">1 GiB</option>
+                </select>
+              </label>
+              <meter id="recUsage" min="0" max="64" value="0" aria-label="Local replay storage used"></meter>
               <p id="recStatus" role="status"></p>
-            </div>
-            <div id="recPreview" hidden>
-              <label
-                ><input type="checkbox" id="recVisible" />Show only the player
-                and estimated visible actors</label
-              >
-              <canvas id="recMap" width="500" height="392"></canvas
-              ><input
-                id="recSeek"
-                aria-label="Replay frame"
-                type="range"
-                min="0"
-              /><button type="button" id="recPlay">Play</button
-              ><span id="recInfo"></span>
-            </div>
-            <div id="recList"></div>
+              <nav class="replayLinks" aria-label="Replay policies">
+                <a href="/replay-privacy.html" target="_blank" rel="noopener"
+                  >Privacy</a
+                >
+                <a href="/replay-terms.html" target="_blank" rel="noopener"
+                  >Terms</a
+                >
+              </nav>
+            </section>
+            <section id="recBody">
+              <h3><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 6h20v15H2zM5 3h14m-9 7 5 3.5-5 3.5z"/></svg>Saved matches</h3>
+              <div id="recEmpty" hidden>
+                <svg viewBox="0 0 64 64" aria-hidden="true"><path d="M7 17h50v34H7zM14 12h36M7 24h50M7 44h50M16 17v7m10-7v7m12-7v7m10-7v7M16 44v7m10-7v7m12-7v7m10-7v7"/><path d="m28 28 10 6-10 6z" fill="currentColor"/></svg>
+                <strong>No saved matches</strong>
+                <span>Local replays will appear here.</span>
+              </div>
+              <div id="recPreview" hidden>
+                <label
+                  ><input type="checkbox" id="recVisible" />Show only the player
+                  and estimated visible actors</label
+                >
+                <canvas id="recMap" width="500" height="392"></canvas
+                ><input
+                  id="recSeek"
+                  aria-label="Replay frame"
+                  type="range"
+                  min="0"
+                /><button type="button" id="recPlay">Play</button
+                ><span id="recInfo"></span>
+              </div>
+              <div id="recList"></div>
+            </section>
           </div>
         </section>
         <div class="settingsActions">
-          <button>Done</button>
+          <button>Done<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 12 5 5L20 6"/></svg></button>
           <a href="/credits.html" target="_blank" rel="noopener"
-            >Asset credits</a
+            >Asset credits<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19 19 5M6 5h13v13"/></svg></a
           >
         </div>
       </form>

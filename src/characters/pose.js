@@ -445,10 +445,11 @@ let buckshot;
 
 // XYZ receiver angles and trigger points measured from the clavicles.
 // Each portrait keeps its own rest pose during a change of weight.
+const portraitPistol = [0.29, 0.78, -0.07, -0.025, 0.022, 0.415];
 const portraitCarry = [
   [0.23, 1.05, -0.08, -0.128, -0.064, 0.268],
   [0.33, 0.94, -0.08, -0.128, -0.064, 0.268],
-  [0.514, 0.706, 0.057, -0.117, 0.047, 0.325],
+  [0.448, 0.785, 0.04, -0.117, 0.051, 0.325],
   [0.389, 0.677, 0.114, -0.104, 0.077, 0.336],
 ];
 export function carry(root, body, rig, prop, index, portrait) {
@@ -474,7 +475,9 @@ export function carry(root, body, rig, prop, index, portrait) {
       collar,
       scoutPortrait
         ? new V(1.48, -0.92, -0.46)
-        : pumpPortrait && new V(1.34, -1.05, -0.46),
+        : pumpPortrait || (portrait && !rest)
+          ? new V(1.34, -1.05, -0.46)
+          : null,
     );
   const seatOffset = new V(...grip.offset);
   // The portrait stock sits over the sleeve. Angle the wrist about
@@ -585,7 +588,7 @@ export function carry(root, body, rig, prop, index, portrait) {
     const examine = attention ? check.focus : 0;
     if (collar) collar.rotation.z = examine ? focusRotation * check.collar : 0;
     if (portrait) {
-      const [dip, yaw, roll, x, y, z] = portraitCarry[index];
+      const [dip, yaw, roll, x, y, z] = pistol ? portraitPistol : portraitCarry[index];
       body.rotation.set(
         dip + 0.024 * breath - 0.095 * shift + 0.046 * settle - 0.091 * adjust,
         yaw + 0.048 * Math.sin(phase * 0.64) + 0.097 * shift,

@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 235" fill="#edf1f3">
+  <defs>
+    <pattern id="check" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(18)">
+      <path d="M0 0h7v7" stroke="#b4c1c8" stroke-width="3" fill="none"/>
+    </pattern>
+  </defs>
+  <path d="M2 76l16-18 7-22h-9V23h14l4-11h282v5h3v47h-5v7h-30v10h-70l-9 5h-68l-13 12-6 30q-16 3-19 22l-14 56 3 24H8Q1 212 15 172l20-57Q47 85 1 80zm37-64 4-8h12l2 8zm253 0V5h15l6 7z"/>
+  <path d="M121 126h56q18 0 21-40m-59-2q12 27 27 34" stroke="#edf1f3" stroke-width="8" fill="none"/>
+  <path d="M29 61h65q7 13 3 30l9 8-7 11 4 10-11 12-20 78 3 14H12l3-32 26-83Q47 85 17 77Z" fill="#82929c" stroke="#495765" stroke-width="3"/>
+  <path d="M30 66h61l1 28 8 6-7 10 4 8-10 12-19 79 1 11H17l3-28 25-82Q52 84 25 76Z" fill="url(#check)"/>
+  <path fill="#aab7bf" d="M143 12h51v7h-51zM38 43h275v6H35zm118-7h151v3H156zm-11 18h16l-7 25h-14z"/>
+  <g stroke="#445562" fill="none">
+    <path stroke-width="3" d="M26 53h256v17h-84m2 6h78M40 16 27 46m97 7v11m187-39v39M15 212l56 2M200 25h105"/>
+    <path stroke-width="23" stroke-dasharray="3 5" d="M49 33h44m150 0h32"/>
+    <path stroke-width="7" stroke-dasharray="4 10" d="M235 79h42"/>
+    <path stroke-width="6" stroke-linecap="round" d="M61 58h20m35 11h.1m19 4h.1m37-9h10M62 88h15"/>
+  </g>
+  <path d="M40 193h19m-14-6h16M55 79h29v19H55Z" fill="none" stroke="#e1e9ed" stroke-width="3"/>
+</svg>

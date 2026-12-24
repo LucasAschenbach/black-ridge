@@ -67,7 +67,7 @@ try {
   await page.goto(process.env.GAME_URL || "http://127.0.0.1:5173/");
   await page.waitForSelector("#play:enabled", { timeout: 65000 });
   await page.click(`#operator button:nth-child(${pump ? 4 : 1})`);
-  await page.click("#mode button:nth-child(2)");
+  await page.click('#mode [data-mode="hardpoint"]');
   await page.click("#difficulty button:first-child");
   await page.click("#play");
   await page.waitForSelector("#life:visible");

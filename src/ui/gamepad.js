@@ -141,6 +141,10 @@ export function controller({
     if (value === using && !refresh) return;
     using = value;
     document.documentElement.classList.toggle("padNav", value);
+    if (value) {
+      document.getElementById("selectKey").textContent = padLabel("A");
+      document.getElementById("backKey").textContent = padLabel("B");
+    }
     footer.innerHTML = value
       ? hints
           .map(

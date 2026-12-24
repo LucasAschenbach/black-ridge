@@ -133,7 +133,7 @@ try {
     await page.waitForSelector("#play:enabled", { timeout: 90000 });
     if (await page.isVisible("#noticeDone")) await page.click("#noticeDone");
     if (mode === "solo") {
-      await page.click("#mode button:nth-child(2)");
+      await page.click('#mode [data-mode="hardpoint"]');
       await page.click("#play");
     } else {
       await page.click("#privateLobby");

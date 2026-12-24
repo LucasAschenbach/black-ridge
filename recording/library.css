@@ -1,25 +1,3 @@
-#recordings p,
-#recordings label,
-#recList {
-  font:
-    400 16px/1.35 "Ridge Standings",
-    Ridge,
-    sans-serif;
-  color: #b6c6d0;
-  text-transform: none;
-  letter-spacing: normal;
-}
-#recordings label {
-  margin: 10px 0;
-  color: white;
-}
-#recordings input[type="checkbox"] {
-  display: inline-block;
-  vertical-align: middle;
-  width: 18px;
-  height: 18px;
-  margin: 0 8px 0 0;
-}
 #settings #recordings button {
   display: inline-flex;
   align-items: center;
@@ -51,10 +29,6 @@
   height: 14px;
   mask: var(--glyph) center/contain no-repeat;
 }
-#recordings #recStatus {
-  color: #ffbd53;
-  margin: 20px 0 8px;
-}
 #recList > div {
   display: flex;
   align-items: center;
@@ -80,71 +54,9 @@
   display: none;
 }
 
-#settings[open] form {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-}
-#settings[open] {
-  overflow: hidden;
-}
-#settings[open] {
-  display: flex;
-  flex-direction: column;
-}
-#settings .settingsGrid,
-#settings #recordings {
-  min-height: 0;
-  overflow: auto;
-  overscroll-behavior: contain;
-  padding-right: 6px;
-}
-#settings .settingsActions {
-  flex: none;
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 12px;
-}
-#settings .settingsActions a {
-  margin-right: auto;
-}
-#settings [hidden],
 #replayNotice[hidden],
 #replayNotice [hidden] {
   display: none;
-}
-#settings .settingsTabs {
-  display: flex;
-  gap: 22px;
-  border-bottom: 1px solid #ffffff30;
-  margin-bottom: 16px;
-}
-#settings .settingsTabs button {
-  margin: 0;
-  padding: 8px 2px 12px;
-  background: none;
-  color: #a9b8c1;
-  border: 0;
-  width: auto;
-  font:
-    700 17px/1.25 Ridge,
-    sans-serif;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-}
-#settings .settingsTabs button[aria-pressed="true"] {
-  box-shadow: inset 0 -3px var(--accent);
-  color: white;
-}
-#settings .settingsTabs button:hover {
-  color: var(--accent);
-}
-#settings #recordings label {
-  margin: 10px 0 4px;
-}
-#settings #recordings p {
-  margin: 3px 0 13px 26px;
 }
 #replayNotice {
   position: fixed;
@@ -184,9 +96,6 @@
   justify-content: flex-end;
   gap: 10px;
 }
-#settings #recordings a {
-  color: #ffbd53;
-}
 #replayNotice button {
   letter-spacing: 0.05em;
   background: #253540;
@@ -207,47 +116,6 @@
   }
 }
 
-#settings #recordings label {
-  font-size: 17px;
-}
-#settings #recordings .recLimitRow,
-.recSummary,
-.replayLinks {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  flex-wrap: wrap;
-}
-#settings #recordings .recLimitRow,
-.recSummary {
-  justify-content: space-between;
-}
-#settings #recordings #recLimitRow[hidden] {
-  display: none;
-}
-#settings #recordings .recLimitRow {
-  margin: 14px 0 14px 26px;
-}
-#settings #recordings #recStatus {
-  margin: 0;
-}
-.recSummary {
-  padding: 12px 0;
-  gap: 8px;
-}
-.replayLinks {
-  margin: 10px 0 14px;
-}
-#settings #recordings .replayLinks a {
-  display: inline;
-  margin: 0;
-  font:
-    400 16px "Ridge Standings",
-    Ridge,
-    sans-serif;
-  text-underline-offset: 3px;
-  letter-spacing: normal;
-}
 #recList > div:has(#recPreview) {
   padding: 10px;
   background: #1b2731;

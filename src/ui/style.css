@@ -1372,22 +1372,6 @@ h3:after {
     ),
     linear-gradient(#060d173d, transparent 21%, transparent 76%, #02091659);
 }
-#settings {
-  max-height: 91vh;
-  overflow: auto;
-}
-#settings label {
-  margin-bottom: 21px;
-}
-@media (max-height: 820px) {
-  #settings {
-    padding: 21px;
-  }
-  #settings label {
-    margin-bottom: 15px;
-  }
-}
-
 /* Rendered crew cards and brushed surfaces in the deployment menu. */
 :is(#operator, #partyOperators, #respawnOperators) canvas {
   position: absolute;
@@ -1714,11 +1698,6 @@ h3:after {
 #start footer {
   color: #ddd;
 }
-#settings {
-  background: #141517f7;
-  border: 1px solid #ffffff21;
-  border-top: 3px solid var(--accent);
-}
 #boot .tag {
   color: var(--accent);
 }
@@ -1784,55 +1763,6 @@ h3:after {
   }
 }
 
-#settings .hudSwitch {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-#settings .hudSwitch input {
-  appearance: none;
-  width: 36px;
-  height: 18px;
-  flex: none;
-  margin: 0;
-  cursor: pointer;
-  background: #37393b;
-  border: 1px solid #ffffff45;
-}
-#settings .hudSwitch input::before {
-  content: "";
-  display: block;
-  width: 12px;
-  height: 12px;
-  margin: 2px;
-  background: white;
-}
-#settings .hudSwitch input:checked {
-  background: var(--accent);
-}
-#settings .hudSwitch input:checked::before {
-  transform: translateX(18px);
-  background: #171717;
-}
-
-@media (max-height: 680px) {
-  #settings {
-    padding: 15px 20px;
-  }
-  #settings h2 {
-    margin: 4px 0 12px;
-  }
-  #settings input[type="range"] {
-    margin: 7px 0;
-  }
-  #settings label {
-    margin-bottom: 12px;
-  }
-  #settings a {
-    margin-top: 10px;
-  }
-}
 #reload:not(:empty)::after {
   background: linear-gradient(
     90deg,
@@ -1875,6 +1805,21 @@ h3:after {
     #06121bb0 70%,
     transparent
   );
+}
+#objective .flags {
+  display: flex;
+  justify-content: center;
+  font-weight: 700;
+}
+#objective .flags span {
+  width: 7em;
+  border-bottom: 2px solid currentColor;
+  margin: 0 .25em .25em;
+  padding-bottom: .12em;
+}
+#flagHint {
+  font-size: .9em;
+  color: #d7e1e6;
 }
 #objective::first-line {
   color: #fff;
@@ -2273,13 +2218,6 @@ h3:after {
     gap: 5px;
   }
 }
-#settings label:has(input[type="range"]) {
-  margin-bottom: 13px;
-}
-#settings input[type="range"] {
-  margin: 6px 0;
-}
-
 /* Match actions share the same illuminated surface as lobby deployment. */
 #hud #start:not(.lobby) .deploy {
   align-items: stretch;
@@ -2302,14 +2240,14 @@ h3:after {
     sans-serif;
   letter-spacing: 0.015em;
 }
-#hud #party :is(#copyLink, #leaveRoom) {
+#hud #party #copyLink {
   font:
     11px/1.2 "Black Ridge Vector",
     Ridge,
     sans-serif;
   letter-spacing: 0;
 }
-#hud #start :is(#return, #options, #copyLink, #leaveRoom) {
+#hud #start :is(#return, #options, #copyLink) {
   color: #e1e5e7;
   border: 1px solid #c0d1e14a;
   border-left: 3px solid #a7b4bd;
@@ -2326,7 +2264,7 @@ h3:after {
 }
 #hud
   #start
-  :is(#return, #options, #copyLink, #leaveRoom):enabled:is(
+  :is(#return, #options, #copyLink):enabled:is(
     :hover,
     :focus-visible
   ) {
@@ -2336,223 +2274,10 @@ h3:after {
     inset 18px 0 26px -12px #ff750070,
     0 0 16px #ff750025;
 }
-#settings {
-  width: min(780px, 95vw);
-  padding: clamp(18px, 3.2vh, 32px);
-  background:
-    linear-gradient(110deg, #0b0f12fa 25%, #161b20ee),
-    url(/sector07.jpg) center/cover;
-  box-shadow:
-    0 24px 100px #000a,
-    inset 0 1px #ffc48877;
-  font:
-    500 17px Ridge,
-    sans-serif;
-  scrollbar-color: #a96836 #121619;
-}
-#settings::backdrop {
-  background: #03080c99;
-  backdrop-filter: blur(8px);
-}
-#settings h2 {
-  font: 800 40px/0.98 Ridge;
-  letter-spacing: 0.02em;
-  margin: 6px 0 20px;
-}
-.settingsGrid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 36px;
-}
-#settings h3 {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  font:
-    700 15px Ridge,
-    sans-serif;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: #f4f6f8;
-  margin: 18px 0 11px;
-}
-#settings h3:first-child {
-  margin-top: 0;
-}
-#settings h3::after {
-  content: "";
-  flex: 1;
-  height: 1px;
-  background: #ffffff50;
-}
-#settings .settingsGrid label {
-  font:
-    400 17px/1.2 "Ridge Standings",
-    Ridge,
-    sans-serif;
-  letter-spacing: 0.02em;
-  color: #e0e6eb;
-  margin: 0 0 9px;
-}
-#settings .settingsGrid label:last-child {
-  margin: 0;
-}
-#settings .settingsGrid label:has(select),
-#settings .settingsGrid .hudSwitch {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  min-height: 40px;
-  gap: 8px;
-}
-#renderSize {
-  display: block;
-  font-size: 14px;
-  color: #ffaf65;
-  font-variant-numeric: tabular-nums;
-}
-#settings output {
-  font:
-    400 16px "Ridge Standings",
-    Ridge,
-    sans-serif;
-  font-variant-numeric: tabular-nums;
-  color: #ffaf65;
-}
-#settings :is(.settingsGrid, #controlsPanel) input[type="range"] {
-  cursor: pointer;
-  margin: 4px 0 0;
-  accent-color: #ff862c;
-}
-#settings select {
-  appearance: none;
-  margin: 0;
-  min-width: 124px;
-  padding: 7px 28px 7px 11px;
-  font:
-    400 16px "Ridge Standings",
-    Ridge,
-    sans-serif;
-  color: #fff;
-  cursor: pointer;
-  background:
-    linear-gradient(45deg, transparent 50%, #ffa55c 50%) right 15px center / 5px
-      5px no-repeat,
-    linear-gradient(135deg, #ffa55c 50%, transparent 50%) right 10px center /
-      5px 5px no-repeat,
-    linear-gradient(110deg, #313942, #1d232a);
-  border: 1px solid #ffffff38;
-  border-left: 2px solid var(--accent);
-}
-#settings option {
-  font: inherit;
-  background: #181e24;
-}
-#settings :is(select, .hudSwitch input):is(:hover, :focus-visible) {
-  border-color: #ffae68;
-  box-shadow: 0 0 12px #ff761e40;
-}
-#settings .hudSwitch input:checked {
-  box-shadow: 0 0 11px #ff790040;
-  border-color: #ffb775;
-}
-#settings .settingsActions {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  border-top: 1px solid #ffffff24;
-  padding-top: 16px;
-  margin-top: 22px;
-}
-#settings .settingsActions button {
-  width: 138px;
-  margin: 0;
-  padding: 10px 16px;
-  background: var(--accent);
-  color: #17130f;
-  border: 1px solid transparent;
-  box-shadow: none;
-  font:
-    13px/20px "Black Ridge Vector",
-    Ridge,
-    sans-serif;
-  letter-spacing: 0.035em;
-}
-#settings .settingsActions button:is(:hover, :focus-visible) {
-  border-color: #ffcd96;
-  background: #ffa44b;
-}
-#settings .settingsActions a {
-  order: -1;
-  font: 500 14px Ridge;
-  letter-spacing: 0.04em;
-  color: #abb1b6;
-  margin: 0;
-  text-transform: none;
-  text-decoration: underline;
-  text-underline-offset: 4px;
-  text-decoration-color: #ffffff40;
-}
-#settings .settingsActions a:hover {
-  color: white;
-}
 @media (max-width: 680px) {
-  .settingsGrid {
-    grid-template-columns: 1fr;
-    gap: 20px;
-  }
   #hud #start:not(.lobby) .deploy {
     flex-direction: column;
     gap: 8px;
-  }
-  #settings .settingsActions a {
-    padding: 0 10px;
-  }
-}
-#settings :is(.settingsGrid, #controlsPanel) input[type="range"] {
-  appearance: none;
-  height: 16px;
-  background: linear-gradient(
-      90deg,
-      #df621b,
-      #ffac5e var(--fill),
-      #ffffff26 var(--fill)
-    )
-    center/100% 4px no-repeat;
-}
-#settings input[type="range"]::-webkit-slider-thumb {
-  appearance: none;
-  width: 9px;
-  height: 15px;
-  background: #ffad64;
-  border: 1px solid #ffcd95;
-  box-shadow: 0 0 8px #ff760085;
-}
-#settings input[type="range"]::-moz-range-thumb {
-  width: 8px;
-  height: 14px;
-  background: #ffad64;
-  border: 1px solid #ffcd95;
-  border-radius: 0;
-  box-shadow: 0 0 8px #ff760085;
-}
-@media (max-height: 700px) and (min-width: 681px) {
-  #settings {
-    padding: 16px 22px;
-  }
-  #settings h2 {
-    font-size: 32px;
-    margin: 3px 0 12px;
-  }
-  #settings .settingsGrid label {
-    margin-bottom: 6px;
-  }
-  #settings h3 {
-    margin: 11px 0 7px;
-  }
-  #settings .settingsActions {
-    margin-top: 12px;
-    padding-top: 12px;
   }
 }
 
@@ -2633,9 +2358,6 @@ h3:after {
 #boot strong {
   font-size: min(8.8vw, 82px);
 }
-#settings h2 {
-  font-size: min(7vw, 26px);
-}
 #hud #start h1 {
   font-size: min(6.5vh, 5.1vw, 51px);
   line-height: 1.12;
@@ -2700,13 +2422,13 @@ h3:after {
   text-transform: uppercase;
   letter-spacing: 0.09em;
 }
-#matchScore span {
+#matchScore > span {
   display: flex;
   gap: 12px;
   align-items: center;
   color: #75d7eb;
 }
-#matchScore span:last-child {
+#matchScore > span:last-child {
   justify-content: flex-end;
   color: #ff907a;
 }
@@ -2812,7 +2534,6 @@ h3:after {
 #boot #progress { width: 100%; margin: 10px 0 0; background: #fff3; }
 #progress > div { box-shadow: 0 0 12px #ff841766; }
 /* Input guide */
-#settings:has(#controlsPanel:not([hidden])) { width: min(1000px, 96vw); max-height: 96vh; }
 #controlsPanel { min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 2px 6px 2px 2px; }
 .controlToolbar, .deviceSwitch, #padOptions {
   display: flex;
@@ -3016,13 +2737,6 @@ html.padNav #fieldKit.usingPad .kitCard.selected .kitParts button[aria-pressed="
   scroll-margin:10px;
   transition:none !important;
   z-index:2;
-}
-/* Leave room for the ring inside the scrolling panel's clipping edge. */
-html.padNav #settings :is(.settingsGrid, #recordings, #controlsPanel) {
-  margin-left:-6px;
-  padding-left:6px;
-  margin-bottom:-6px;
-  padding-bottom:6px;
 }
 html.padNav #settings label:has(:is(input,select):focus) {
   color:#adf5ff !important;

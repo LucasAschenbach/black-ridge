@@ -41,7 +41,7 @@ function drawBase(canvas, blocks) {
   c.textAlign = "center";
   c.font = "bold 16px Arial";
   for (const [title, x, z] of [
-    ["TRANSFER", -26, 0],
+    ["TRANSFER", -26, -5],
     ["NORTH YARD", -6, -19],
     ["FREIGHT", -13, 3],
     ["TURBINE", 13, -7],
@@ -84,18 +84,23 @@ export function overview(canvas, blocks) {
     base ??= drawBase(canvas, blocks);
     live.clearRect(0, 0, 800, 880);
     live.drawImage(base, 0, 0);
-    if (match && !match.tdm) {
-      live.beginPath();
-      live.arc(
-        436 + 12 * match.zone.x,
-        455 + 12 * match.zone.z,
-        match.radius * 12,
-        0,
-        2 * Math.PI,
-      );
-      live.strokeStyle = "#ffe292";
-      live.lineWidth = 4;
-      live.stroke();
+    if (match && !match.tdm && match.mode !== "ffa") {
+      live.save();
+      for (const [i, point] of (match.points ?? [match.zone]).entries()) {
+        const x = 436 + 12 * point.x, y = 455 + 12 * point.z;
+        live.beginPath();
+        live.arc(x, y, match.radius * 12, 0, 2 * Math.PI);
+        live.strokeStyle = point.contested ? amber : ["#ffe292", "#5aebff", "#ff765e"][(point.owner ?? -1) + 1];
+        live.lineWidth = 4;
+        live.stroke();
+        if (match.points) {
+          live.fillStyle = live.strokeStyle;
+          live.font = "22px " + vector;
+          live.textAlign = "center";
+          live.fillText("ABC"[i], x, y + 8);
+        }
+      }
+      live.restore();
     }
     for (const f of foes) {
       if (f.hp <= 0 || !f.spotted) continue;

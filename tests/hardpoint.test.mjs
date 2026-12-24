@@ -24,12 +24,16 @@ try {
  window.qa={
  blocks,
  get eye(){return pos.y},
+ get limits(){return [match.duration,match.limit]},
  get state(){return [actors.filter(a=>!a.team).length,actors.filter(a=>a.team).length,hp,match.seconds]},
  counts:[],
  fall(){const play=sounds.countdown;sounds.countdown=n=>{this.counts.push(n);play(n)};hp=0;respawn=3;foes[0].hp=0;},
  get lives(){return foes[0].lives},
  rotate(){match.tick(60,actors);update(.05)},
- win(){match.scores[0]=150;update(.05)}
+ win(){match.scores[0]=match.limit;update(.05)},
+ get offline(){return !network && match.tdm && !ring.visible},
+ kill(){const enemy=foes.find(f=>f.team && f.hp>0);confirmHit(enemy,1000,false,enemy.p);return match.score(0)},
+ clinch(){match.scores[0]=match.limit-1;this.kill()}
  };`,
       });
     },
@@ -40,7 +44,15 @@ try {
     await p.evaluate(() => window.qa.blocks),
     JSON.parse(readFileSync("tools/sector07.json")),
   );
-  await p.click("#mode button:nth-child(2)");
+  assert.deepEqual(
+    await p.locator('#mode button:not([data-mode="local"]) span').allTextContents(),
+    ["Elimination", "TDM", "Domination", "Hardpoint", "Free For All"],
+  );
+  await p.click('#mode [data-mode="hardpoint"]');
+  await p.click("#hardpointLimit button:nth-child(2)");
+  await p.click("#hardpointDuration button:last-child");
+  await p.click('#mode [data-mode="domination"]');
+  await p.click('#mode [data-mode="hardpoint"]');
   await p.click("#play");
   await p.waitForFunction(() =>
     document.getElementById("objective").textContent.includes("Crane Lane"),
@@ -49,6 +61,7 @@ try {
     await p.evaluate(() => window.qa.state.slice(0, 3)),
     [4, 4, 100],
   );
+  assert.deepEqual(await p.evaluate(() => window.qa.limits), [600,75]);
   await p.screenshot({ path: "/tmp/hardpoint.jpg" });
   await p.keyboard.press("z");
   await p.waitForFunction(() => window.qa.eye < 0.5);
@@ -99,9 +112,39 @@ try {
   assert.equal(await p.locator("#summary progress").count(), 1);
   await p.click("#play");
   await p.waitForFunction(() => window.qa.state[3] < 5);
+  await p.keyboard.press("Escape");
+  await p.click("#return");
+  await p.click("#confirmExit");
+  await p.click('#mode [data-mode="tdm"]');
+  await p.click("#tdmLimit button:first-child");
+  await p.click("#tdmDuration button:first-child");
+  await p.click("#play");
+  await p.waitForFunction(() =>
+    document.getElementById("objective").textContent.includes("First to 5"),
+  );
+  assert.deepEqual(await p.evaluate(() => window.qa.state.slice(0, 2)), [4, 4]);
+  assert(await p.evaluate(() => window.qa.offline));
+  assert.equal(await p.evaluate(() => window.qa.kill()), 1);
+  await p.waitForFunction(() => window.qa.lives >= 1);
+  await p.keyboard.press("Escape");
+  await p.waitForSelector("#play:visible");
+  assert.match(await p.textContent("#kicker"), /Team deathmatch/i);
+  await p.click("#play");
+  await p.evaluate(() => window.qa.clinch());
+  await p.waitForSelector("#finale:visible");
+  await p.keyboard.press("Space");
+  await p.waitForSelector("#start.completed:visible");
+  assert.equal(await p.textContent("#start h1"), "Victory");
+  assert.match(await p.textContent("#summary"), /Team deathmatch/i);
+  await p.click("#return");
+  assert.match(await p.textContent("#start h1"), /Team deathmatch/i);
+  assert.equal(await p.isVisible("#kicker"), false);
+  assert.match(await p.getAttribute("#rules", "aria-description"), /1 min · First to 5/);
+  assert.equal(await p.textContent('#tdmDuration [aria-pressed=true]'), "1 min");
+  assert.equal(await p.textContent('#tdmLimit [aria-pressed=true]'), "5");
   assert.deepEqual(errors, []);
   console.log(
-    "Hardpoint map, team sizes, redeployment, rotation, pause, victory and restart passed",
+    "Hardpoint and offline Team Deathmatch, team sizes, redeployment, rotation, pause, victory and restart passed",
   );
 } finally {
   await browser.close();

@@ -1,6 +1,7 @@
 import { createRecorder } from "./recorder.js";
 import { list, remove, download, shouldUpload } from "./storage.js";
 import { unpack } from "./codec.js";
+import { modes } from "../multiplayer/rules.js";
 import "./library.css";
 
 export function library(onChange) {
@@ -183,27 +184,38 @@ export function library(onChange) {
       if (version !== generation) return;
       if (focused && !rows.some((r) => r.id === focused)) closePreview();
       const mb = rows.reduce((n, r) => n + r.bytes, 0) / 1048576;
+      $("recEmpty").hidden = rows.length > 0;
+      const usage = $("recUsage");
+      usage.hidden = !config.limit;
+      if (config.limit) {
+        usage.max = config.limit;
+        usage.value = mb;
+        usage.setAttribute("aria-valuetext", `${mb.toFixed(2)} of ${config.limit} MiB`);
+      }
       status.textContent =
         note ||
         [
           rows.length + (rows.length === 1 ? " replay" : " replays"),
           mb.toFixed(2) +
             (config.limit ? " / " + config.limit + " MiB" : " MiB local"),
-          rec.active ? "Recording" : "Ready",
+          rec.active ? "Recording" : config.enabled ? "Ready" : "Off",
         ].join(" · ");
       entries.replaceChildren();
       for (const r of rows) {
         const line = document.createElement("div"),
           label = document.createElement("span");
-        label.textContent = [
-          r.mode +
-            (r.checkpoint
-              ? " · Bot Lab #" + r.checkpoint.epoch
-              : r.personal
-                ? " · You only"
-                : r.online
-                  ? " · Shared"
-                  : ""),
+        const title = document.createElement("strong");
+        title.textContent =
+          (modes[r.mode]?.label ?? r.mode) +
+          (r.checkpoint
+            ? " · Bot Lab #" + r.checkpoint.epoch
+            : r.personal
+              ? " · You only"
+              : r.online
+                ? " · Shared"
+                : "");
+        const detail = document.createElement("small");
+        detail.textContent = [
           new Date(r.created).toLocaleString(),
           Math.ceil(r.bytes / 1024) + " KiB",
           r.end || "checkpoint",
@@ -213,6 +225,7 @@ export function library(onChange) {
               ? ["Upload queued"]
               : []),
         ].join(" · ");
+        label.append(title, detail);
         line.append(label);
         for (const name of ["Inspect", "Export", "Delete"]) {
           const button = document.createElement("button");
@@ -268,6 +281,7 @@ export function library(onChange) {
         entries.append(line);
       }
     } catch {
+      $("recEmpty").hidden = $("recUsage").hidden = true;
       status.textContent = "Local storage unavailable.";
     }
   }
@@ -315,7 +329,12 @@ export function library(onChange) {
         ctx.arc(p.x, p.z, r, 0, Math.PI * 2);
         ctx.fill();
       }
-      if (map.zones[game?.zone] && meta.mode !== "tdm")
+      if (meta.mode === "domination" && game) {
+        [3, 0, 4].forEach((zone, i) => {
+          if (map.zones[zone]) circle(map.zones[zone], 3.25,
+            ["#ecb45344", "#64dafb66", "#ff716b66", "#ffc25c88"][game["flag" + i] + 1]);
+        });
+      } else if (map.zones[game?.zone] && !["tdm", "ffa"].includes(meta.mode))
         circle(map.zones[game.zone], 3.25, "#ecb45344");
       const limited = $("recVisible").checked;
       const shown = limited ? actors.filter((a) => a.id === meta.self) : actors;
@@ -328,7 +347,7 @@ export function library(onChange) {
       for (const a of shown) {
         if (!a.hp || a.vacant) continue;
         const color =
-          a.id === meta.self ? "#ffbf54" : a.team ? "#ff716b" : "#64dafb";
+          a.id === meta.self ? "#ffbf54" : a.team || meta.mode === "ffa" ? "#ff716b" : "#64dafb";
         if (limited && obs && a.id === meta.self) {
           circle(obs, 0.58, color);
           ctx.fillStyle = "#ffbf5422";

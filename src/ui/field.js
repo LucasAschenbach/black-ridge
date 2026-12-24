@@ -1,3 +1,4 @@
+import { rivalScore } from "../game/match.js";
 // Field uses screen coordinates. Top and bottom occupy adjacent atlas strips.
 export function fieldDisplay(
   c,
@@ -42,12 +43,15 @@ export function fieldDisplay(
   c.shadowBlur = 3;
   c.lineJoin = "round";
   const range = import.meta.env.DEV ? activeTargets : null;
+  const individual = match?.mode === "ffa";
   // Map and opposing progress tracks share the same left edge.
   corners(24, 8, 141, 141, 5, "#e8faff60");
   glow(79, 180, 148, 66, "#07151e8a");
   type(
     range != null
       ? "RANGE"
+      : individual ? "FREE FOR ALL"
+      : match?.points ? "DOMINATION"
       : match?.tdm
         ? "TEAM DM"
         : match
@@ -67,13 +71,13 @@ export function fieldDisplay(
       match ? match.score(0) : score,
       189,
       cyan,
-      range != null ? "ELIMINATIONS" : match ? "ALLIES" : "CLEARED",
+      range != null ? "ELIMINATIONS" : individual ? "YOU" : match ? "ALLIES" : "CLEARED",
     ],
     [
-      match ? match.score(1) : remaining,
+      match ? rivalScore(match) : remaining,
       200,
       red,
-      range != null ? "TARGETS" : match ? "ENEMY" : "HOSTILES",
+      range != null ? "TARGETS" : individual ? "BEST RIVAL" : match ? "ENEMY" : "HOSTILES",
     ],
   ]) {
     const fill = Math.min(131, (131 * n) / (match ? match.limit : count));

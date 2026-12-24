@@ -17,7 +17,7 @@ try {
   p.on("pageerror", (e) => errors.push(e.message));
   await p.goto("http://127.0.0.1:5173");
   await p.waitForSelector("#play:enabled", { timeout: 60000 });
-  await p.click("#mode button:nth-child(2)");
+  await p.click('#mode [data-mode="hardpoint"]');
   await p.click("#play");
   await p.waitForSelector("#objective:visible");
   await p.waitForTimeout(1500);

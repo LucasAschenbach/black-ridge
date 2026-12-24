@@ -79,6 +79,9 @@ try {
   const b = await open(link);
   await join(b, "Vega");
   assert(await b.isDisabled("#rule-mode button:first-child"));
+  assert.deepEqual(await a.locator("#rule-mode button span").allTextContents(),
+    ["TDM", "Domination", "Hardpoint", "Free For All", "Battle Royale"]);
+  assert(await a.isDisabled("#rule-mode .comingSoon"));
   await b.click("#alpha button");
   await a.waitForSelector("#alpha strong:text('Vega')");
   await b.click("#bravo button");
@@ -103,10 +106,14 @@ try {
     await b.locator("#launch", { hasText: "Cancel ready" }).waitFor();
     await a.waitForSelector("#launch:enabled");
   }
+  await a.click('#partyKit [data-slot="1"]');
   await readyUp();
+  assert.equal(await a.getAttribute("#partyKit", "data-slot"), "1");
   await a.screenshot({ path: "/tmp/ridge-ready.jpg" });
   await a.click("#launch");
   await Promise.all([a, b].map(inGame));
+  await a.waitForFunction(() => Number(document.getElementById("mag").textContent) === 8);
+  await b.waitForFunction(() => Number(document.getElementById("mag").textContent) === 30);
   await a.waitForFunction(() =>
     /ping +[0-9]+ ms.*probe loss +[0-9]+%/i.test(
       document.querySelector("#connection").textContent,

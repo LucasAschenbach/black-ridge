@@ -56,7 +56,7 @@ export function workshop({
   $("inGame").append(flag);
   const shortcut = document.createElement("button");
   shortcut.id = "localRange";
-  shortcut.textContent = "F2  ·  Range";
+  shortcut.innerHTML = "Range <kbd>F2</kbd>";
   shortcut.onclick = () => enter(options.operator);
   $("musicSwitch").before(shortcut);
   let appliedMap = "",

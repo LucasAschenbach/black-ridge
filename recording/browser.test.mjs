@@ -81,7 +81,7 @@ try {
       await p.click("#joinRoom");
       await p.click("#launch");
     } else await p.getByRole("button", { name: "Local 4v4" }).click();
-  } else await p.click("#mode button:nth-child(2)");
+  } else await p.click('#mode [data-mode="hardpoint"]');
   if (!hosted || !process.env.TEST_ONLINE) await p.click("#play");
   await p.waitForFunction(() =>
     document.querySelector("#objective").textContent.includes("Crane Lane"),
