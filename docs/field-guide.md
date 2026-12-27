@@ -47,7 +47,7 @@ The Settings menu saves mouse sensitivity, aim sensitivity, vertical field of vi
 
 To reduce heat while keeping the same picture detail, choose **Settings → Graphics → Frame limit → 30 FPS**. The game still processes inputs on every browser frame. Motion looks less smooth and a new input can take longer to appear. The default limit is 60 FPS on desktop and 30 FPS on phones. **Display refresh** follows the screen on faster displays.
 
-**Mobile → Auto** limits the output to 1280 pixels on the long edge and 600 on the short edge. When frames repeatedly run late, it can reduce the world resolution independently of the weapon, scope and HUD. Mobile also works on laptops. Reload once after changing to or from Mobile to switch the texture pack and shadow atlas. [Touch controls](../README.md#phone) stay aligned with the map and ammo counter, so the two visor effects are unavailable on phones.
+**Mobile → Auto** limits the output to 1280 pixels on the long edge and 600 on the short edge. When frames repeatedly run late, it can reduce the world resolution independently of the weapon, scope and HUD. Mobile also works on laptops. Reload once after changing to or from Mobile to switch the texture pack and shadow atlas. [Touch controls](mobile.md#what-changes-on-a-phone) stay aligned with the map and ammo counter, so the two visor effects are unavailable on phones.
 
 For maximum clarity at the displayed size, use **High → Auto**. On a high-density screen, **Native** can raise that size further, up to the 4K pixel budget. If turns feel slow, try **High → Adaptive**. It can reduce world resolution while keeping your weapon, scope and HUD sharp. Choose **Motion blur → Off** for crisp camera turns.
 

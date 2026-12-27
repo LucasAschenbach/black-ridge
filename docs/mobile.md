@@ -1,6 +1,6 @@
 # Mobile web
 
-[Play on a phone](../README.md#phone) · [Local server](development.md) · [Rendering tests](frame-profile.md)
+[Play on a phone](https://black-ridge-sector-07.floralteal256.chatgpt.site/) · [Local server](development.md) · [Rendering tests](frame-profile.md)
 
 The browser build serves the same modes, maps, collision and multiplayer protocol to every client. A coarse primary pointer selects the compact interface. A touchscreen laptop with a primary mouse keeps the desktop layout and can start the touch overlay by tapping Deploy. Saved graphics preferences take precedence.
 
