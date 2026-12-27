@@ -482,8 +482,7 @@ try {
         swap(pistol, primary, loadout.art);
         if (uniform().geometry !== g)
           issues.push("stowed mesh was not restored");
-        // In the match even code zero has the factory holographic on
-        // both rifles. Check the real equip path and the measured eye
+        // Check the real equip path and the measured eye
         // position against the optical axis of each installation.
         {
           const { remoteKit } = await import("/src/characters/actor-gear.js");
@@ -500,8 +499,7 @@ try {
             const installed = remote.prop.children.filter((o) =>
               sights.includes(o.name),
             );
-            const expected =
-              step || sights[0] === "holo" ? sights[step] : undefined;
+            const expected = step ? sights[step] : undefined;
             if (installed.length > 1 || installed[0]?.name !== expected)
               issues.push("stale or missing field sight " + sights[step]);
             activeActor.animate.stance = "aim";
@@ -520,7 +518,7 @@ try {
             if (!(Math.abs(x) < 10 && Math.abs(y - line) < 14))
               issues.push("field sight alignment " + sights[step]);
           }
-          if (sights[0] === "holo") {
+          if (sights[1] === "holo") {
             // Different actors can share the expensive hardware buffers,
             // but each gun needs its own mount and attachment state.
             // A pooled bot spawns with the rifle already attached.
@@ -536,12 +534,16 @@ try {
             remoteKit(other, loadout.art, 0);
             if (
               other.prop !== prop ||
-              prop.children.filter((o) => o.name === "holo").length !== 1 ||
+              prop.getObjectByName("holo") ||
               prop.userData.sightAxis !== other.parts.axis
             )
               issues.push("factory sight on a pooled actor");
             const sightMesh = (prop) =>
-              prop.getObjectByName("HoloGeometry")?.getObjectByProperty("isMesh", true);
+              prop
+                .getObjectByName("HoloGeometry")
+                ?.getObjectByProperty("isMesh", true);
+            remoteKit(remote, loadout.art, 9);
+            remoteKit(other, loadout.art, 9);
             const frame = sightMesh(remote.prop);
             const duplicate = sightMesh(other.prop);
             if (
@@ -551,7 +553,7 @@ try {
               frame.geometry !== duplicate.geometry
             )
               issues.push("factory holographic geometry or mount ownership");
-            remoteKit(other, loadout.art, 9);
+            remoteKit(other, loadout.art, 0);
             if (
               other.prop.getObjectByName("holo") ||
               !remote.prop.getObjectByName("holo")

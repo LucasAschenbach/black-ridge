@@ -1,3 +1,5 @@
+import { mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
+import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import * as T from "three";
 
 // The service-door handles, hinge pins and counterweight bolts share the
@@ -11,19 +13,226 @@ export function serviceHardware(bounds) {
       new T.Matrix4().makeScale(size.x / 1.48, size.y / 2.52, size.z / 4.15),
     );
   const parts = [];
-  function seat(g, x, y, z, exposure) {
+  function seat(g, x, y, z, exposure, finish = 192) {
     g.translate(x, y, z);
     g.applyMatrix4(fromMetres);
     const n = g.getAttribute("position").count;
     const lighting = new Uint8Array(n * 2);
     for (let i = 0; i < n; i++) {
       lighting[i * 2] = exposure;
-      lighting[i * 2 + 1] = 192;
+      lighting[i * 2 + 1] = finish;
     }
     g.setAttribute("exposurePair", new T.BufferAttribute(lighting, 2, true));
     parts.push(g);
   }
   bottleFittings(seat);
+  // The second channel on these fittings selects trim in the shared shader.
+  const steel = 16,
+    rubber = 48,
+    vinyl = 80,
+    welt = 112,
+    red = 144;
+  function pad(w, h, d, r, x, y, z, pitch = 0, finish = vinyl, light = 207) {
+    const g = mergeVertices(new RoundedBoxGeometry(w, h, d, 2, r));
+    seat(g.rotateX(pitch), x, y, z, light, finish);
+  }
+  function line(points, r, finish, light = 206) {
+    const path = new T.CatmullRomCurve3(points.map((p) => new T.Vector3(...p)));
+    seat(
+      new T.TubeGeometry(path, points.length * 3, r, 6),
+      0,
+      0,
+      0,
+      light,
+      finish,
+    );
+  }
+  // Spring base, pressed shell and dished upholstery. Taper the shoulders
+  // and bring the outer edges forward into the lumbar bolsters.
+  pad(0.49, 0.075, 0.43, 0.018, 0, 1.252, -0.559, 0, rubber, 128);
+  pad(0.528, 0.119, 0.45, 0.054, 0, 1.322, -0.552, 0.048);
+  for (const [w, h, d, z, finish] of [
+    [0.512, 0.566, 0.085, -0.825, rubber],
+    [0.48, 0.53, 0.106, -0.775, vinyl],
+  ]) {
+    const g = new RoundedBoxGeometry(w, h, d, 3, 0.042);
+    const p = g.attributes.position;
+    for (let i = 0; i < p.count; i++) {
+      const x = p.getX(i),
+        y = p.getY(i),
+        edge = ((2 * x) / w) ** 2;
+      p.setXYZ(
+        i,
+        x * (1 - 0.18 * T.MathUtils.smoothstep(y, 0.044, 0.28)),
+        y,
+        p.getZ(i) + 0.016 * edge + 0.01 * Math.cos(9 * y + 1.5),
+      );
+    }
+    g.deleteAttribute("normal");
+    const shell = mergeVertices(g);
+    shell.computeVertexNormals();
+    seat(shell.rotateX(-0.18), 0, 1.587, z, 208, finish);
+  }
+  for (const side of [-1, 1]) {
+    const x = side * 0.216;
+    pad(0.097, 0.449, 0.145, 0.047, x, 1.575, -0.718, -0.21);
+    pad(0.092, 0.099, 0.367, 0.044, x, 1.354, -0.55, 0.13);
+    line(
+      [
+        [x, 1.399, -0.68],
+        [x, 1.409, -0.612],
+        [x, 1.381, -0.403],
+        [x, 1.345, -0.366],
+      ],
+      0.004,
+      welt,
+    );
+    line(
+      [
+        [x, 1.409, -0.615],
+        [x, 1.52, -0.635],
+        [x, 1.731, -0.679],
+        [x, 1.776, -0.696],
+      ],
+      0.004,
+      welt,
+    );
+    pad(
+      0.022,
+      0.174,
+      0.075,
+      0.01,
+      side * 0.26,
+      1.363,
+      -0.733,
+      -0.22,
+      steel,
+      160,
+    );
+    for (const [offset, r, finish] of [
+      [0.276, 0.043, rubber],
+      [0.289, 0.026, steel],
+      [0.301, 0.014, rubber],
+    ])
+      seat(
+        new T.CylinderGeometry(r, r, 0.017, 16).rotateZ(Math.PI / 2),
+        side * offset,
+        1.331,
+        -0.727,
+        210,
+        finish,
+      );
+  }
+  for (let j = 0; j < 4; j++) {
+    pad(
+      0.35,
+      0.028,
+      0.075,
+      0.013,
+      0,
+      1.374 - j * 0.002,
+      -0.64 + j * 0.075,
+      0.048,
+      vinyl,
+      187,
+    );
+    const h = j * 0.081;
+    pad(
+      0.37,
+      0.087,
+      0.065,
+      0.029,
+      0,
+      1.452 + h,
+      -0.684 - h * 0.195,
+      -0.18,
+      vinyl,
+      198,
+    );
+  }
+  // Exposed slide rails with rubber bellows below the cushion.
+  for (const x of [-0.168, 0.168]) {
+    pad(0.058, 0.034, 0.447, 0.006, x, 1.22, -0.558, 0, steel, 160);
+    for (let i = 0; i < 3; i++)
+      pad(0.085, 0.012, 0.391, 0.005, x, 1.242 + i * 0.014, -0.558, 0, rubber);
+  }
+  pad(0.032, 0.128, 0.054, 0.009, 0.28, 1.38, -0.625, 0.3, rubber);
+  pad(0.038, 0.019, 0.045, 0.006, 0.28, 1.445, -0.605, 0.3, red);
+  // Wheel plane rises towards the mast. Mount the spinner on the rim.
+  const tilt = -0.643;
+  function wheel(g, x, height, finish) {
+    seat(
+      g.rotateX(tilt),
+      x,
+      1.47 + 0.8 * height,
+      0.2305 - 0.6 * height,
+      221,
+      finish,
+    );
+  }
+  wheel(
+    new T.TorusGeometry(0.169, 0.019, 10, 40).rotateX(Math.PI / 2),
+    0,
+    0,
+    rubber,
+  );
+  wheel(new T.CylinderGeometry(0.056, 0.067, 0.053, 24), 0, 0.009, rubber);
+  wheel(new T.CylinderGeometry(0.042, 0.046, 0.009, 24), 0, 0.039, steel);
+  wheel(new T.CylinderGeometry(0.036, 0.036, 0.011, 24), 0, 0.044, rubber);
+  wheel(new T.CylinderGeometry(0.028, 0.031, 0.048, 16), 0.166, 0, steel);
+  wheel(new T.CylinderGeometry(0.013, 0.018, 0.046, 12), 0.166, 0.041, steel);
+  wheel(
+    new T.SphereGeometry(0.034, 16, 10).scale(1, 0.87, 1),
+    0.166,
+    0.076,
+    rubber,
+  );
+  wheel(new T.CylinderGeometry(0.017, 0.02, 0.006, 16), 0.166, 0.104, steel);
+  // Sloped cooling grille following the counterweight casting.
+  pad(0.572, 0.205, 0.048, 0.019, 0, 1.015, -2.023, 0.238, rubber, 116);
+  for (let i = -3; i <= 3; i++)
+    pad(
+      0.501,
+      0.011,
+      0.036,
+      0.005,
+      0,
+      1.015 + i * 0.023,
+      -2.053 + i * 0.0056,
+      0.43,
+      steel,
+      162,
+    );
+  for (const x of [-0.267, 0.267])
+    for (const s of [-1, 1])
+      seat(
+        new T.CylinderGeometry(0.009, 0.009, 0.01, 6).rotateX(
+          Math.PI / 2 + 0.238,
+        ),
+        x,
+        1.015 + s * 0.075,
+        -2.048 + s * 0.018,
+        242,
+        steel,
+      );
+  for (const x of [-0.231, 0.231]) {
+    const band = new T.CylinderGeometry(0.171, 0.171, 0.044, 36, 1, true)
+      .rotateZ(Math.PI / 2)
+      .scale(1, 1, 0.96);
+    seat(band, x, 1.5265, -1.73255, 165, rubber);
+  }
+  line(
+    [
+      [0.463, 1.526, -1.733],
+      [0.521, 1.526, -1.733],
+      [0.541, 1.498, -1.689],
+      [0.538, 1.41, -1.572],
+      [0.482, 1.336, -1.527],
+      [0.432, 1.235, -1.51],
+    ],
+    0.013,
+    rubber,
+  );
   for (const side of [-1, 1]) {
     const panel = 0.6087;
     function fit(g, offset, y, z, exposure) {

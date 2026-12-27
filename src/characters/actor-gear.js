@@ -57,7 +57,7 @@ export function remoteKit(f, art, fittings = 0, index) {
   }
   if (f.parts && f.fitted === fittings) return changedSuit;
   // Pooled bots already hold a rifle on first deployment, while local
-  // actors start empty. Both need the factory window even at code zero.
+  // actors start empty. Both need the sight axis even at code zero.
   f.parts ??= mountParts(
     kits.find((k) => k.art === art),
     f.prop,

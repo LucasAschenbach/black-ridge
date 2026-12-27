@@ -38,14 +38,16 @@ const reflex = {
   focus: 1.14,
 };
 const prism = { name: "Prism sight", icon: "prism", zoom: 1.52, focus: 0.82 };
+const irons = { name: "Iron sights", icon: "stock" };
+const holographic = { ...reflex, name: "Holographic", icon: "holo" };
 const optics = {
   vss: [
     { name: "Marksman", icon: "scope" },
     { name: "Wide converter", icon: "wide", zoom: 0.72, focus: 1.14 },
     { name: "Range extender", icon: "extender", zoom: 1.52, focus: 0.82 },
   ],
-  rifle: [{ name: "Holographic", icon: "holo" }, reflex, prism],
-  iron: [{ name: "Iron sights", icon: "stock" }, reflex, prism],
+  rifle: [irons, holographic, prism],
+  iron: [irons, reflex, prism],
 };
 export function choices(kit, station) {
   if (station === 0) return muzzle;

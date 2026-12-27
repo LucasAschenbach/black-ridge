@@ -404,7 +404,16 @@ export function legsFor(root, actor) {
     return gait;
   }
 
-  function place(crouch, crawl, stride, dt, lateral, forward, stanceName, footing) {
+  function place(
+    crouch,
+    crawl,
+    stride,
+    dt,
+    lateral,
+    forward,
+    stanceName,
+    footing,
+  ) {
     const lead =
       stanceName === "kneel" ? 1 : stanceName === "kneelLeft" ? -1 : 0;
     worldRotation(root, rootQ);
@@ -700,7 +709,31 @@ export function palmFrame(forward, across) {
     new T.Matrix4().makeBasis(x, new V().crossVectors(z, x), z),
   );
 }
-const pumpWrist = new Q().setFromEuler(new T.Euler(0.065, 0.136, 0));
+// Rotate about the grip contact, carrying the wrist offset and palm together.
+const portraitWrist = {
+  scarl: new Q().setFromEuler(new T.Euler(0.12, -0.052, 0)),
+  mp5a5: new Q().setFromEuler(new T.Euler(0.11, -0.05, 0)),
+  vss: new Q().setFromEuler(new T.Euler(0.1, 0.01, 0)),
+  shotgun: new Q().setFromEuler(new T.Euler(0.16, -0.065, 0)),
+};
+// Straight index alongside the receiver. These keys follow the portrait
+// wrist rotations and leave the in-match trigger animation untouched.
+const portraitIndex = {
+  scarl: [-0.22, 0.14, 0.185, 0.051],
+  mp5a5: [-0.207, 0.16, 0.11, 0.064],
+  shotgun: [-0.292, 0.16, 0.15, 0.115],
+  vss: [-0.35, 0.087, 0.068, 0.057],
+  onyx: [-0.245, 0.19, 0.13, 0.094],
+  kestrel: [-0.25, 0.19, 0.13, 0.092],
+};
+const scoutSupport = new Q().setFromEuler(new T.Euler(0, -0.18, 0.395));
+const wrap = new Q().setFromEuler(new T.Euler(-0.155, -0.78, 0.84));
+const braceOffset = new V(-0.077, -0.028, 0.032)
+  .applyQuaternion(wrap)
+  .add(new V(0, -0.045, -0.019));
+const pistolBrace = new Q()
+  .setFromEuler(new T.Euler(0.44, -0.52, -0.15))
+  .premultiply(wrap);
 const pumpSupport = new Q().setFromEuler(new T.Euler(0.1, -0.96, 0, "YXZ"));
 // The elbow pole fixes the bend plane but leaves humeral twist free.
 // Carry the outside seam around the upper arm in the actor's frame. If
@@ -748,6 +781,7 @@ function arm(
   portraitPole = null,
   reloadGrip = null,
   chargingGrip = null,
+  wristTurn = null,
 ) {
   const right = !!grip;
   const s = right ? -1 : 1;
@@ -776,7 +810,7 @@ function arm(
     new V(0.9, -0.22, -0.44),
     new V(-0.44, 0.04, -0.9),
   ).multiply(bind);
-  if (right && pump && portraitPole) vertical.premultiply(pumpWrist);
+  if (wristTurn && !support) vertical.premultiply(wristTurn);
   const handAxis = bone("HandMiddle1").position.clone().normalize();
   const dialGrip =
     collar &&
@@ -797,6 +831,7 @@ function arm(
     (pump ? vertical : cradle)
       .clone()
       .premultiply(new Q().setFromEuler(new T.Euler(...support.cant)));
+  if (carried && wristTurn) carried.premultiply(wristTurn);
   if (carried && pump && portraitPole) carried.premultiply(pumpSupport);
   const palm = palmFrame(new V(0.229, -0.026, 1), new V(-1, 0, 0.24)).multiply(
     bind,
@@ -829,7 +864,9 @@ function arm(
             )
           : new Q().setFromEuler(
               new T.Euler(
-                angle,
+                wristTurn === pistolBrace
+                  ? [1.32, 0.63, 0.85][i] * angle
+                  : angle,
                 0,
                 (i ? 0 : name === "Pinky" ? -0.045 : 0.016) * -s,
               ),
@@ -946,6 +983,10 @@ function arm(
       // Anchor elbows to the torso so rotating the stock does not
       // lever a wrist away from its natural forearm direction.
       pole.copy(portraitPole).applyQuaternion(rootQ);
+      if (wristTurn) {
+        const back = plant.copy(handAxis).applyQuaternion(orientation).negate();
+        pole.normalize().lerp(back, right ? 0.56 : carried ? 0.62 : 0.32);
+      }
     }
     if (brace) {
       pole.lerp(plant.set(0.72, 0.51, -1.23).applyQuaternion(rootQ), brace);
@@ -1011,7 +1052,7 @@ let buckshot;
 
 // YXZ long gun receiver angles and trigger points measured from the clavicles.
 // Each portrait keeps its own rest pose during a change of weight.
-const portraitPistol = [0.29, 0.78, -0.07, -0.025, 0.022, 0.415];
+const portraitPistol = [0.035, 0.64, -0.015, 0.024, 0.087, 0.441];
 const portraitCarry = [
   [0.46, 0.913, -0.035, -0.126, -0.13, 0.286],
   [0.505, 0.982, -0.055, -0.083, -0.132, 0.304],
@@ -1039,7 +1080,7 @@ function shoulderSeat(across, drop, depth, yaw, roll, pitch, options) {
 }
 const shoulderFit = {
   scarl: shoulderSeat(0.102, 0.124, 0.375, -0.33, 0.353, 0.474),
-  mp5a5: shoulderSeat(0.131, 0.096, 0.339, -0.535, 0.477, 0.49, {
+  mp5a5: shoulderSeat(0.131, 0.096, 0.339, -0.535, 0.477, 0.545, {
     cant: 0.145,
     pronePull: 0.052,
   }),
@@ -1051,13 +1092,13 @@ const shoulderFit = {
     reach: 0.542,
   }),
 };
-// Use the installed height, including the factory windows on field guns.
+// Use the installed height, including the factory irons on field guns.
 // The low micro sight on the AR sits close to the receiver's iron sights.
 const raisedGlass = {
   scarl: shoulderSeat(0.102, 0.13, 0.375, -0.289, 0.378, 0.363, {
     height: 0.166,
   }),
-  mp5a5: shoulderSeat(0.109, 0.101, 0.347, -0.4, 0.316, 0.397, {
+  mp5a5: shoulderSeat(0.109, 0.101, 0.347, -0.4, 0.316, 0.46, {
     height: 0.16,
   }),
   shotgun: shoulderSeat(0.099, 0.074, 0.358, -0.302, 0.323, 0.433, {
@@ -1094,7 +1135,19 @@ export function carry(root, body, rig, prop, index, portrait, gait) {
     : portrait && rest
       ? new V(-0.835, -1.18, -0.286)
       : null;
-  const right = arm(root, grip, null, pumpPortrait, null, outside),
+  const wristTurn = portrait && portraitWrist[art];
+  const braceTurn = portrait && !rest ? pistolBrace : null;
+  const right = arm(
+      root,
+      portrait ? { ...grip, rest: portraitIndex[art] } : grip,
+      null,
+      pumpPortrait,
+      null,
+      outside,
+      null,
+      null,
+      wristTurn,
+    ),
     left = arm(
       root,
       null,
@@ -1108,12 +1161,13 @@ export function carry(root, body, rig, prop, index, portrait, gait) {
           : null,
       reloadGrip,
       chargingGrip,
+      scoutPortrait ? scoutSupport : braceTurn,
     );
   const seatOffset = new V(...grip.offset);
   const gaze = { x: 0, y: 0, weight: 0 };
   // The portrait stock sits over the sleeve. Angle the wrist about
   // the pistol grip so the fingers stay with the receiver.
-  if (pumpPortrait) seatOffset.applyQuaternion(pumpWrist);
+  if (wristTurn) seatOffset.applyQuaternion(wristTurn);
   const chest = lookup(root, "", "Spine2"),
     head = lookup(root, "", "Head"),
     shoulder = lookup(root, "Left", "Arm");
@@ -1125,9 +1179,12 @@ export function carry(root, body, rig, prop, index, portrait, gait) {
     : rig.getObjectByName("GripL")?.position.clone();
   const pistol = !front,
     scale = worldScale[art];
+  if (portrait && (pistol || pumpPortrait)) seatOffset.x += 0.004;
   if (pistol) back.y = -0.018;
   // The scout uses a short hold just ahead of the magazine well.
   if (art === "vss") front.z += 0.008;
+  if (portrait && art === "mp5a5") front.z += 0.019;
+  if (scoutPortrait) shelf.applyQuaternion(scoutSupport);
   const pump = prop.getObjectByName("Pump"),
     slide = prop.getObjectByName("ChargingHandle");
   const { out, seat } = timing({ art, scoped: art === "vss", sidearm: pistol });
@@ -1239,6 +1296,7 @@ export function carry(root, body, rig, prop, index, portrait, gait) {
     const fit = high && axis > high.height ? high : shoulderFit[art];
     let mount = 0;
     if (portrait) {
+      if (pistol) head.rotateY(0.27);
       const [dip, yaw, roll, x, y, z] = pistol
         ? portraitPistol
         : (body.userData.strideStudy?.carry ?? portraitCarry[index]);
@@ -1452,7 +1510,12 @@ export function carry(root, body, rig, prop, index, portrait, gait) {
     else if (!pistol) support.z += 0.017 * adjust;
     support.applyMatrix4(prop.matrixWorld);
     if (pistol)
-      support.add(tmp.set(-0.053, -0.014, 0.094).applyQuaternion(rotation));
+      support.add(
+        (portrait
+          ? tmp.copy(braceOffset)
+          : tmp.set(-0.053, -0.014, 0.094)
+        ).applyQuaternion(rotation),
+      );
     else support.add(tmp.copy(shelf).applyQuaternion(rotation));
     let handling = 0;
     if (examine && !pump) {

@@ -7,6 +7,7 @@ import { finishHelmetGlass } from "./characters/helmet-glass.js";
 import { finishOperatorSurface } from "./characters/operator-surface.js";
 import {
   batchWeapon,
+  openRearSight,
   detailVss,
   detailSidearm,
   detailPump,
@@ -201,6 +202,7 @@ export async function loadAssets(renderer, onProgress, previews = {}, compact = 
           );
       });
     }
+    if (name === "scarl") openRearSight(model.scene);
     if (name === "vss") detailVss(model.scene);
     if (name === "680") detailPump(model.scene);
     if (name === "kestrel") detailSidearm(model.scene);

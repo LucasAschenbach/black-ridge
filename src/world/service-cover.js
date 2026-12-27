@@ -29,7 +29,19 @@ function castGrain() {
     const casting = Math.sin(u * 0.2 + v * 0.08) * Math.cos(v * 0.31);
     const wash = Math.cos(v * 0.156 + Math.sin(u * 0.076 + v * 0.025) * 2);
     const oxide = Math.max(0, wash + random() - 0.74) * 38;
-    const level = 181 + casting * 16 + random() * 38 - random() ** 10 * 102;
+    // Iron darkens where runoff collects at the edge of the casting.
+    const r = Math.hypot(u - 128, v - 128);
+    const grime = T.MathUtils.smoothstep(r + 3 * wash, 87, 102);
+    const level = T.MathUtils.clamp(
+      139 +
+        casting * 21 +
+        wash * 24 +
+        random() * 55 -
+        random() ** 8 * 99 -
+        55 * grime,
+      oxide,
+      231,
+    );
     data[4 * i] = level + 0.36 * oxide;
     data[4 * i + 1] = level - 0.38 * oxide;
     data[4 * i + 2] = level - 0.9 * oxide;
@@ -45,7 +57,9 @@ function castGrain() {
 }
 
 function pavementSeam() {
-  const geometry = new T.RingGeometry(0.448, 0.52, 72, 2).rotateX(-Math.PI / 2);
+  const geometry = new T.RingGeometry(0.448, 0.556, 96, 4).rotateX(
+    -Math.PI / 2,
+  );
   const p = geometry.attributes.position;
   const colors = new Float32Array(p.count * 4);
   for (let i = 0; i < p.count; i++) {
@@ -53,11 +67,14 @@ function pavementSeam() {
     const z = p.getZ(i);
     const a = Math.atan2(z, x);
     const r = Math.hypot(x, z);
-    const edge = (r - 0.448) / 0.072;
+    const edge = (r - 0.448) / 0.108;
     const aggregate = 0.5 * (Math.cos(a * 31) + Math.sin(a * 19));
-    const width = 1 + edge * aggregate * 0.026;
-    p.setXYZ(i, x * width, 0.0014, z * width);
-    colors.set([1, 1, 1, (1 - edge) ** 2 * (0.66 + aggregate * 0.27)], 4 * i);
+    const width = 1 + edge * aggregate * 0.061;
+    p.setXYZ(i, x * width, 0.003, z * width);
+    colors.set(
+      [1, 1, 1, Math.max(0, 1 - edge) ** 1.4 * (0.87 + aggregate * 0.12)],
+      4 * i,
+    );
   }
   geometry.setAttribute("color", new T.BufferAttribute(colors, 4));
   return geometry;
@@ -81,16 +98,17 @@ export function apronServiceCover(yard) {
   yard.add(cover);
   const grain = castGrain();
   const iron = new T.MeshStandardMaterial({
-    color: 0x423e37,
-    metalness: 0.63,
-    roughness: 0.46,
+    color: 0x393631,
+    metalness: 0.54,
+    roughness: 0.82,
+    roughnessMap: grain,
     map: grain,
     bumpMap: grain,
     bumpScale: 0.0045,
   });
   const worn = iron.clone();
-  worn.color.setHex(0x786952);
-  worn.roughness = 0.35;
+  worn.color.setHex(0x534c41);
+  worn.roughness = 0.68;
   const seal = new T.MeshStandardMaterial({
     color: 0x1d1b19,
     roughness: 0.86,
@@ -107,6 +125,7 @@ export function apronServiceCover(yard) {
       uv.setXY(i, positions.getX(i) + 0.5, positions.getZ(i) + 0.5);
     }
     const mesh = new T.Mesh(geometry, material);
+    mesh.receiveShadow = true;
     cover.add(mesh);
     return mesh;
   };
@@ -192,8 +211,8 @@ export function apronServiceCover(yard) {
   );
 
   // Cast traction lugs and radial ribs leave the vent and lifting slots clear.
-  const tread = new T.BoxGeometry(0.04, 0.005, 0.013);
-  const rib = new T.BoxGeometry(0.075, 0.006, 0.009);
+  const tread = new T.BoxGeometry(0.046, 0.008, 0.016);
+  const rib = new T.BoxGeometry(0.064, 0.009, 0.012);
   for (let i = 0; i < 24; i++) {
     const a = (i * Math.PI) / 12;
     const lug = add(tread, i % 4 === 1 ? worn : iron);
@@ -208,8 +227,8 @@ export function apronServiceCover(yard) {
     for (let j = -2; j <= 2; j++) {
       for (const width of [0.169, 0.253]) {
         const raised = add(rib, iron);
-        raised.position.set(j * 0.076, faceHeight + 0.001, side * width);
-        raised.rotation.y = side * Math.sign(j) * 0.32;
+        raised.position.set(j * 0.072, faceHeight + 0.001, side * width);
+        raised.rotation.y = side * (j % 2 ? 0.56 : -0.56);
       }
     }
   }

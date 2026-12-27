@@ -705,7 +705,7 @@ export function cinema(renderer) {
    // overlap on screen. Protect the aiming point from foreground spill.
    float gunPower=weaponPower.x+weaponPower.y*depth;
    float close=smoothstep(.88,3.8,gunPower);
-   float guard=smoothstep(.027,.068,dist);
+   float guard=mix(smoothstep(.027,.068,dist),smoothstep(.006,.035,dist),smoothstep(2.35,3.8,gunPower));
    float foreground=guard*min(.965,.84*close+.39*smoothstep(.085,.67,dist));
    float background=.57*smoothstep(.042,.35,delta)*smoothstep(.085,.77,dist);
    float coc=mix(background,foreground,nearField)*aimFocus*(1.-scopeBell.w);

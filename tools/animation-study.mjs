@@ -10,6 +10,60 @@ import { actorTools } from "./actor-study.mjs";
 import { shellClock, shellContact } from "../src/game/combat.js";
 import { sectorTools } from "./sector-takes.mjs";
 import { captureFilm, filmTools } from "./animation-film.mjs";
+// Probe the posed glove from the receiver's right side. The lobby index
+// should lie outside the receiver even where a selector stands proud.
+function portraitContact(T, root) {
+  let gun;
+  const gloves = [];
+  root.traverseVisible((o) => {
+    if (o.name.startsWith("Gun_")) gun = o;
+    if (
+      o.isSkinnedMesh &&
+      o.skeleton.bones.some((b) => b.name.includes("RightHandIndex1"))
+    )
+      gloves.push(o);
+  });
+  const inverse = gun.matrixWorld.clone().invert();
+  const meshes = [],
+    material = new T.MeshBasicMaterial({ side: T.DoubleSide });
+  gun.traverseVisible((o) => {
+    if (!o.isMesh) return;
+    const mesh = new T.Mesh(o.geometry, material);
+    mesh.matrixWorld.multiplyMatrices(inverse, o.matrixWorld);
+    meshes.push(mesh);
+  });
+  const bones = gloves[0].skeleton.bones;
+  const ray = new T.Raycaster(),
+    point = new T.Vector3();
+  ray.ray.direction.set(-1, 0, 0);
+  let gap = Infinity;
+  for (const glove of gloves) {
+    const indices = glove.geometry.attributes.skinIndex;
+    for (let i = 0; i < indices.count; i++) {
+      if (!bones[indices.getX(i)].name.includes("RightHandIndex")) continue;
+      glove
+        .getVertexPosition(i, point)
+        .applyMatrix4(glove.matrixWorld)
+        .applyMatrix4(inverse);
+      ray.ray.origin.set(0.23, point.y, point.z);
+      const hit = ray.intersectObjects(meshes, false)[0];
+      if (hit) gap = Math.min(gap, point.x - hit.point.x);
+    }
+  }
+  material.dispose();
+  const at = (name) =>
+    bones.find((b) => b.name.endsWith(name)).getWorldPosition(new T.Vector3());
+  const wrist = at("LeftHand");
+  const bend = at("LeftHandMiddle1")
+    .sub(wrist)
+    .angleTo(wrist.sub(at("LeftForeArm")));
+  return {
+    art: gun.name,
+    clearance: gap * gun.scale.x * 1000,
+    bend: T.MathUtils.radToDeg(bend),
+  };
+}
+
 const [, , tag = "animation", ...studies] = process.argv;
 const out = "previews/" + tag;
 mkdirSync(out, { recursive: true });
@@ -44,6 +98,7 @@ try {
         const body = (await response.text()).replace(
           "let lookX =",
           `
+        window.checkPortrait = i => (${portraitContact.toString()})(T, actors[i].root);
         window.suitReady = i => {
           let full = false;
           actors[i].root.traverse(o=>{ if(o.isSkinnedMesh && o.material.map?.image?.width===2560)full=true; });
@@ -150,7 +205,7 @@ window.cuffSweep=(kit)=>{
  return results;
 };
 
-window.tickLobby=()=>frame(last+.05);window.inspectLobby=()=>{for(let i=0;i<32;i++)frame(last+31)};
+window.tickLobby=()=>frame(last+34);window.inspectLobby=()=>{for(let i=0;i<32;i++)frame(last+31)};
 window.locationView=([x,z,a,b])=>{
   window.holdKit(0);
   for(let j=0;j<20;j++){
@@ -271,7 +326,28 @@ window.previewFrame=({kit,at=0,mode='hip',az=0,low=0,prone=0,speed=0,subject=0,r
         { timeout: 15000 },
       );
       await p.evaluate(() => window.tickLobby());
-      await save("operator" + (i + 1));
+      for (const slot of [0, 1]) {
+        if (slot) {
+          await p.click('.weaponInfo[data-slot="1"]:visible');
+          await p.evaluate(() => window.inspectLobby());
+        }
+        const { art, clearance, bend } = await p.evaluate(
+          (i) => window.checkPortrait(i),
+          i,
+        );
+        console.log(
+          art,
+          clearance.toFixed(2) + " mm",
+          bend.toFixed(1) + " degrees",
+        );
+        assert.ok(
+          Number.isFinite(clearance) && clearance >= 0,
+          art + " index clearance",
+        );
+        assert.ok(bend < (slot ? 40 : 35), art + " support wrist");
+        await save("operator" + (i + 1) + (slot ? "-pistol" : ""));
+      }
+      await p.click('.weaponInfo[data-slot="0"]:visible');
     }
   await p.evaluate(() => window.previewSetup());
   if (studies.includes("short")) {

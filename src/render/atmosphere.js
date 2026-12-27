@@ -314,16 +314,17 @@ function drainCondensate(world) {
         float pulse=time*.78+outlet.z*1.14;
         vec2 drift=vec2(-1.6*h*h,h*h*.48);
         drift+=h*vec2(sin(h*14.-pulse)*.09,sin(h*9.-pulse)*.12);
-        vec2 size=vec2(.039,.022)+h*vec2(.46,.51);
-        vec2 q=(p.xz-drift)/size;
+        vec2 size=vec2(.039,.022)+h*vec2(.36,.44);
+        vec3 flow=vec3(p.x+.27*time,p.y-.48*time,p.z);
+        vec2 eddy=vec2(noise(flow*8.6),noise(flow*17.4+vec3(6.,0.,3.)));
+        vec2 q=(p.xz-drift-(eddy-.5)*h*.38)/size;
         float gap=.032*exp(-h*12.)/size.y;
         vec2 a=q-vec2(0,gap), b=q+vec2(0,gap);
         float envelope=min(1.,.75*exp(-dot(a,a))+.75*exp(-dot(b,b)));
-        vec3 flow=vec3(p.x+.27*time,p.y-.48*time,p.z);
-        float curl=noise(flow*8.6)*.72+noise(flow*17.4+vec3(6.,0.,3.))*.28;
+        float curl=dot(eddy,vec2(.72,.28));
         float dissolved=smoothstep(.22,.71,curl);
-        float fade=smoothstep(.012,.068,h)*(1.-smoothstep(.22,.59,h));
-        return envelope*dissolved*fade*mix(6.6,3.8,smoothstep(.06,.43,h));
+        float fade=smoothstep(.001,.036,h)*(1.-smoothstep(.22,.59,h));
+        return envelope*dissolved*fade*mix(5.2,2.38,smoothstep(.025,.39,h));
       }
       void main() {
         vec3 lower=vec3(-1.15,0.,-.55), upper=vec3(.47,.67,.55);
@@ -350,9 +351,9 @@ function drainCondensate(world) {
           if(opacity>.0005){
             vec3 gridUV=(outlet+pos+vec3(35.,0.,26.))/vec3(68.,12.,52.);
             vec4 field=texture(gridLight,gridUV);
-            vec3 scatter=vec3(.16,.18,.20)+field.rgb*field.rgb*.94;
-            scatter+=vec3(.43,.36,.28)*field.a*forward;
-            light+=scatter*opacity;
+            vec3 scatter=vec3(.067,.076,.085)+field.rgb*field.rgb*.78;
+            scatter+=vec3(.52,.41,.29)*field.a*forward;
+            light+=scatter*opacity*smoothstep(-.13,.14,pos.y);
             alpha+=opacity;
           }
         }

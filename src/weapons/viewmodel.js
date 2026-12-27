@@ -648,7 +648,15 @@ export function buildView(hands, { rig, optic }, kit, cue = () => {}, onFlash) {
       if (dt > 0) cant = inertia.update(dt, yaw, pitch, zoom);
       // The forward hand steadies the barrel while the stock moves
       // laterally. Anchor just behind the blade so it only trails slightly.
-      const lag = sidearm ? 0.48 : rifle ? 0.73 : pump ? 0.41 : 0.68;
+      const lag = sidearm
+        ? 0.48
+        : rifle
+          ? 0.73
+          : pump
+            ? 0.41
+            : fittings.closeIrons
+              ? 0.45
+              : 0.68;
       const anchor = rifle
         ? -0.065
         : (rig.position.z + fittings.frontZ * rig.scale.z) * 0.89;

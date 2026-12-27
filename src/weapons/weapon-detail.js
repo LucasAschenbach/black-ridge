@@ -12,6 +12,31 @@ const surface = (color, metalness, roughness) =>
     envMapIntensity: 0.85,
   });
 
+// Fold the AR's small aperture forward onto its hinge, leaving the two
+// protective ears as an open notch. Work in receiver space because the
+// source positions are quantized. Do this once before sharing the mesh.
+export function openRearSight(rig) {
+  const body = rig.getObjectByName("Gun_scarl").getObjectByName("Body");
+  const point = new T.Vector3();
+  for (const mesh of body.children) {
+    const { position, normal } = mesh.geometry.attributes;
+    for (let i = 0; i < position.count; i++) {
+      point
+        .fromBufferAttribute(position, i)
+        .multiply(body.scale)
+        .add(body.position);
+      const { x, y, z } = point;
+      if (Math.abs(x) > 0.006 || y < 0.256 || z < 0.223 || z > 0.231) continue;
+      point
+        .set(x, 0.257 + (z - 0.227), 0.227 - (y - 0.257))
+        .sub(body.position)
+        .divide(body.scale);
+      position.setXYZ(i, point.x, point.y, point.z);
+      normal.setXYZ(i, normal.getX(i), normal.getZ(i), -normal.getY(i));
+    }
+  }
+}
+
 // One seamless finish for the eye bell, drums and field accessories.
 // The colour and tangent-space textures share a physical grain direction.
 let metalMaps;

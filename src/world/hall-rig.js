@@ -114,6 +114,12 @@ export function maintenanceRig({
       0.021,
     );
   }
+  // Dark powder coat over the same weathered steel as the access door.
+  const housing = sheet.clone();
+  housing.color.setHex(0x465854);
+  housing.metalness = 0.19;
+  housing.roughness = 0.93;
+  housing.normalScale.setScalar(0.55);
   // Local disconnect cabinets on the solid walls either side of the door.
   for (const side of [-1, 1]) {
     const dz = -7 + side * 2.99;
@@ -131,12 +137,54 @@ export function maintenanceRig({
         0.03,
       );
     }
-    b(enamel, 18.994, 1.65, dz, 0.37, 1.4, 0.91, 0.04);
+    b(housing, 18.994, 1.65, dz, 0.37, 1.4, 0.91, 0.012);
+    for (const edge of [-1, 1]) {
+      const flank = dz + edge * 0.456;
+      for (let j = 0; j < 6; j++) {
+        const h = 1.12 + j * 0.055;
+        b(gasket, 18.99, h, flank, 0.239, 0.023, 0.006);
+        b(
+          housing,
+          18.99,
+          h + 0.015,
+          flank + edge * 0.006,
+          0.25,
+          0.012,
+          0.02,
+        ).rotation.x = edge * 0.35;
+      }
+      for (const h of [1.035, 2.273])
+        for (const x of [18.865, 19.12])
+          pipe(steel, [x, h, flank], [x, h, flank + edge * 0.008], 0.013, 6);
+    }
     b(gasket, 18.797, 1.65, dz, 0.032, 1.33, 0.84);
-    b(sheet, 18.766, 1.65, dz, 0.049, 1.3, 0.816);
+    b(housing, 18.766, 1.65, dz, 0.049, 1.3, 0.816, 0.009);
+    for (const k of [-1, 1]) {
+      for (const h of [1.052, 2.246])
+        pipe(
+          steel,
+          [18.746, h, dz + k * 0.355],
+          [18.732, h, dz + k * 0.355],
+          0.014,
+          6,
+        );
+      b(steel, 18.733, 1.66 + k * 0.16, dz - 0.341, 0.043, 0.039, 0.037);
+    }
+    pipe(
+      steel,
+      [18.712, 1.49, dz - 0.341],
+      [18.712, 1.83, dz - 0.341],
+      0.017,
+      10,
+    );
     for (let i = 0; i < 7; i++)
       b(gasket, 18.728, 1.13 + i * 0.04, dz, 0.04, 0.019, 0.53);
-    b(metal, 18.711, 1.91, dz, 0.059, 0.36, 0.53);
+    b(steel, 18.734, 1.91, dz, 0.022, 0.32, 0.568, 0.008);
+    b(metal, 18.711, 1.91, dz, 0.059, 0.29, 0.53);
+    for (const u of [-0.156, 0, 0.156]) {
+      pipe(steel, [18.69, 1.91, dz + u], [18.666, 1.91, dz + u], 0.062, 16);
+      b(enamel, 18.679, 1.81, dz + u, 0.008, 0.024, 0.094);
+    }
     for (let j = 0; j < 3; j++)
       pipe(
         j === 0 ? red : steel,

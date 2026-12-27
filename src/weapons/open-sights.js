@@ -9,7 +9,7 @@ export function factoryHolo(template) {
   const part = new T.Group();
   part.name = "holo";
   const sight = template.clone();
-  sight.scale.setScalar(1.47);
+  sight.scale.setScalar(1.24);
   sight.traverse((o) => {
     if (!o.isMesh) return;
     const m = o.material;

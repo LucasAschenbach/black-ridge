@@ -14,6 +14,20 @@ import {
   fitKit,
 } from "../src/game/attachments.js";
 
+test("only the sniper starts scoped and the rifles keep their selectable holographic", () => {
+  for (const kit of kits) {
+    const [base, second, third] = choices(kit, 2);
+    if (kit.art === "vss") {
+      assert.equal(base.icon, "scope");
+      continue;
+    }
+    assert.equal(base.name, "Iron sights");
+    const rifle = kit.art === "scarl" || kit.art === "mp5a5";
+    assert.equal(second.icon, rifle ? "holo" : "reflex");
+    assert.equal(third.icon, "prism");
+  }
+});
+
 const input = {
   mask: 0,
   press: 0,

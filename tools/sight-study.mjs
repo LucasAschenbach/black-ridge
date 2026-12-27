@@ -9,6 +9,14 @@ export function sightProbe() {
   // Front blade and rear notch/peep in receiver space, measured on the
   // original GLBs. The handgun posts sit below the white HUD cue.
   const posts = {
+    scarl: [
+      [0.2651, -0.51],
+      [0.2652, 0.227],
+    ],
+    mp5a5: [
+      [0.2491, -0.585],
+      [0.246, 0.101],
+    ],
     shotgun: [
       [0.21, -0.842],
       [0.214, 0.343],
@@ -39,9 +47,14 @@ export function sightProbe() {
         if (k.sidearm) local.sub(rest.position);
         // Project the unmodified factory sight picture through the view
         // camera, independently of the current motion and slide travel.
-        const offset = k.sidearm
-          ? (y - 0.16) / (0.647 - z)
-          : (0.78 * y - 0.171) / (0.903 - 0.78 * z);
+        const offset =
+          k.art === "scarl"
+            ? (y - 0.2656) / (0.487 - z)
+            : k.art === "mp5a5"
+              ? (y - 0.25) / (0.469 - z)
+              : k.sidearm
+                ? (y - 0.16) / (0.647 - z)
+                : (0.78 * y - 0.171) / (0.903 - 0.78 * z);
         return { part, local, offset };
       });
     }
@@ -107,7 +120,7 @@ export function sightProbe() {
       if (o.name === "HoloOptic") {
         // Sample midway between ticks. A plain red dot can't pass.
         const d =
-          (0.02358 * h * view.projectionMatrix.elements[5]) / Math.sqrt(8);
+          (0.01897 * h * view.projectionMatrix.elements[5]) / Math.sqrt(8);
         ring = Math.min(
           ...[-d, d].flatMap((x) =>
             [-d, d].map((y) => sample(w / 2 + x, h / 2 + y)),
@@ -152,8 +165,8 @@ export async function sightStudy(page, save) {
       // Changing station teleports the test camera. Seed its previous
       // transform before measuring the stationary view.
       const still = await see("rest", 3);
-      assert.equal(still.cue, still.front != null, id + " iron cue");
-      if (!part && (kit === 0 || kit === 1))
+      assert.equal(still.cue, !part && kit >= 3, id + " iron cue");
+      if (part === 1 && (kit === 0 || kit === 1))
         assert.ok(still.ring > 35, id + " missing holographic ring");
       const sweep = await see("turn", 6, -0.027, 0.007);
       const kick = await see("kick", 2, 0, 0, true);
@@ -244,7 +257,7 @@ export const sightTakes = [
     ],
   },
   {
-    name: "holographic",
+    name: "iron-rifle",
     kit: 0,
     point: [-1.85, 20.8, -0.47, 0.025],
     length: 3.4,

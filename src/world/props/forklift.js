@@ -13,6 +13,7 @@ export function parkLift(source, data) {
     console.warn("Missing or outdated forklift bake, using original materials");
     return source;
   }
+  const bounds = new T.Box3().setFromObject(source);
   const groups = new Map();
   let offset = 0;
   source.updateMatrixWorld(true);
@@ -39,6 +40,7 @@ export function parkLift(source, data) {
     );
     offset += n * 2;
     g.applyMatrix4(o.matrixWorld);
+    if (o.name === "body") removeCabTrim(g, bounds);
     if (!groups.has(o.material)) groups.set(o.material, []);
     groups.get(o.material).push(g);
   });
@@ -46,7 +48,7 @@ export function parkLift(source, data) {
   const parked = new T.Group();
   for (const [m, gs] of groups) {
     if (m.name === "bolt") {
-      const hardware = serviceHardware(new T.Box3().setFromObject(source));
+      const hardware = serviceHardware(bounds);
       if (!gs[0].hasAttribute("uv"))
         for (const part of hardware) part.deleteAttribute("uv");
       gs.push(...hardware);
@@ -55,6 +57,39 @@ export function parkLift(source, data) {
     parked.add(new T.Mesh(merged, m));
   }
   return parked;
+}
+
+// The seat and spinner are disconnected islands of the body atlas.
+// Replace their triangles after reading the bake so vertex IDs stay stable.
+function removeCabTrim(g, bounds) {
+  const origin = bounds.getCenter(new T.Vector3());
+  origin.y = bounds.min.y;
+  const scale = new T.Vector3(1.48, 2.52, 4.15).divide(
+    bounds.getSize(new T.Vector3()),
+  );
+  const p = g.attributes.position,
+    v = new T.Vector3();
+  const trim = new Uint8Array(p.count);
+  for (let i = 0; i < p.count; i++) {
+    const { x, y, z } = v.fromBufferAttribute(p, i).sub(origin).multiply(scale);
+    trim[i] =
+      (Math.abs(x) < 0.39 && y > 1.21 && y < 2 && z > -0.98 && z < -0.31) ||
+      (x > 0.118 &&
+        x < 0.155 &&
+        y > 1.529 &&
+        y < 1.612 &&
+        z > 0.133 &&
+        z < 0.205);
+  }
+  const indices = g.index.array,
+    kept = [];
+  for (let i = 0; i < indices.length; i += 3) {
+    const a = indices[i],
+      b = indices[i + 1],
+      c = indices[i + 2];
+    if (!(trim[a] && trim[b] && trim[c])) kept.push(a, b, c);
+  }
+  g.setIndex(kept);
 }
 
 // Project the fleet stencil onto both counterweight panels. Use the parked
@@ -205,6 +240,25 @@ export function liftFinish(material, oxide, bounds) {
       `,
         )
         .replace(
+          "#include <normal_fragment_maps>",
+          `
+        #include <normal_fragment_maps>
+        ${
+          body || fastener
+            ? `
+        // Use the gradients of the same oxide samples as the paint.
+        vec3 dxLift=dFdx(-vViewPosition), dyLift=dFdy(-vViewPosition);
+        vec3 uLift=cross(dyLift,normal), vLift=cross(normal,dxLift);
+        float detLift=dot(dxLift,uLift);
+        float relief=${body ? ".0016*fleck+.0024*stain+.0011*chip" : ".00042*fleck+.00019*stain"};
+        vec3 slopeLift=(dFdx(relief)*uLift+dFdy(relief)*vLift)*sign(detLift);
+        normal=normalize(normal-slopeLift/max(abs(detLift),1e-8));
+        `
+            : ""
+        }
+        `,
+        )
+        .replace(
           "#include <roughnessmap_fragment>",
           `
         #include <roughnessmap_fragment>
@@ -261,6 +315,13 @@ const bodySurface = `
   float decalMask=decal.a*step(.038,-cylinder.y)*tank*(1.-.58*chip);
   painted=mix(painted,bottle,tank);
   painted=mix(painted,decal.rgb*.92,decalMask);
+  // Scuffed cast counterweight, oily deck, and pressed cylinder end caps.
+  float rear=1.-smoothstep(-1.86,-1.69,localLift.z);
+  float wear=smoothstep(.15,.43,stain+.45*fleck);
+  painted*=mix(1.,.51+.65*wear,rear);
+  float endCap=tank*smoothstep(.376,.412,abs(localLift.x));
+  float weld=1.-smoothstep(.002,.006,abs(length(cylinder)-.126));
+  painted=mix(painted,vec3(.17,.18,.17)*(.56+.68*wear+.36*weld),endCap);
   float skyward=max(0.,bodyN.y);
   damp=clamp(skyward*(.62+.31*stain)+counter*(.17+.54*stain)+.25*tank,0.,.92);
   polish=clamp(polish+scuff+.24*tank,0.,1.)*(1.-decalMask);
@@ -311,7 +372,15 @@ const boltSurface = `
   diffuseColor.rgb*=mix(.48,1.,liftAO.x);
   polish=.25+.42*top;
   damp=.29+.18*stain;
-  if(localLift.y>1.3){
+  if(liftAO.y<.63 && localLift.y>.88){
+    float trim=floor(liftAO.y*8.);
+    float wear=smoothstep(.22,.51,stain+.6*fleck);
+    vec3 base=trim<.5 ? vec3(.175,.161,.143) : trim<1.5 ? vec3(.033,.035,.038) :
+      trim<2.5 ? vec3(.062,.059,.055) : trim<3.5 ? vec3(.15,.128,.097) : vec3(.46,.021,.009);
+    diffuseColor.rgb=mix(base,vec3(.226,.168,.104),wear*.25)*(.64+.55*liftAO.x);
+    polish=trim<.5 ? .68 : .04;
+    damp=trim==2. ? .45 : .16;
+  }else if(localLift.y>1.3){
     float valve=step(.453,localLift.x);
     float wheel=valve*step(1.612,localLift.y);
     vec3 plate=mix(vec3(.214,.246,.248),vec3(.385,.22,.07),valve);

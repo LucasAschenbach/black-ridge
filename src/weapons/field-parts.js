@@ -14,7 +14,8 @@ const mounts = {
     muzzle: [0.74, 0.86, 0.013],
     rail: [0.0361, -0.352, 0.89],
     sight: [0.284, 0.068],
-    holo: [0.312, 0.174, -0.51],
+    irons: [0.2656, 0.227, -0.51],
+    holo: [0.297, 0.174],
     foot: [0.1879, 0.053, 0.129],
     length: 1.778,
   },
@@ -23,7 +24,8 @@ const mounts = {
     muzzle: [0.72, 0.72, 0.018],
     rail: [0.0418, -0.531, 0.72],
     sight: [0.316, -0.082],
-    holo: [0.312, 0.174, -0.585],
+    irons: [0.25, 0.101, -0.585],
+    holo: [0.305, 0.174],
     foot: [0.2286, 0.048, 0.109],
     length: 1.36,
   },
@@ -504,6 +506,23 @@ function mountSight(part, kit, sight, [contact, width, length]) {
 export function mountParts(kit, gun, optic, focus) {
   const { bore, muzzle, rail, railTube, sight, foot, irons, holo, length } =
     mounts[kit.art];
+  // Recessed luminous inserts on the two rear ears. They move with
+  // the receiver and pass through the same depth of field as the notch.
+  const inserts = focus && holo ? new T.Group() : null;
+  if (inserts) {
+    const dots = details(
+      inserts,
+      "Rear inserts",
+      new T.MeshBasicMaterial({ color: 0x9dfa6a }),
+    );
+    for (const sign of [-1, 1]) {
+      if (kit.art === "scarl")
+        dots.pin(sign * 0.0085, 0.268, 0.231, 0.0016, 0.006, "z");
+      else dots.pin(sign * 0.0075, 0.248, 0.098, 0.0015, 0.005, "z");
+    }
+    dots.finish();
+    gun.add(inserts);
+  }
   const flash = gun.getObjectByName("MuzzleSocket");
   const slide = kit.sidearm && gun.getObjectByName("ChargingHandle");
   const slideHome = slide && slide.position.clone();
@@ -520,7 +539,7 @@ export function mountParts(kit, gun, optic, focus) {
     const type = choices(kit, slot)[choice].icon;
     if (equipment.has(type)) return equipment.get(type);
     const factory = type === "holo";
-    const key = factory ? type : kit.art + "/" + type;
+    const key = kit.art + "/" + type;
     if (!mountedParts.has(key)) {
       const model = factory ? factoryHolo(optic) : partModel(type);
       if (factory) model.position.set(0, holo[0], holo[1]);
@@ -552,8 +571,11 @@ export function mountParts(kit, gun, optic, focus) {
   }
   return {
     length,
+    get closeIrons() {
+      return !!holo && !stationChoice(active, 2);
+    },
     get frontZ() {
-      return (irons || holo)?.[2] ?? 0;
+      return irons?.[2] ?? 0;
     },
     // The factory frames were authored at a different eye relief from
     // the optional optics. Keep the same spring and recoil on the way in.
@@ -561,23 +583,26 @@ export function mountParts(kit, gun, optic, focus) {
       if (kit.scoped) return 0.319;
       const fitted = stationChoice(active, 2);
       if (kit.sidearm) return fitted ? 0.284 : 0.073;
-      if (irons) return fitted ? 0.338 : 0.128;
-      return fitted ? 0.184 : 0.173;
+      if (this.closeIrons) return kit.art === "scarl" ? 0.312 : 0.33;
+      if (holo) return fitted === 2 ? 0.184 : 0.173;
+      return fitted ? 0.338 : 0.128;
     },
     get extension() {
       return (anchors[0].z - flash.position.z) * worldScale[kit.art];
     },
     get axis() {
-      if (kit.scoped || (focus && !stationChoice(active, 2))) return 0;
-      return stationChoice(active, 2) ? sight[0] : (irons || holo)[0];
+      if (kit.scoped) return 0;
+      const fitted = stationChoice(active, 2);
+      if (!fitted) return !focus || holo ? irons[0] : 0;
+      return holo && fitted === 1 ? holo[0] : sight[0];
     },
     set(code = 0) {
       if (code === active) return;
       active = code;
+      if (inserts) inserts.visible = !stationChoice(code, 2);
       for (let i = 0; i < 3; i++) {
         const variant = stationChoice(code, i);
-        const part =
-          variant || (i === 2 && holo) ? fit(i, variant) : null;
+        const part = variant ? fit(i, variant) : null;
         if (current[i] !== part) {
           current[i]?.removeFromParent();
           if (part) (i === 2 && slide ? slide : gun).add(part);

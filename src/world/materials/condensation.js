@@ -233,7 +233,7 @@ export function combiner(focus, width, height, type) {
         if(holographic>.5){
           // Project the original four ticks and ring at the same angular
           // size as the authored reticle, independently of stock travel.
-          const float plane=(.452-.073*1.47)/1.47;
+          const float plane=(.452-.073*1.24)/1.24;
           vec2 pos=abs(sight)*plane;
           float aa=.76*px*plane;
           float ring=abs(r*plane-.00553)-.00023;
