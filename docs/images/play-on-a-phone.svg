@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -4 1661 118" fill-rule="evenodd">
+<title>Play on a phone</title>
+<style>svg{fill:#191f26}@media(prefers-color-scheme:dark){svg{fill:#f6f6f3}}</style>
+<path fill="#ff8326" d="M0 100L45 0H68L23 100ZM36 100L81 0H104L59 100ZM72 100L117 0H140L95 100Z"/>
+<path transform="translate(174)" d="M0 0H73Q102 0 102 27V44Q102 71 73 71H25V100H0ZM25 21V50H68Q78 50 78 39V32Q78 21 68 21Z"/>
+<path transform="translate(286)" d="M0 0H25V78H95L82 100H0Z"/>
+<path transform="translate(381)" d="M0 100L45 0H73L118 100H90L83 83H45L54 63H75L59 25L27 100Z"/>
+<path transform="translate(509)" d="M0 0H30L56 40L82 0H111L68 61V100H43V61Z"/>
+<path transform="translate(662)" d="M33 0H77Q110 0 110 32V68Q110 100 77 100H33Q0 100 0 68V32Q0 0 33 0ZM37 22Q25 22 25 35V65Q25 78 37 78H73Q85 78 85 65V35Q85 22 73 22Z"/>
+<path transform="translate(782)" d="M0 0H28L84 65V0H108V100H80L24 35V100H0Z"/>
+<path transform="translate(932)" d="M0 100L45 0H73L118 100H90L83 83H45L54 63H75L59 25L27 100Z"/>
+<path transform="translate(1092)" d="M0 0H73Q102 0 102 27V44Q102 71 73 71H25V100H0ZM25 21V50H68Q78 50 78 39V32Q78 21 68 21Z"/>
+<path transform="translate(1204)" d="M0 0H25V39H79V0H104V100H79V61H25V100H0Z"/>
+<path transform="translate(1318)" d="M33 0H77Q110 0 110 32V68Q110 100 77 100H33Q0 100 0 68V32Q0 0 33 0ZM37 22Q25 22 25 35V65Q25 78 37 78H73Q85 78 85 65V35Q85 22 73 22Z"/>
+<path transform="translate(1438)" d="M0 0H28L84 65V0H108V100H80L24 35V100H0Z"/>
+<path transform="translate(1556)" d="M0 0H96L85 21H25V40H86V59H25V79H96L85 100H0Z"/>
+</svg>

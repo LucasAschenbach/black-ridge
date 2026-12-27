@@ -122,5 +122,5 @@ def readme_title(title, hero=False):
 
 
 readme_title("Black Ridge", hero=True)
-for title in ("Private matches", "Controls", "Quick start", "Under the hood"):
+for title in ("Play on a phone", "Private matches", "Controls", "Quick start", "Under the hood"):
     readme_title(title)

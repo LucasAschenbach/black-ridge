@@ -19,6 +19,12 @@ Private rooms hold up to eight members, including 30-second reconnect reservatio
 
 The server checks all connected guests are ready, assigns the entire roster, then announces the new round. Only active players receive snapshots. A lost connection can resume a reserved seat in the same round. Late arrivals and players who voluntarily return can choose their next team and operator, but must wait for the next round. The last voluntary return ends play immediately. If the last player loses their connection, the simulation pauses for up to 30 seconds. Normal completion and host-initiated ends also reopen configuration and reset readiness.
 
+## Test range and editor
+
+Run `npm run dev` and open [127.0.0.1:5173](http://127.0.0.1:5173). Press **F2** in the solo lobby to enter the range. Press **F2** again to pause and tune the game. Weapon and camera changes apply immediately. Select **Playtest** to resume or **Restart** to apply map and mode changes.
+
+Drafts stay in this browser. Use **Export** and **Import** to share JSON presets. Tests award no XP or records. Use `VITE_EDITOR=false npm run dev` to hide the editor locally. Production builds omit it.
+
 ## Project layout
 
 Start at [src/main.js](../src/main.js) for the frame loop and [src/assets.js](../src/assets.js) for model loading.
