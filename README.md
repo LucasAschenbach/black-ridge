@@ -1,6 +1,5 @@
 <div align="center">
   <h1><img src="docs/images/black-ridge.svg" width="480" alt="Black Ridge"></h1>
-  <p><strong>BROWSER FPS / DESKTOP + MOBILE</strong></p>
   <p>
     <a href="https://black-ridge-sector-07.floralteal256.chatgpt.site/"><strong>Play now ↗</strong></a>
     · <a href="#private-matches">Matches</a>
@@ -8,8 +7,7 @@
   </p>
 </div>
 
-**From group chat to a private match in about 30 seconds.** Create a room in **Multiplayer** and share the invite link with up to seven friends. Everyone can play together from a phone or computer. No install or sign-up. The first load can take longer.
-
+**From group chat to a private match in about 30 seconds.** Create a room in **Multiplayer** and share the invite link with up to seven friends. Everyone can play together from a phone or computer. No install or sign-up.
 [![Rook and three teammates pushing toward Crane Lane in Hardpoint](docs/images/sector-07.jpg)](https://black-ridge-sector-07.floralteal256.chatgpt.site/)
 
 <a name="private-matches"></a>
