@@ -1,6 +1,5 @@
 <div align="center">
   <h1><img src="docs/images/black-ridge.svg" width="480" alt="Black Ridge"></h1>
-  <p><strong>BROWSER FPS / DESKTOP + MOBILE</strong></p>
   <p>
     <a href="https://black-ridge-sector-07.floralteal256.chatgpt.site/"><strong>Play now ↗</strong></a>
     · <a href="#private-matches">Matches</a>
