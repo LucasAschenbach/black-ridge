@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
 
@@ -27,6 +27,7 @@ export function productionAssets() {
       };
     },
     writeBundle({ dir }, bundle) {
+      copyFileSync("LICENSE.txt", join(dir, "LICENSE.txt"));
       // sirv will select the compressed representation on the LAN. Other
       // static hosts can use the originals. Never compress range-based audio.
       writeFileSync(join(dir, ".revisions.json"), JSON.stringify(revisions));

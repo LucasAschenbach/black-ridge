@@ -1,0 +1,53 @@
+Black Ridge Attribution License 1.0
+Copyright (c) 2026 Lucas Aschenbach
+https://github.com/LucasAschenbach/black-ridge
+
+Scope
+
+This license covers the original contributions to Black Ridge, including
+code, tools, documentation, data and game assets, to the extent that the
+contributors hold the rights to license them.
+
+Permission
+
+Subject to the attribution condition below, the contributors grant you a
+worldwide, nonexclusive, royalty-free license to use, copy, modify, combine,
+distribute, display, perform and make available all or part of the covered
+material for commercial and noncommercial purposes.
+
+Attribution
+
+When you share any covered material or give others access to a work or
+service that incorporates it, you must credit Black Ridge by name. This
+applies to original, modified and compiled forms, including hosted games
+and services. Include the repository URL above as a link or in plain text.
+If the medium cannot reasonably accommodate a URL, the project name alone
+is sufficient.
+
+One credit per work in a place users or recipients can reasonably find is
+enough. Examples include a README, credits screen, About page, documentation,
+video description or acknowledgments. You do not need to publish a credit
+merely to play the game or use the material privately.
+
+Example credit
+
+    Includes work from Black Ridge by Lucas Aschenbach
+    https://github.com/LucasAschenbach/black-ridge
+
+Other rights
+
+Third-party material remains subject to its own terms. In a combined asset,
+this license covers only the original Black Ridge contributions. See
+docs/assets.md and public/credits.html for sources and separate notices.
+Crediting Black Ridge does not replace any required third-party permission
+or attribution.
+
+This license does not restrict public-domain material, uses permitted by
+law or rights already granted under earlier licenses. It grants no right
+to imply endorsement by the contributors.
+
+Disclaimer
+
+To the extent permitted by law, the contributors provide the covered
+material as is, without warranties of any kind, and accept no liability
+for claims or damages arising from its use.

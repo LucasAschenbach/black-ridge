@@ -2,7 +2,9 @@
 
 [Back to Black Ridge](../README.md) · [In-game credits](https://black-ridge-sector-07.floralteal256.chatgpt.site/credits.html)
 
-Keep the source notices and license files with redistributed assets. The [font license](../public/fonts/OFL.txt) covers the bundled Barlow Condensed fonts.
+The [Black Ridge Attribution License](../LICENSE.txt) covers original contributions. For example, an operator combines a Black Ridge uniform with third-party meshes and animations. Credit Black Ridge for the uniform and check the [source terms](../public/actor-credits.txt) before reusing the complete model. An unchanged [CC0 asset from Poly Haven](https://polyhaven.com/license) on its own requires no Black Ridge credit.
+
+Keep the applicable source notices and license files with redistributed assets. The [font license](../public/fonts/OFL.txt) covers the bundled Barlow Condensed fonts. The [Basis Universal transcoder](../public/basis/README.md#license) has its own license.
 
 ## Browser variants
 
@@ -35,7 +37,7 @@ The [forklift by tevy](https://tevy.dev/models/forklift) is CC0. Its compressed 
 
 ### First-person art
 
-The gloved arms, first-person props, rig and holographic sight include CC BY 4.0 assets via [cktang88/3d-fps](https://github.com/cktang88/3d-fps/tree/417d708ea2f14a925d830226d11884182d119e60). [Credits, source links and modifications](../public/credits.html) are included with the game. The project code license excludes this art. Keep the attribution page with any redistribution. The animation curves, arm solver, camera motion and effects are original to this project.
+The gloved arms, first-person props, rig and holographic sight include CC BY 4.0 assets via [cktang88/3d-fps](https://github.com/cktang88/3d-fps/tree/417d708ea2f14a925d830226d11884182d119e60). [Credits, source links and modifications](../public/credits.html) are included with the game. Keep the attribution page with any redistribution. The animation curves, arm solver, camera motion and effects are original to this project.
 
 Flint uses the supplied Model 680 with a moving pump, foregrip, bolt, trigger and shell carrier. The Remington supplies the shotgun hand rig. Vale uses the original VSS with a rebuilt eyepiece, moving focus collar and action. Older models remain in the working tree for comparison. Check redistribution rights for community ports before publishing.
 
@@ -49,7 +51,7 @@ The AR–7 and VX–9 use the original `HoloOptic` frame from `public/view/optic
 
 Wet footsteps use separate takes for gravel, walking through shallow water and running. To rebuild the 24 takes, download the three MP3s in [puddle credits](../public/audio/puddle-credits.txt) in the order listed. Run `python3 tools/puddle-bank.py boots.mp3 shallow.mp3 rock.mp3` from the repository root with FFmpeg on the path.
 
-*Held Under Restraint* plays in the lobby. Two edits of *Countdown to Impact* cover the closing stretch and the final result. Both tracks were created with Suno. The earlier score in `cold-front.mp3` and `overtime.mp3` is retained for comparison. The CC0 notices below apply to the listed effects.
+*Held Under Restraint* plays in the lobby. Two edits of *Countdown to Impact* cover the closing stretch and the final result. Both tracks were created with Suno. The earlier score in `cold-front.mp3` and `overtime.mp3` is retained for comparison. Check music rights separately before reuse. The CC0 notices below apply to the listed effects.
 
 [Wind1](https://opengameart.org/content/wind1), [Footsteps](https://opengameart.org/content/footsteps-0) and [Metal Impact Sounds by Brian MacIntosh](https://opengameart.org/content/metal-impact-sounds) are CC0. Additional CC0 effects from [The Free Firearm Sound Library](https://github.com/buddingmonkey/FreeFirearmsSFXLibrary) via the same collection include Operation Steel Tide edits. Wind is compressed to mono AAC. The game mixes these samples with synthesized effects.
 

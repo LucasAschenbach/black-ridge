@@ -103,3 +103,7 @@ Open [127.0.0.1:5173](http://127.0.0.1:5173). Press **F2** in the solo lobby for
 The **Three.js** renderer combines baked lighting, volumetric sunlight and reflections. On mobile, Auto can lower the world resolution while keeping the weapon and sights sharp. The **Colyseus** server runs at 60 Hz and sends 20 snapshots per second.
 
 [Development and hosting](docs/development.md) · [Engine](docs/engine.md) · [Field guide](docs/field-guide.md) · [Recordings](docs/recordings.md) · [Credits](docs/assets.md) · [Black Ridge Vector](docs/assets.md#black-ridge-vector) · [Barlow license](public/fonts/OFL.txt)
+
+**[License](LICENSE.txt)** · You can reuse original code, assets and documentation commercially or noncommercially. When sharing or hosting your work, include a credit like the one below. [Third-party terms](docs/assets.md) still apply.
+
+> Includes work from Black Ridge by Lucas Aschenbach · <https://github.com/LucasAschenbach/black-ridge>
