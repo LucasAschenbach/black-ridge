@@ -1,7 +1,9 @@
 import * as T from "three";
+import { assetURL } from "../asset-url.js";
 import { cloudCover } from "./daylight.js";
 import { hallTransmission, projectFilm } from "./sun-film.js";
 import { stations } from "./probe-atlas.js";
+import { circuit, lightHands, loadWorklights, transferFunctions } from "./worklights.js";
 
 // The volume stacks two six-lobe irradiance fields along Z. The 2D
 // atlas contains both floor/wall charts above the yard contact field.
@@ -38,9 +40,10 @@ export const equipmentLight = {
   skyWarmth: { value: 0 },
 };
 export async function loadHall() {
+  const transfer = loadWorklights(charts);
   const files = await Promise.all(
     ["hall", "freight"].map(async (name, i) => {
-      const response = await fetch("/" + name + ".bin");
+      const response = await fetch(assetURL("/" + name + ".bin"));
       const bytes = new Uint8Array(await response.arrayBuffer());
       const end = cells + 160 * 352 * 4;
       if (!response.ok || bytes.length !== end + 640 * 640)
@@ -51,6 +54,7 @@ export async function loadHall() {
   );
   probes.minFilter = probes.magFilter = T.LinearFilter;
   probes.needsUpdate = true;
+  await transfer;
   return files;
 }
 
@@ -118,6 +122,7 @@ export function hallUniforms(shader) {
     hallCube: roomProbes.turbine,
     freightCube: roomProbes.freight,
     hallReady: captured,
+    trackPower: circuit,
   });
 }
 export const hallFunctions = `
@@ -125,6 +130,7 @@ uniform highp sampler3D hallGrid;
 uniform sampler2D hallChart;
 uniform samplerCube hallCube,freightCube;
 uniform bool hallReady;
+${transferFunctions}
 ${hallTransmission}
 float hallBlend(vec3 p,vec3 halfSpan){
  vec3 d=abs(p-vec3(13.,halfSpan.y-.8,-7.))-halfSpan;
@@ -154,15 +160,18 @@ vec3 hallReflection(vec3 p,vec3 v,vec3 n,float rough,bool west){
  return west?textureLod(freightCube,projected,lod).rgb:textureLod(hallCube,projected,lod).rgb;
 }
 `;
-export const hallLighting = `
+export const hallRegion = `
  bool west=lightPosition.x<0.;
  float bank=west?1.:0.;
  vec3 p=lightPosition+vec3(26.,0.,-10.)*bank;
  vec3 halfSpan=west?vec3(6.,4.9,6.5):vec3(6.5,5.8,6.);
  float roomWeight=hallBlend(p,halfSpan);
+`;
+export const hallLighting = `
  if(roomWeight>.001){
    vec3 N=nGrid;
    vec3 indirect=hallIrradiance(p,N,bank);
+   #ifndef BR_OPERATOR
    vec2 atlasUV=vec2(0.);
    float chart=0.;
    if(abs(p.y-.0355*bank)<.012&&N.y>.64){
@@ -178,19 +187,36 @@ export const hallLighting = `
      vec3 light=texture2D(hallChart,(atlasUV+vec2(bank*16.,0.))/vec2(54.4,76.8)).rgb;
      indirect=mix(indirect,light*light*2.,.84);
    }
+   #endif
    // The blue work light under the west lintel and the amber service
    // strip are finite emitters. Estimate their closest point on the tube.
    vec3 lamp=vec3(6.5,3.61,clamp(p.z,-8.92,-5.08))-p;
    vec3 strip=vec3(clamp(p.x,11.58,14.42),5.48,-3.88)-p;
    if(west){
-     // The loading track has three suspended double-tube lights and
-     // a longer utility light above the apron door on the east jamb.
      float station=clamp(floor(.5+(p.z+7.)/3.25),-1.,1.);
      lamp=vec3(clamp(p.x,13.3,15.3),3.35+.26*abs(station),-7.+3.25*station)-p;
      strip=vec3(18.86,3.54,clamp(p.z,-8.92,-5.08))-p;
    }
    float cool=(1.-smoothstep(3.55,3.75,p.y))*max(dot(N,normalize(lamp)),0.)/(1.+dot(lamp,lamp));
    float warm=max(dot(N,normalize(strip)),0.)/(1.+dot(strip,strip));
+   vec3 V=normalize(cameraPosition-lightPosition);
+   vec3 R=reflect(-V,N);
+   float spread=mix(120.,6.,material.roughness);
+   float highlight=0.;
+   bool tracked=west && trackPower.x>=0.;
+   if(tracked && lightPosition.y<5.2){
+     vec3 shadow,returned;
+     workField(lightPosition,N,shadow,returned);
+     indirect+=returned;
+     if(lightPosition.y<3.614){
+       vec2 tubes=shadow.x*tubeResponse(vec3(-11.7,3.614,-.25)-lightPosition,N,R,spread)
+                 +shadow.y*tubeResponse(vec3(-11.7,3.354,2.926)-lightPosition,N,R,spread)
+                 +shadow.z*tubeResponse(vec3(-11.7,3.614,6.25)-lightPosition,N,R,spread);
+       indirect+=vec3(1.18,2.38,3.04)*tubes.x;
+       highlight=tubes.y;
+     }
+     cool=0.;
+   }
    // Warm return from the inspection rail and the north window just
    // above it. A large source leaves a soft edge along cylindrical steel.
    vec3 window=vec3(clamp(p.x,9.3,17.1),6.8-1.1*bank,-12.82-.5*bank)-p;
@@ -203,25 +229,31 @@ export const hallLighting = `
    reflectedLight.directSpecular*=mix(1.,.72+1.03*passage,roomWeight);
    vec3 diffuse=material.diffuseContribution*(indirect*.93+vec3(.046,.054,.072));
    reflectedLight.indirectDiffuse=mix(reflectedLight.indirectDiffuse,diffuse,roomWeight);
+   // The roughest surfaces see broad room radiance. Fade to the local
+   // reflection as a surface becomes smooth enough to resolve it. Keep
+   // this blend continuous at roomWeight=1, where the sky fetch stops.
+   vec3 localSpec=.12*indirect*material.specularColor;
    if(hallReady && material.roughness<.92){
      // p is in the shared probe coordinates. The eye is in world space.
-     vec3 V=normalize(cameraPosition-lightPosition);
      vec3 spec=hallReflection(p,V,N,material.roughness,west);
-     vec3 R=reflect(-V,N);
      float width=pow(max(0.,dot(R,normalize(window))),mix(19.,5.,material.roughness));
      spec+=vec3(1.92,1.42,.84)*width;
+     #ifndef BR_OPERATOR
      // Red-painted service fittings also catch the long gallery strip.
      vec3 indoor=west?vec3(clamp(p.x,11.6,14.4),5.56,p.z<-7.?-10.38:-3.62)-p:
                       vec3(15.32,4.23,clamp(p.z,-11.,-2.6))-p;
      float catchLight=pow(max(0.,dot(R,normalize(indoor))),mix(83.,9.,material.roughness));
      spec+=vec3(3.43,2.77,2.21)*catchLight/(1.+.21*dot(indoor,indoor));
-     float spread=mix(120.,6.,material.roughness);
-     spec+=vec3(1.1,2.3,3.)*pow(max(dot(R,normalize(lamp)),0.),spread)*cool*10.;
+     #endif
+     if(!tracked)highlight=pow(max(dot(R,normalize(lamp)),0.),spread)*cool;
+     spec+=vec3(1.1,2.3,3.)*highlight*10.;
      spec+=vec3(3.,1.5,.51)*pow(max(dot(R,normalize(strip)),0.),spread)*warm*9.;
      float fres=pow(1.-clamp(dot(N,V),0.,1.),5.);
      vec3 f=mix(material.specularColor,vec3(.72),fres*(1.-material.roughness));
-     reflectedLight.indirectSpecular=mix(reflectedLight.indirectSpecular,spec*f*.97,roomWeight*(1.-smoothstep(.66,.92,material.roughness)));
-   }else reflectedLight.indirectSpecular*=1.-.64*roomWeight;
+     localSpec=mix(spec*f*.97,localSpec,smoothstep(.66,.92,material.roughness));
+   }
+   if(hallReady) reflectedLight.indirectSpecular=mix(reflectedLight.indirectSpecular,localSpec,roomWeight);
+   else reflectedLight.indirectSpecular*=1.-.64*roomWeight;
  }`;
 
 // Sample the same bake for the view-space weapon lights, including when
@@ -314,6 +346,7 @@ export function lightWeapon(hands, camera, lightGrid) {
       open += (data[a + 3] * weight) / 1530;
     }
   }
+  if(west)lightHands(pos, up, down);
   fill.color.lerp(up, strength);
   fill.groundColor.lerp(down, strength);
   sun.intensity = T.MathUtils.lerp(sun.intensity, 0.13 + open * 4.4, strength);

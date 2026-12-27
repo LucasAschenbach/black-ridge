@@ -44,9 +44,27 @@ function installProbe(renderer, scene, camera, uniforms) {
     }
     const a = sample(false),
       b = sample(true);
+    // Impose a fast horizontal pan on this same frame. The combiner is
+    // transparent, so the depth buffer there belongs to the moving world.
+    // Check that the aiming mark stays sharp even at maximum shutter.
+    const previous = uniforms.reprojection.value.clone();
+    const shutter = uniforms.shutter.value;
+    uniforms.reprojection.value.makeTranslation(0.17, 0, 0);
+    uniforms.shutter.value = 0.85 * (1 - 0.82);
+    const pan = sample(true);
+    uniforms.reprojection.value.copy(previous);
+    uniforms.shutter.value = shutter;
+    let panCenter = 0,
+      panOutside = 0;
     let center = 0,
       changed = 0;
     for (let i = 0; i < w * h; i++) {
+      if (pan[i] !== b[i]) {
+        const x = (i % w) + 0.5 - w / 2;
+        const y = Math.floor(i / w) + 0.5 - h / 2;
+        if (x * x + y * y < (0.017 * h) ** 2) panCenter++;
+        else panOutside++;
+      }
       if (a[i] === b[i]) continue;
       changed++;
       if (
@@ -61,6 +79,8 @@ function installProbe(renderer, scene, camera, uniforms) {
       aim: active,
       center,
       changed,
+      panCenter,
+      panOutside,
       addedMs: +((pairs[24] + pairs[25]) / 2).toFixed(4),
       interquartile: [pairs[12], pairs[37]]
         .map((n) => n.toFixed(4))
@@ -141,6 +161,8 @@ try {
     assert(row.aim > 0.98);
     assert.equal(row.error, 0);
     assert.equal(row.center, 0);
+    assert.equal(row.panCenter, 0, "blur in reticle during fast pan");
+    assert(row.panOutside > width * height * 0.01);
     assert(row.changed > width * height * 0.01);
     if (output)
       for (const on of [false, true]) {

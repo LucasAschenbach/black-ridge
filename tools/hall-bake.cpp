@@ -158,10 +158,13 @@ void bakeSite(int i){
   }
   encode(i,energy,ground?1:!Ray(p,sun).trace(0,true));
 }
+#include "freight-transfer.h"
 int main(int argc,char** argv){
   bool site=argc==4 && !strcmp(argv[3],"--yard");
+  bool lights=argc==4 && !strcmp(argv[3],"--worklights");
   freight=argc==4 && !strcmp(argv[3],"--freight");
-  if(argc!=3&&!site&&!freight)return 1;
+  if(argc!=3&&!site&&!freight&&!lights)return 1;
+  if(lights)dataOut.resize(worklights::count*8);
   if(site){setupLights();dataOut.resize(siteCount*4);}
   FILE* in=fopen(argv[1],"rb");if(!in)return 2;
   float f[12];
@@ -175,8 +178,9 @@ int main(int argc,char** argv){
   atomic<int> cursor=0;
   vector<thread> workers;
   for(unsigned k=0;k<min(10u,max(1u,thread::hardware_concurrency()));k++)workers.emplace_back([&]{
-    for(;;){int i=cursor.fetch_add(1);if(i>=(site?siteCount:N+A+S*S))return;
-      if(site)bakeSite(i);else if(i<N+A)bake(i);else sunlightDepth(i-N-A);}
+    const int size=lights?worklights::count:site?siteCount:N+A+S*S;
+    for(;;){int i=cursor.fetch_add(1);if(i>=size)return;
+      if(lights)worklights::bake(i);else if(site)bakeSite(i);else if(i<N+A)bake(i);else sunlightDepth(i-N-A);}
   });
   for(auto& t:workers)t.join();
   FILE* out=fopen(argv[2],"wb");if(!out)return 4;

@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { kits } from "../src/game/loadouts.js";
-import { Object3D, Vector3 } from "three";
+import { Object3D, Vector3, Mesh, PerspectiveCamera } from "three";
+import { fieldAngle, marksmanScope } from "../src/weapons/eyepiece.js";
 import { shotReflections } from "../src/audio/weapon-audio.js";
 import {
   reloadDuration,
@@ -25,6 +26,8 @@ import {
   smallParts,
   triggerPressure,
   sightInertia,
+  sightTravel,
+  caseFlight,
 } from "../src/weapons/weapon-motion.js";
 
 const [rifle, smg, scout, pump, pistol] = kits;
@@ -105,7 +108,7 @@ test("sight cant responds to turn rate, decays at rest and ignores camera cuts",
   assert.ok(Math.abs(bank(30) - bank(120)) < 1e-6);
 });
 
-test("the front sight trails both axes at any refresh rate and settles on the rear", () => {
+test("the stock trails the forward grip on both axes at any refresh rate and settles", () => {
   const sweep = (hz) => {
     const sight = sightInertia();
     for (let i = 0; i <= hz / 2; i++)
@@ -470,4 +473,140 @@ test("wall raise follows bore direction, obstruction height and weapon length", 
   assert.equal(raise(0), 0);
   assert(raise(-.5) > .5);
   assert.deepEqual(eye.toArray(), [0,1.65,0]);
+});
+
+test("ejected cases keep flying independently when the camera turns", () => {
+  for (const kit of kits) {
+    const group = new Object3D(),
+      pivot = new Object3D(),
+      port = new Object3D();
+    port.position.set(0.03, -0.08, -0.57);
+    pivot.add(port);
+    const cases = caseFlight(group, new Mesh(), kit, port, pivot);
+    const motion = {
+      body: new Vector3(12, 0, -8),
+      velocity: new Vector3(2, 0, 0.4),
+    };
+    cases.update(1 / 60, 0, 0, motion, 0);
+    const active = group.children.filter((o) => o.visible);
+    assert.equal(active.length, 1);
+    const brass = active[0];
+    assert.ok(brass.position.distanceTo(port.position) < 1e-10);
+    const start = brass.position.clone();
+    const dt = 0.06;
+    motion.body.addScaledVector(motion.velocity, dt);
+    cases.update(dt, 0, 0, motion, -1);
+    const before = brass.position.clone();
+    assert.ok(before.x > start.x + 0.08);
+    pivot.rotation.y = -0.3;
+    cases.update(0, 0.15, 0, motion, -1);
+    const world = brass.position
+      .clone()
+      .applyAxisAngle(new Vector3(0, 1, 0), 0.15);
+    assert.ok(world.distanceTo(before) < 1e-10);
+    motion.body.addScaledVector(motion.velocity, dt);
+    cases.update(dt, 0, 0, motion, -1);
+    assert.ok(brass.position.y - 2 * before.y + start.y < -0.05);
+    cases.reset();
+    assert.equal(brass.visible, false);
+  }
+});
+
+test("a lowering scope still crosses the partial blackout at 30 Hz", () => {
+  for (const hz of [30, 60, 120, 144]) {
+    const dt = 1 / hz;
+    for (const k of kits) {
+      let x = sightTravel(undefined, 1, dt, k);
+      assert.equal(sightTravel(x, 0, 0, k), 1);
+      const path = [];
+      for (let j = 1; j <= hz / 2; j++) {
+        const next = sightTravel(x, Math.exp((-21 * j) / hz), dt, k);
+        assert.ok(next <= x && next >= 0);
+        path.push(next);
+        x = next;
+      }
+      if (k.scoped) assert.ok(path.some((v) => v > 0.47 && v < 0.713));
+      assert.ok(x < 0.001);
+      for (let j = 1; j <= hz / 2; j++)
+        x = sightTravel(x, 1 - Math.exp((-k.profile.focus * j) / hz), dt, k);
+      assert.ok(x > 0.99);
+    }
+  }
+});
+
+test("the stock follows through once on release and returns to the original zero", () => {
+  for (const hz of [30, 60, 120, 144, 240]) {
+    const spring = sightInertia();
+    for (let n = 0; n <= hz / 2; n++) spring.update(1 / hz, -n / hz, 0, 1);
+    const peak = spring.yaw;
+    let trough = peak;
+    for (let n = 0; n < hz / 2; n++) {
+      spring.update(1 / hz, -0.5, 0, 1);
+      trough = Math.min(trough, spring.yaw);
+    }
+    assert.ok(trough < -0.025 * peak && trough > -0.07 * peak);
+    assert.ok(Math.abs(spring.yaw) < 1e-6);
+  }
+});
+
+test("a cropped field keeps the central angular scale for every magnification", () => {
+  for (const angle of [14, 20, 28, 54, 80]) {
+    for (const fraction of [0.61, 0.79, 1]) {
+      const field = fieldAngle(angle, fraction);
+      const tangent = (fov) => Math.tan((fov * Math.PI) / 360);
+      assert.ok(Math.abs(tangent(field) / tangent(angle) - fraction) < 1e-12);
+    }
+  }
+});
+
+test("the ocular preserves the gameplay camera and chooses the visible image for ally labels", () => {
+  const glass = new Mesh();
+  const scope = marksmanScope(glass);
+  glass.position.z = -0.133;
+  for (const aspect of [1, 16 / 9, 21 / 9]) {
+    const camera = new PerspectiveCamera(20, aspect, 0.025, 250);
+    const view = new PerspectiveCamera(60, aspect, 0.01, 5);
+    camera.position.set(1, 2, 20);
+    camera.rotation.set(-0.2, 0.3, 0.11, "YXZ");
+    camera.updateMatrixWorld();
+    const matrix = camera.projectionMatrix.clone();
+    const ray = (x) => new Vector3(x, 0, -10).applyMatrix4(camera.matrixWorld);
+    assert.equal(scope.prepare(camera, view, 0, 20), camera);
+    assert.equal(scope.bell.w, 0);
+    const wide = scope.prepare(camera, view, 1, 20);
+    assert.equal(wide.fov, 54);
+    assert.ok(camera.projectionMatrix.equals(matrix));
+    assert.ok(Math.abs(scope.bell.z - 0.29) < 0.003);
+    for (const [x, visible, lens] of [
+      [0, true, true],
+      [0.52, true, true],
+      [1.8, false],
+      [4.1, true, false],
+    ]) {
+      const point = ray(x);
+      assert.equal(scope.projectMarker(point, wide), visible);
+      if (visible)
+        assert.ok(
+          point.distanceTo(ray(x).project(lens ? camera : wide)) < 1e-10,
+        );
+    }
+    // The main camera is already backing out when lowering the stock.
+    // The same subject must keep its size until the tube occludes it.
+    const expected = ray(0.4).project(camera);
+    camera.fov = 43;
+    camera.updateProjectionMatrix();
+    const lowering = scope.prepare(camera, view, 0.55, 20, 0.74);
+    const subject = ray(0.4);
+    assert.ok(scope.projectMarker(subject, lowering));
+    assert.ok(subject.distanceTo(expected) < 1e-10);
+    camera.fov = 20;
+    camera.updateProjectionMatrix();
+    glass.position.x = 0.0075;
+    scope.prepare(camera, view, 1, 20);
+    const center = ray(0);
+    assert.equal(scope.projectMarker(center, wide), true);
+    assert.ok(Math.abs(center.x - 2 * scope.aim.x + 1) < 1e-12);
+    assert.ok(scope.bell.x > scope.aim.x && scope.aim.x > 0.5);
+    glass.position.x = 0;
+  }
 });

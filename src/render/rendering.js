@@ -1,4 +1,5 @@
 import * as T from "three";
+import { actorBounds } from "./actor-detail.js";
 import {
   spatialGeometry,
   spatialInstances,
@@ -7,16 +8,19 @@ import {
 
 // On a cold driver both the first texture upload and the first depth copy
 // can wait seconds for previous commands. Let the browser paint in between.
-const nextPoll = () => new Promise((resolve) => setTimeout(resolve, 16));
+const nextPoll = (ms = 16) => new Promise((resolve) => setTimeout(resolve, ms));
 export async function finishCapture(renderer) {
   const gl = renderer.getContext();
   const fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
   if (!fence) return;
   gl.flush();
   try {
-    do {
-      await nextPoll();
-    } while (gl.clientWaitSync(fence, 0, 0) === gl.TIMEOUT_EXPIRED);
+    // Give the browser a task boundary to submit the commands. A completed
+    // upload shouldn't cost another whole frame for every 3 MP of textures.
+    for (let delay = 1; ; delay = Math.min(delay * 2, 16)) {
+      await nextPoll(delay);
+      if (gl.clientWaitSync(fence, 0, 0) !== gl.TIMEOUT_EXPIRED) break;
+    }
   } finally {
     gl.deleteSync(fence);
   }
@@ -24,7 +28,7 @@ export async function finishCapture(renderer) {
 
 // Link all variants together. Compiling while drawing would have the
 // driver block on one program at a time, including on the cube faces.
-export async function prepareGraphics(renderer, passes, progress) {
+export async function prepareGraphics(renderer, passes, progress, compact = false) {
   const gl = renderer.getContext(),
     previous = renderer.getRenderTarget();
   const textures = new Set();
@@ -74,11 +78,30 @@ export async function prepareGraphics(renderer, passes, progress) {
     program.getUniforms?.();
     program.getAttributes?.();
   }
-  let start = performance.now(),
+  let start = performance.now(), pendingPixels = 0,
     done = 0;
   for (const tex of textures) {
+    // Procedural markings and wear atlases are painted once at authoring
+    // resolution. Keep their UVs but upload the next mip on small devices.
+    if (compact && tex.isCanvasTexture && Math.max(tex.image.width, tex.image.height) > 768) {
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.ceil(tex.image.width / 2);
+      canvas.height = Math.ceil(tex.image.height / 2);
+      canvas.getContext("2d").drawImage(tex.image,0,0,canvas.width,canvas.height);
+      tex.image = canvas;
+    }
     renderer.initTexture(tex);
     done++;
+    // Let the GPU drain staging buffers between large groups of uploads.
+    // A JS yield alone does not bound the browser's GPU process memory.
+    if (compact) {
+      pendingPixels += (tex.image.width || 0) * (tex.image.height || 0);
+      if (pendingPixels > 3 * 1024 * 1024) {
+        await finishCapture(renderer);
+        pendingPixels = 0;
+        if (gl.isContextLost()) throw Error("Graphics context lost during texture upload");
+      }
+    }
     if (performance.now() - start > 12) {
       progress("Loading textures", 83 + (9 * done) / textures.size);
       if (globalThis.scheduler?.yield) await scheduler.yield();
@@ -146,6 +169,24 @@ export function cacheSun(renderer, sun, cast, pool) {
     if (o.castShadow) o.layers.enable(2);
   });
   shadow.camera.layers.set(2);
+  // Compile the actual override variants while the CPU partitions the
+  // static scene. Three's compile() reads mesh.material, not the scene's
+  // overrideMaterial. Restore the original references before any draw.
+  const original = new Map();
+  const previous = renderer.getRenderTarget();
+  try {
+    renderer.setRenderTarget(map);
+    cast.traverse((mesh) => {
+      if (!mesh.isMesh) return;
+      original.set(mesh, mesh.material);
+      mesh.material = depth;
+    });
+    renderer.compile(cast, shadow.camera);
+    renderer.compile(restore, shadow.camera);
+  } finally {
+    for (const [mesh, material] of original) mesh.material = material;
+    renderer.setRenderTarget(previous);
+  }
   return () => {
     renderer.setRenderTarget(map);
     if (patches.count) renderer.render(restore, shadow.camera);
@@ -173,6 +214,7 @@ export function createCulling(world, pool, yard, solids = []) {
   const multipart = [];
   const frustum = new T.Frustum(),
     matrix = new T.Matrix4(),
+    cover = new T.Box3(),
     sphere = new T.Sphere();
   const visibility = sectorVisibility(frustum, solids);
   world.updateMatrixWorld(true);
@@ -190,7 +232,7 @@ export function createCulling(world, pool, yard, solids = []) {
     multipart.push(spatialInstances(o));
   });
   const hidden = [];
-  function begin(camera, pass = 0) {
+  function begin(camera, pass = 0, height) {
     camera.updateMatrixWorld();
     frustum.setFromProjectionMatrix(
       matrix.multiplyMatrices(
@@ -198,17 +240,21 @@ export function createCulling(world, pool, yard, solids = []) {
         camera.matrixWorldInverse,
       ),
     );
+    visibility.mobile = world.userData?.mobile;
+    visibility.prepare(camera, height);
     for (const f of pool)
       if (f.root.visible) {
-        sphere.center.copy(f.root.position);
-        sphere.center.y += 0.92;
-        sphere.radius = f.hp > 0 ? 1.5 : 2.6;
-        if (!frustum.intersectsSphere(sphere)) {
+        actorBounds(f, sphere);
+        // Keep the entire pose, weapon and flash unless one opaque face
+        // covers the player's whole volume. Sun shadows are independent.
+        if (
+          !frustum.intersectsSphere(sphere) ||
+          !visibility.intersectsBox(sphere.getBoundingBox(cover))
+        ) {
           hidden.push(f.root);
           f.root.visible = false;
         }
       }
-    visibility.prepare(camera);
     for (const part of multipart) part.select(visibility, pass);
   }
   function end() {
@@ -216,5 +262,8 @@ export function createCulling(world, pool, yard, solids = []) {
     hidden.length = 0;
     for (const part of multipart) part.restore();
   }
-  return { begin, end };
+  function install(table) {
+    for (const part of multipart) part.install?.(table);
+  }
+  return { begin, end, install };
 }

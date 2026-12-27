@@ -1,5 +1,6 @@
 import { finalStretch } from "../game/broadcast.js";
 import { menuSound } from "./menu-sound.js";
+import { assetURL } from "../asset-url.js";
 
 // Menu and music share a context independent of gameplay, which freezes on pause.
 export function soundtrack() {
@@ -27,7 +28,7 @@ export function soundtrack() {
     sync();
   }
   function track(name, loop = true) {
-    const el = new Audio("/audio/" + name + ".mp3?v=2");
+    const el = new Audio(assetURL("/audio/" + name + ".mp3"));
     el.loop = loop;
     el.preload = "none";
     const node = ctx.createGain();
@@ -89,9 +90,10 @@ export function soundtrack() {
   }
   function gesture(event) {
     if (event.target.closest?.("#musicSwitch") && !ctx) lobbyMuted = true;
-    if (!ctx) unlock();
+    if (!ctx || ctx.state !== "running") unlock();
   }
-  for (const event of ["pointerdown", "keydown"])
+  // Touch user activation can arrive on release, after pointerdown.
+  for (const event of ["pointerdown", "pointerup", "keydown"])
     window.addEventListener(event, gesture, { capture: true });
   toggle.onclick = () => {
     if (!ctx) unlock();

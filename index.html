@@ -2,7 +2,38 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+    <script>
+      // Protect the loading screen too, before the game module arrives.
+      // Safari can send gesture events even with a fixed-scale viewport.
+      (() => {
+        const capture = { capture: true, passive: false };
+        const cancel = (event) => {
+          if (event.cancelable) event.preventDefault();
+        };
+        for (const type of ["gesturestart", "gesturechange", "gestureend", "dblclick"])
+          window.addEventListener(type, cancel, capture);
+        window.addEventListener("touchmove", (event) => {
+          if (event.touches.length > 1 || (event.scale != null && event.scale !== 1))
+            cancel(event);
+        }, capture);
+        window.addEventListener("wheel", (event) => {
+          if (event.ctrlKey || event.metaKey) cancel(event);
+        }, capture);
+        window.addEventListener("keydown", (event) => {
+          if ((event.ctrlKey || event.metaKey) && ["+", "-", "=", "_", "0"].includes(event.key))
+            cancel(event);
+        }, capture);
+      })();
+    </script>
     <link rel="icon" href="/ridge-mark.svg" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/icons/ridge-180.png" />
+    <meta name="theme-color" content="#080d12" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Black Ridge" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <link
       rel="preload"
       href="/fonts/black-ridge-vector.woff2"
@@ -18,9 +49,9 @@
       crossorigin
     />
     <title>Black Ridge</title>
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
     <link rel="stylesheet" href="/src/ui/style.css" />
     <link rel="stylesheet" href="/src/ui/settings.css" />
+    <link rel="stylesheet" href="/src/ui/mobile.css" />
   </head>
   <body>
     <div id="hud">
@@ -35,37 +66,20 @@
           <div class="ally">03</div>
         </div>
         <div id="scope" hidden aria-hidden="true">
-          <svg viewBox="0 0 500 500">
-            <g fill="#0b1010" stroke="#0b1010">
-              <g fill="none">
-                <circle cx="250" cy="250" r="248" stroke-width="5"/>
-                <circle cx="250" cy="250" r="240" stroke-width=".8" opacity=".8"/>
-                <path stroke-width=".92" d="M22 250h221m14 0h221M250 21v222m0 14v221"/>
-                <path stroke-width="1.25" d="M230 246v8m-20-10v12m-20-10v8m-20-10v12m-20-10v8m-20-10v12M270 246v8m20-10v12m20-10v8m20-10v12m20-10v8m20-10v12M246 230h8m-10-20h12m-10-20h8M246 270h8m-11 20h14m-11 20h8m-11 20h14m-11 20h8m-11 20h14"/>
-                <path stroke-width=".9" d="M161 319v-5q21-2 64-14v19m-64 0h64m-48-7v4m16-8v4m16-8v4"/>
-              </g>
-              <path d="M5 247h76l16 3-16 3H5M495 247h-76l-16 3 16 3h76M247 495v-83l3-14 3 14v83"/>
-              <g stroke="none" font-family="Arial,sans-serif" font-weight="400" font-size="7.5" letter-spacing="0">
-                <text x="263" y="293">2</text><text x="263" y="333">4</text>
-                <text x="263" y="373">6</text><text x="158" y="328">10</text>
-                <text x="190" y="328">6</text><text x="221" y="328">2</text>
-              </g>
-            </g>
+          <svg viewBox="0 0 24 24">
             <circle
               id="focusArc"
-              cx="250"
-              cy="250"
+              cx="12"
+              cy="12"
               r="10"
               pathLength="1"
               stroke-dasharray="1"
               stroke-dashoffset="1"
-              transform="rotate(-90 250 250)"
+              transform="rotate(-90 12 12)"
               fill="none"
               stroke="#ffbe65"
               stroke-width="1.4"
             />
-            <circle cx="250" cy="250" r="3.1" fill="#ff432a" opacity=".22" />
-            <circle cx="250" cy="250" r="1.38" fill="#ff5238" />
           </svg>
         </div>
         <div id="damage"></div>
@@ -154,6 +168,12 @@
           >
             <i></i><i></i><i></i><i></i>
           </button>
+          <button type="button" id="fullScreen" hidden aria-label="Full screen" aria-pressed="false">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/>
+            </svg>
+            <b>Full screen</b>
+          </button>
           <button id="options" aria-label="Settings">
             <svg
               aria-hidden="true"
@@ -170,7 +190,7 @@
               />
               <circle cx="12" cy="12" r="3.4" />
             </svg>
-            Settings
+            <b>Settings</b>
           </button>
         </header>
         <aside id="heroName" aria-label="Operator loadout"></aside>
@@ -199,6 +219,9 @@
             </p>
           </section>
           <div class="deploy">
+            <button type="button" class="launchAction" id="queueDeploy" aria-pressed="false" hidden>
+              <span>Deploy</span><small><span id="loadAction">Loading</span> <span id="loadPercent">0%</span></small>
+            </button>
             <button id="play" class="launchAction" disabled>Deploy</button
             ><button id="return" hidden>Back to lobby</button>
             <button id="endMatch" class="endMatch" hidden>End match</button>
@@ -300,6 +323,7 @@
             <label
               >Quality
               <select id="quality">
+                <option value="mobile">Mobile</option>
                 <option value="0.75">Performance</option>
                 <option value="1">Balanced</option>
                 <option value="1.45" selected>High</option>
@@ -309,12 +333,30 @@
               <span>Resolution <small id="renderSize"></small></span>
               <select id="resolution" aria-label="Resolution" aria-describedby="renderSize">
                 <option value="auto" selected>Auto</option>
+                <option value="adaptive">Adaptive</option>
                 <option value="native">Native</option>
+                <option value="360">360p</option>
+                <option value="540">540p</option>
                 <option value="720">720p</option>
                 <option value="900">900p</option>
                 <option value="1080">1080p</option>
                 <option value="1440">1440p</option>
                 <option value="2160">2160p</option>
+              </select>
+            </label>
+            <label>
+              <span>Frame limit</span>
+              <select id="frameLimit" aria-label="Frame limit">
+                <option value="30">30 FPS</option>
+                <option value="60" selected>60 FPS</option>
+                <option value="0">Display refresh</option>
+              </select>
+            </label>
+            <label hidden>
+              Volumetric light
+              <select id="mobileLight">
+                <option value="off">Off</option>
+                <option value="on" selected>On</option>
               </select>
             </label>
             <label
@@ -324,6 +366,7 @@
                 <option value="0.85">Strong</option>
               </select></label
             >
+            <p id="qualityNote" hidden></p>
           </section>
           <section>
             <h3><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7.5"/><path d="M2 12h6m8 0h6M12 2v6m0 8v6"/></svg>Camera &amp; HUD</h3>
@@ -359,6 +402,10 @@
                 <svg viewBox="0 0 24 18" aria-hidden="true"><path d="M7 3h10q4 0 5 9t-6 0H8q-7 9-6 0T7 3Z M5 8h5M7.5 5.5v5M15 9h2M18 7h2"/></svg>
                 Controller
               </button>
+              <button type="button" aria-pressed="false" aria-controls="touchSettings" hidden>
+                <svg viewBox="0 0 24 18" aria-hidden="true"><rect x="1" y="2" width="22" height="14" rx="3"/><path d="M19 7v4"/></svg>
+                Touch
+              </button>
             </div>
             <div id="padOptions" hidden>
               <span id="padStatus" role="status"></span>
@@ -369,6 +416,30 @@
                 <option value="generic">Generic</option>
               </select>
             </div>
+          </div>
+          <div id="touchSettings" hidden>
+            <section>
+              <label>Look sensitivity <output id="touchSensValue"></output>
+                <input id="touchSens" type="range" min="25" max="200" step="5" value="100" />
+              </label>
+              <label>Aim sensitivity <output id="touchAdsValue"></output>
+                <input id="touchAds" type="range" min="10" max="100" value="48" />
+              </label>
+              <label>Button opacity <output id="touchOpacityValue"></output>
+                <input id="touchOpacity" type="range" min="35" max="100" step="5" value="85" />
+              </label>
+              <label class="hudSwitch">Gyro while aiming<input id="gyroAim" type="checkbox" role="switch" aria-describedby="gyroInfo"/></label>
+              <p id="gyroInfo" role="status"></p>
+              <button id="installGame" type="button" hidden>Add to Home Screen</button>
+            </section>
+            <dl>
+              <dt>Move</dt><dd>Drag on the left. Push forward past the ring to sprint.</dd>
+              <dt>Look</dt><dd>Drag on the right, even over buttons. Drag Fire to turn while shooting.</dd>
+              <dt>Aim</dt><dd>Tap the crosshair. Tap either arrow to lean.</dd>
+              <dt>Stance</dt><dd>Tap to crouch or slide. Hold to go prone.</dd>
+              <dt>Weapon</dt><dd>Tap the ammo panel to swap. Hold to inspect.</dd>
+              <dt>Stats</dt><dd>Tap the minimap. Tap again to return.</dd>
+            </dl>
           </div>
           <div class="controlLayout">
             <div class="controlPreview">
@@ -482,6 +553,26 @@
         <div id="progress"><div></div></div>
       </div>
     </div>
+    <dialog id="installGuide" aria-labelledby="installTitle">
+      <h2 id="installTitle">Play full screen</h2>
+      <p>Launch Black Ridge from your Home Screen to play without browser controls.</p>
+      <ol id="appleSteps">
+        <li>In Safari, tap <strong>•••</strong> then <strong>Share</strong>
+          <svg width="17" height="19" viewBox="0 0 18 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">
+            <path d="M5 8H2V19H16V8H13M9 13V1M5 5L9 1L13 5"/>
+          </svg>.</li>
+        <li>Choose <strong>Add to Home Screen</strong>. Tap <strong>View More</strong> if needed.</li>
+        <li>Leave <strong>Open as Web App</strong> on if shown, then tap <strong>Add</strong>.</li>
+      </ol>
+      <p id="otherSteps" hidden>Open your browser menu and choose <strong>Install app</strong> or <strong>Add to Home screen</strong>, if available. A shortcut may still open in your browser.</p>
+      <form method="dialog"><button autofocus>Got it</button></form>
+    </dialog>
+    <dialog id="graphicsIssue" aria-labelledby="graphicsTitle" aria-describedby="graphicsMessage">
+      <h2 id="graphicsTitle"></h2>
+      <p id="graphicsMessage"></p>
+      <button id="graphicsRetry" type="button">Reload</button>
+      <button id="graphicsLight" type="button" hidden>Use Mobile at 540p</button>
+    </dialog>
     <script type="module" src="/src/main.js"></script>
   </body>
 </html>

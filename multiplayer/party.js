@@ -23,17 +23,15 @@ export function operatorCards(target, onPick) {
   for (const [i, op] of roster.entries()) {
     const source = $("operator").children[i];
     const card = source.cloneNode(true);
-    card
-      .querySelector("canvas")
-      .getContext("2d")
-      .drawImage(source.querySelector("canvas"), 0, 0);
+    const canvas = card.querySelector("canvas");
+    if (canvas) canvas.getContext("2d").drawImage(source.querySelector("canvas"), 0, 0);
     card.title = op.role + " · " + op.weapon;
     card.onclick = () => onPick(i);
     target.append(card);
   }
 }
 
-export function privateLobby(options, back, deploy) {
+export function privateLobby(options, back, deploy, sectorReady) {
   const servedByGame = ["2567", "2568"].includes(location.port);
   const online = import.meta.env.VITE_MULTIPLAYER_URL;
   if (!online && !import.meta.env.DEV && !servedByGame) return;
@@ -311,9 +309,11 @@ export function privateLobby(options, back, deploy) {
       return note("Check the 12-character room code.");
     busy = true;
     $("joinRoom").disabled = $("leaveRoom").disabled = true;
-    note(token ? "Reconnecting…" : "Connecting…");
+    note($("play").disabled ? "Loading sector…" : token ? "Reconnecting…" : "Connecting…");
     try {
       const { Client } = await import("colyseus.js");
+      if (sectorReady && !(await sectorReady)) return;
+      note(token ? "Reconnecting…" : "Connecting…");
       const client = new Client(
         online || "ws://" + (servedByGame ? location.host : "127.0.0.1:2567"),
       );
@@ -477,7 +477,9 @@ export function privateLobby(options, back, deploy) {
     note("");
     entry();
     select(true);
-    $("partyName").select();
+    // Let phone players keep the default callsign without opening the keyboard.
+    if (!document.documentElement.classList.contains("phone"))
+      $("partyName").select();
   };
   if (url.searchParams.has("room")) {
     $("roomCode").value = url.searchParams.get("room");

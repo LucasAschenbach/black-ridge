@@ -20,7 +20,7 @@ try {
           source.includes(expression),
           "Missing probe target " + expression,
         );
-        source = source.replace(expression, code);
+        source = source.replaceAll(expression, code);
       }
       instrument(
         "function frame(now) {",
@@ -51,7 +51,7 @@ try {
         flash: "model.fire()",
         sound: "sounds.shot(weapon)",
         actors: "ray.intersectObjects(bodies, true)[0]",
-        scenery: "ray.intersectObjects(scenery, true)[0]",
+        scenery: "ray.intersectObjects(impactSurfaces, true)[0]",
       })) {
         instrument(expr + ";", `measure("${label}", () => ${expr});`);
       }

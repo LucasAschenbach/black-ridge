@@ -62,7 +62,8 @@ function drawBase(canvas, blocks) {
   c.fillText("◆  HOSTILE", 304, 837);
   c.fillStyle = ink;
   c.textAlign = "right";
-  c.fillText("RELEASE TAB TO CLOSE", 755, 837);
+  c.fillText(document.documentElement.classList.contains("phone") ?
+    "TAP TO CLOSE" : "RELEASE TAB TO CLOSE", 755, 837);
   return base;
 }
 

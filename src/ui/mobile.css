@@ -1,0 +1,769 @@
+/* Keep native single-finger scrolling in every scrollport (including
+   native dialogs), but omit pinch-zoom and double-tap zoom. The game pad
+   and custom controls can opt out of panning with touch-action:none. */
+:where(html, body, body *) { touch-action:pan-x pan-y; }
+
+/* A coarse primary pointer gets the compact menu. On hybrids, the in-game
+   overlay can be invoked independently by touching Deploy. */
+:root {
+  --safe-l: env(safe-area-inset-left, 0px);
+  --safe-r: env(safe-area-inset-right, 0px);
+  --safe-t: env(safe-area-inset-top, 0px);
+  --safe-b: env(safe-area-inset-bottom, 0px);
+}
+:is(#graphicsIssue,#installGuide) {
+  margin:auto;
+  width:min(430px,88vw);
+  padding:24px;
+  background:#10191f;
+  color:#fff;
+  border:1px solid #576975;
+  border-top:3px solid #ff7b12;
+  font:500 19px/1.3 Ridge,sans-serif;
+}
+:is(#graphicsIssue,#installGuide)::backdrop { background:#04090edb; }
+:is(#graphicsIssue,#installGuide) h2 { font-size:26px; margin:0; text-transform:uppercase; }
+:is(#graphicsIssue,#installGuide) p { margin:12px 0 20px; color:#d5dfe6; }
+:is(#graphicsIssue,#installGuide) button {
+  min-height:44px;
+  background:#ff8a26;
+  color:#10191f;
+  border:0;
+  padding:0 20px;
+  font:700 17px Ridge,sans-serif;
+  text-transform:uppercase;
+}
+#graphicsIssue #graphicsLight { margin-top:8px; background:#364650; color:#fff; }
+#installGuide {
+  max-height:calc(100dvh - var(--safe-t) - var(--safe-b) - 24px);
+  overscroll-behavior:contain;
+  font-size:17px;
+}
+#installGuide ol { padding-left:20px; margin:0 0 20px; }
+#installGuide li { margin-bottom:9px; padding-left:4px; }
+#installGuide strong { font:700 1em/1.3 Ridge,sans-serif; }
+#installGuide li::marker { color:#ff982e; font-weight:700; }
+#installGuide svg { vertical-align:middle; margin-left:2px; }
+#installGuide button { width:100%; }
+#settings #installGame {
+  margin-top:14px;
+  padding:0 14px;
+  min-height:42px;
+  font:700 15px Ridge,sans-serif;
+  text-transform:uppercase;
+  background:#27323b;
+  border:1px solid #536571;
+  color:#fff;
+}
+html.phone #skipFinale kbd { display:none; }
+html.phone, html.phone body {
+  width:100%;
+  overflow:hidden;
+  height: 100%;
+  overscroll-behavior: none;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-text-size-adjust: 100%;
+}
+html.phone :is(button, #hud, #boot) {
+  -webkit-user-select:none;
+  -webkit-touch-callout:none;
+}
+html.phone :is(input:not([type]),input[type=text],textarea) {
+  -webkit-user-select:text;
+  user-select:text;
+  font-size:16px;
+}
+/* The long edge is always the game's width. A native orientation lock
+   gets first choice. If the device stays upright, turn the whole layout
+   together, including the safe areas and top-layer dialogs. */
+@media (orientation:portrait) {
+  :root { --portrait-height:100dvh; }
+  /* iOS Home Screen apps can subtract the status bar from dvh even
+     with viewport-fit=cover. Size the root too, or WebKit clips the
+     last strip of the canvas and rejects taps there. */
+  @media (display-mode:standalone), (display-mode:fullscreen) {
+    html:root { --portrait-height:100vh; height:var(--portrait-height); }
+  }
+  html.phone {
+    --safe-l:env(safe-area-inset-top, 0px);
+    --safe-r:env(safe-area-inset-bottom, 0px);
+    --safe-t:env(safe-area-inset-right, 0px);
+    --safe-b:env(safe-area-inset-left, 0px);
+  }
+  html.phone body {
+    position:fixed;
+    inset:0 auto auto 100%;
+    width:var(--portrait-height);
+    height:100dvw;
+    transform-origin:0 0;
+    transform:rotate(90deg);
+  }
+  /* WebKit can include the unturned SVG's bounds in a rotated button's
+     accessibility frame. Keep that frame on the visible hit target. */
+  html.phone button:has(svg) { overflow:hidden; }
+  html.phone #settings input[type=range] { touch-action:none; }
+  html.phone dialog:modal {
+    position:fixed;
+    inset:calc((var(--portrait-height) + var(--safe-l) - var(--safe-r)) / 2) auto auto
+      calc(50% + (var(--safe-b) - var(--safe-t)) / 2);
+    margin:0;
+    transform:translate(-50%,-50%) rotate(90deg);
+    max-width:calc(var(--portrait-height) - var(--safe-l) - var(--safe-r) - 16px);
+    max-height:calc(100dvw - var(--safe-t) - var(--safe-b) - 12px);
+  }
+  html.phone :is(#installGuide,#graphicsIssue,#exitDialog) { width:min(430px,88dvh); }
+}
+@media (orientation:portrait) and (pointer:coarse) {
+  /* The first paint can precede device detection in the game bundle. */
+  html:not(.phone) #boot {
+    inset:0 auto auto 100%;
+    width:var(--portrait-height);
+    height:100dvw;
+    transform-origin:0 0;
+    transform:rotate(90deg);
+  }
+}
+html.phone #hud #start {
+  --edge-l:max(14px, calc(var(--safe-l) + 6px));
+  --edge-r:max(14px, calc(var(--safe-r) + 6px));
+  --base-gap:max(10px, var(--safe-b));
+  --header:calc(44px + var(--safe-t));
+  --footer:0px;
+  --stage:calc(100dvmin - var(--header) - var(--base-gap));
+  --column:clamp(258px, 37dvmax, 370px);
+  --u:clamp(.8px,.205dvmin,1.14px);
+  --row:40px;
+  padding:0 var(--edge-r) var(--base-gap) var(--edge-l);
+  height:100dvmin;
+  overscroll-behavior:contain;
+}
+html.phone #hud #start :is(footer, #localRange, kbd, #playTogether),
+html.phone #hud #start #options::after { display:none; }
+html.phone #hud #start header {
+  width:auto;
+  height:var(--header);
+  padding:var(--safe-t) var(--edge-r) 0 var(--edge-l);
+  margin:0 calc(-1 * var(--edge-r)) 0 calc(-1 * var(--edge-l));
+  position:sticky;
+  top:0;
+  background:#080d12f5;
+  gap:8px;
+  z-index:4;
+}
+html.phone #hud #start .brand { white-space:nowrap; font-size:clamp(12px,1.65dvmax,18px); }
+#options b { font:inherit; }
+html.phone #hud #start #options { font-size:12px; gap:7px; }
+html.phone #hud #start #options::after { content:none; }
+html.phone #hud #start #options svg { width:17px; pointer-events:none; }
+html.phone #hud #start #matchTabs button { padding:0 12px; }
+html.phone #hud #start :is(#options,#musicSwitch,#fullScreen) {
+  min-width:36px;
+  height:36px;
+  border:0;
+  padding:0 8px;
+  color:#e4ebf0;
+  background:#27323b96;
+}
+html.phone #hud #start #fullScreen:not([hidden]) {
+  display:flex;
+  gap:6px;
+  align-items:center;
+  justify-content:center;
+  white-space:nowrap;
+  text-transform:uppercase;
+  font:700 12px Ridge,sans-serif;
+}
+html.phone #hud #start #fullScreen[aria-pressed=true] { color:#ff9d47; }
+html.phone #hud #start #fullScreen b { color:inherit; font:inherit; }
+html.phone #hud #start:not(.lobby) #fullScreen { margin-left:auto; }
+html.phone #hud #start:not(.lobby) #fullScreen:not([hidden]) + #options { margin-left:0; }
+@media (max-width:770px) and (max-height:770px) and ((min-width:681px) or (min-height:681px)) {
+  html.phone #fullScreen b { display:none; }
+}
+html.phone #hud #start.lobby:not(.multi) {
+  background:
+    linear-gradient(90deg,#03090cf9 0%, #03090cd9 29%, transparent 52%,transparent 65%, #03090c9e),
+    linear-gradient(0deg,#020508e6,transparent 38%);
+}
+html.phone #hud #start.lobby:not(.multi) #soloPanel:not([hidden]) {
+  display:flex;
+  flex-direction:column;
+  min-height:0;
+  align-items:stretch;
+  width:var(--column);
+  margin:0;
+  padding:clamp(8px,3.8dvmin,22px) 0 0;
+  height:var(--stage);
+  max-height:610px;
+  gap:clamp(7px,2.1dvmin,18px);
+}
+html.phone #hud #start.lobby #soloPanel h1 {
+  margin:0;
+  font-size:clamp(17px,2.9dvmax,30px);
+  line-height:1.12;
+  white-space:normal;
+}
+html.phone #hud #start.lobby #soloPanel:has([data-mode=tdm][aria-pressed=true]) h1 {
+  font-size:clamp(15px,2.2dvmax,22px);
+}
+html.phone #hud #start.lobby #setup {
+  overflow-y:auto;
+  min-height:0;
+  scrollbar-width:thin;
+  padding:2px;
+  margin:0 -2px;
+}
+html.phone #hud #start.lobby #setup > h3,
+html.phone #hud #start.lobby #setup .modePicker h3 {
+  font-size:12px;
+  margin:0 0 7px;
+  color:#c9d2d7;
+  letter-spacing:.09em;
+}
+html.phone #hud #start.lobby #setup .modePicker { margin:clamp(9px,3.4dvmin,20px) 0 0; }
+html.phone #hud #start.lobby #operator button {
+  aspect-ratio:auto;
+  height:clamp(58px,18dvmin,96px);
+  padding:6px;
+  font-size:14px;
+}
+html.phone #hud #start.lobby #operator button small { display:none; }
+html.phone #hud #start.lobby #mode button {
+  height:clamp(48px,14dvmin,72px);
+  padding:3px 1px;
+  font-size:clamp(10px,1.35dvmax,13px);
+  letter-spacing:0;
+}
+html.phone #hud #start.lobby #rules .rule button { height:35px; font-size:13px; }
+html.phone #hud #start.lobby #editRules {
+  display:flex;
+  align-items:center;
+  gap:6px;
+  width:100%;
+  height:clamp(36px,10dvmin,46px);
+  font:700 13px Ridge;
+  text-transform:uppercase;
+  letter-spacing:.04em;
+  padding:0 9px;
+  border:1px solid var(--line);
+  background:#24313c77;
+  margin:clamp(8px,2.6dvmin,18px) 0 0;
+}
+html.phone #hud #start.lobby #editRules small { margin-left:auto; font:500 12px Ridge; color:#c2cdd5; }
+html.phone #hud #start.lobby #editRules:after {
+  content:"";
+  width:6px;
+  height:6px;
+  border:solid var(--accent);
+  border-width:2px 2px 0 0;
+  transform:rotate(45deg);
+}
+html.phone #hud #start.lobby .editing #editRules { margin:0 0 10px; }
+html.phone #hud #start.lobby .editing #editRules:after { transform:rotate(225deg); order:-1; }
+html.phone #hud #start.lobby #setup:not(.editing):has(#editRules) :is(.rule,#objectiveHelp),
+html.phone #hud #start.lobby #setup.editing :is(h3,#operator,.modePicker) { display:none; }
+html.phone #hud #start.lobby #soloPanel .deploy { margin:0; flex:none; }
+html.phone #hud #start.lobby :is(#play,#queueDeploy) { height:clamp(42px,12dvmin,58px); font-size:16px; }
+/* The roster, settings and join form are usable during the first download.
+   The loading scene covers the canvas until the live operator is ready. */
+@media (pointer:coarse) {
+  #boot::before { background-image:url(/sector07.jpg); }
+}
+html.phone body:has(#start.preparing) #boot {
+  z-index:1;
+  pointer-events:none;
+}
+html.phone body:has(#start.preparing) #boot > * { display:none; }
+html.phone body:has(#start.preparing) #boot::before { animation:none; }
+html.phone body:has(#start.preparing) #boot::after {
+  background:
+    linear-gradient(to left,#04121dc9,transparent 58%),
+    linear-gradient(#07151c1c, #08111788 62%, #050a0e);
+}
+html.phone #hud #start.lobby #queueDeploy:not([hidden]) {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  padding-right:calc(58 * var(--u));
+  gap:6px;
+}
+html.phone #hud #start.lobby #queueDeploy::before {
+  content:"";
+  position:absolute;
+  left:0;
+  bottom:0;
+  height:4px;
+  width:var(--loaded,0%);
+  background:#ffa032;
+  transition:width .18s ease;
+}
+html.phone #hud #start.lobby #queueDeploy small {
+  font:700 13px Ridge,sans-serif;
+  white-space:nowrap;
+  color:#ffe3c3;
+  letter-spacing:.04em;
+}
+html.phone #hud #start.lobby:not(.multi) #heroName {
+  display:block;
+  position:absolute;
+  top:calc(var(--header) + 4dvmin);
+  bottom:calc(var(--base-gap) + 1dvmin);
+  margin:0;
+  right:var(--edge-r);
+  width:clamp(145px,24dvmax,310px);
+  font-size:clamp(11px,1.48dvmax,16px);
+}
+html.phone #hud #start.lobby #heroName .opStats { gap:.8em; }
+html.phone #hud #start.lobby #heroName #specialty { white-space:normal; }
+html.phone #hud #start.lobby #heroName .loadout {
+  position:absolute;
+  inset:auto 0 0;
+  width:100%;
+  gap:8px;
+  margin:0;
+}
+html.phone #hud #start.lobby #heroName .loadout kbd { display:none; }
+html.phone #hud #start.lobby #heroName .loadout .weaponPhoto { height:3em; }
+html.phone #hud #start.lobby #heroName .loadout .weaponInfo { min-height:46px; }
+/* Private rooms share the match tabs, but have their own launch button. */
+html.phone #hud #start.lobby.multi {
+  --column:clamp(258px,43dvmax,392px);
+  scroll-padding:calc(var(--header) + 10px) 0 64px;
+}
+html.phone #hud #start.lobby #party { padding-block:14px 0; min-height:0; }
+html.phone #hud #start.lobby #party #partyTitle { font-size:clamp(16px,4.7dvmax,22px); margin-bottom:9px; }
+html.phone #hud #start.lobby #party:has(#roomPanel[hidden]) #partyTitle { font-size:clamp(18px,6.6dvmax,27px); line-height:1.15; margin-bottom:9px; }
+html.phone #hud #start.lobby #party:has([data-value="tdm"][aria-pressed=true]) #partyTitle { font-size:clamp(16px,5dvmax,22px); }
+html.phone #hud #start.lobby #party:has(#roomPanel:not([hidden])) {
+  padding:12px 0 0;
+  justify-content:flex-start;
+  position:relative;
+}
+html.phone #hud #start.lobby #party input { font-size:16px; padding:8px; }
+html.phone #hud #start.lobby #party #entry p { margin:0 0 12px; font-size:15px; }
+html.phone #hud #start.lobby #party #entry label { font-size:13px; margin-bottom:12px; }
+html.phone #hud #start.lobby #party #entryMode { margin-bottom:12px; }
+html.phone #hud #start.lobby #party #entryMode button { padding:9px; min-height:40px; }
+html.phone #hud #start.lobby #party h3 { margin:10px 0 7px; font-size:13px; }
+html.phone #hud #start.lobby #party .rule button { min-height:36px; }
+html.phone #hud #start.lobby #party .modePicker button { height:54px; font-size:11px; }
+html.phone #hud #start.lobby #party #partyOperators button { height:64px; padding:6px; font-size:14px; }
+html.phone #hud #start.lobby #party #partyKit { position:static; width:var(--column); margin:6px 0; font-size:13px; transform:none; }
+html.phone #hud #start.lobby #party #partyKit .loadout { width:100%; max-width:none; grid-template-columns:repeat(2,minmax(0,1fr)); }
+html.phone #hud #start.lobby #partyKit .weaponInfo { display:grid; grid-template-columns:1fr 1fr; min-height:44px; align-items:center; gap:0 6px; }
+html.phone #hud #start.lobby #partyKit .weaponPhoto { grid-row:1 / 3; margin:0; padding:0; height:100%; overflow:hidden; }
+html.phone #hud #start.lobby #partyKit .weaponPhoto img { max-width:100%; }
+html.phone #hud #start.lobby #partyKit :is(.operatorInfo,.weaponRatings),
+html.phone #hud #start.lobby #partyOperators button small { display:none; }
+html.phone #hud #start.lobby #party #teams { font-size:13px; width:min(38dvmax,320px); top:12px; transform:none; margin:0; }
+html.phone #hud #start.lobby #party #teams .pair { min-height:34px; }
+html.phone #hud #start.lobby #party #teams button { min-height:32px; }
+html.phone #hud #start.lobby #party #teams .seat { margin-top:1px; }
+html.phone #hud #start.lobby #party #teams .squads { gap:8px; }
+html.phone #hud #start.lobby #party #launch { height:46px; font-size:clamp(12px,3dvmax,15px); }
+html.phone #hud #start.lobby #party #leaveRoom { min-height:40px; font-size:13px; }
+html.phone #hud #start.lobby #party #launch:disabled { opacity:1; }
+html.phone #hud #start.lobby #party #notice:not(:empty) { position:static; max-width:60%; }
+@media (min-width:600px), (min-height:600px) {
+  html.phone #hud #start.lobby #party:has(#roomPanel:not([hidden])) { width:100%; max-width:none; min-height:460px; }
+  html.phone #hud #start.lobby #party #teams { position:absolute; width:min(41%,320px); }
+  html.phone #hud #start.lobby #party :is(#roomPanel > h3,#partyOperators,#partyRules,#launch,#endRound,#startHint),
+  html.phone #hud #start.lobby #party:has(#roomPanel:not([hidden])) > .pair { width:var(--column); }
+}
+@media (max-width:599px) and (max-height:599px) {
+  html.phone #hud #start.lobby.multi { --column:min(100%,440px); }
+  html.phone #hud #start.lobby #party:has(#roomPanel:not([hidden])) { width:var(--column); margin:auto; }
+  html.phone #hud #start.lobby #party #teams { width:100%; position:static; }
+  html.phone #hud #start.lobby #party #teams :is(.seat.empty) { height:19px; font-size:12px; }
+}
+@media (max-height:405px), (max-width:405px) {
+  html.phone #hud #start.lobby #party #entry p { display:none; }
+  html.phone #hud #start.lobby #party:has(#roomPanel[hidden]) { padding-top:10px; }
+}
+html.phone #hud #start:not(.lobby) main {
+  min-height:0;
+  max-width:100%;
+  padding:12px 0;
+  margin:0;
+}
+html.phone #hud #start:not(.lobby) h1 { font-size:clamp(23px,5dvmax,36px); margin:0 0 8px; }
+html.phone #hud #start:not(.lobby) .deploy { margin:10px 0 0; gap:8px; }
+html.phone #hud #start:not(.lobby) .deploy button { height:42px; min-height:40px; font-size:14px; }
+html.phone #hud #start:not(.lobby) #kicker { margin-bottom:6px; }
+html.phone #hud #start:not(.lobby) #summary { margin:0; }
+html.phone #hud #start #respawnKit { margin-block:12px; }
+html.phone #hud #start #respawnKit h3 { margin:8px 0; }
+html.phone #hud #start:not(.lobby, .completed) .deploy {
+  display:flex;
+  flex-direction:row;
+  gap:8px;
+  margin:10px 0 0;
+}
+html.phone #hud #start:not(.lobby, .completed) .deploy :is(#play,#return,#endMatch) {
+  flex:1;
+  min-width:0;
+  min-height:40px;
+  height:44px;
+  padding-inline:12px;
+}
+html.phone #hud #start:not(.lobby, .completed) .deploy #play { flex:1.35; }
+html.phone #hud #start:not(.lobby, .completed) :is(#respawnKit,#operatorStatus) {
+  margin-block:6px;
+}
+html.phone body:has(#hud #start.lobby) #replayNotice:not([hidden]) {
+  inset:auto var(--safe-r) calc(var(--safe-b) + 5px) auto;
+  max-width:min(51dvmax,430px);
+  min-height:0;
+  display:flex;
+  padding:9px 12px;
+  gap:10px;
+  background:#10191ff5;
+  border:1px solid #72849485;
+  align-items:center;
+  font-size:12px;
+}
+html.phone body #replayNotice strong { display:none; }
+html.phone body #replayNotice p { font:500 13px/1.26 Ridge; margin:0; }
+html.phone body #replayNotice #noticeDone { height:38px; white-space:nowrap; }
+@media (max-height:369px), (max-width:369px) {
+  html.phone #hud #start:not(.lobby, .completed) #nextKit,
+  html.phone #hud #start:not(.lobby, .completed) #kicker { display:none; }
+  html.phone #hud #start:not(.lobby, .completed) h1 { font-size:26px; }
+  html.phone #hud #start:not(.lobby, .completed) #respawnOperators button { height:60px; }
+  html.phone #hud #start:not(.lobby, .completed) main { padding:8px 0; }
+  html.phone #hud #start.lobby #setup h3,
+  html.phone #hud #start.lobby #heroName #specialty { display:none; }
+  html.phone #hud #start.lobby #soloPanel:not([hidden]) { padding-top:8px; gap:6px; }
+  html.phone #hud #start.lobby #setup .modePicker { margin-top:8px; }
+}
+@media (max-height:440px), (max-width:440px) {
+  html.phone #hud #start:not(.lobby,.completed) main { width:min(600px,100%); padding:8px 0 0; }
+  html.phone #hud #start:not(.lobby,.completed) h1 { margin-bottom:0; font-size:clamp(20px,7dvmin,28px); }
+  html.phone #hud #start.liveMenu:not(.lobby) #kicker { display:none; }
+  html.phone #hud #start:not(.lobby,.completed) #matchScore { margin:6px 0; padding-block:5px; }
+  html.phone #hud #start:not(.lobby,.completed) #respawnKit { margin-block:3px; }
+  html.phone #hud #start:not(.lobby,.completed) #respawnKit h3 { margin:4px 0 6px; }
+  html.phone #hud #start:not(.lobby,.completed) .deploy { margin-top:5px; }
+  html.phone #hud #start:not(.lobby,.completed) .deploy :is(#return,#endMatch) { white-space:nowrap; font-size:clamp(10px,1.76dvmax,13px); padding:0 6px; }
+}
+@media (max-height:295px), (max-width:295px) {
+  html.phone #hud #start.lobby #soloPanel h1 { display:none; }
+}
+@media (max-width:680px) and (max-height:680px) {
+  html.phone #hud #start .brand { font-size:0; gap:0; }
+  html.phone #hud #start #options { gap:0; }
+  html.phone #hud #start #options b { display:none; }
+  html.phone #hud #start #options svg { width:18px; }
+  html.phone #hud #start #matchTabs button { padding:0 7px; }
+  html.phone #hud #start header { gap:5px; }
+}
+
+/* The touch HUD uses CSS pixels even when the 3D world is adaptive. */
+#inGame.touchHUD {
+  --btn:clamp(44px,12.6dvmin,64px);
+  --left:max(var(--safe-l), 9px);
+  --right:max(var(--safe-r), 9px);
+  --base:max(var(--safe-b), 10px);
+  --top:max(var(--safe-t), 7px);
+  --radar:clamp(72px,23dvmin,136px);
+  --ammo-width:clamp(140px,38dvmin,186px);
+  --fire-x:calc(var(--right) + var(--btn) * 1.48);
+  --fire-y:calc(var(--base) + var(--btn) * .96);
+}
+html.touchMatch, html.touchMatch body, html.touchMatch #hud, #inGame.touchHUD {
+  touch-action:none;
+  overscroll-behavior:none;
+  -webkit-touch-callout:none;
+  -webkit-user-select:none;
+  user-select:none;
+}
+#touchPad {
+  position:absolute;
+  inset:0;
+  z-index:6;
+  overflow:hidden;
+  touch-action:none;
+  -webkit-touch-callout:none;
+  -webkit-user-select:none;
+  user-select:none;
+  -webkit-tap-highlight-color:transparent;
+}
+#touchPad[hidden], #touchPad.board > *,
+#touchPad.dead > :not([data-action=pause],[data-action=map]),
+#touchPad:not(.aiming) :is([data-action=left],[data-action=right]),
+#touchPad:not(.empty) [data-action=restart] { display:none; }
+#touchPad.board { z-index:8; }
+#touchPad button, #moveRing {
+  --size:var(--btn);
+  display:grid;
+  place-items:center;
+  position:absolute;
+  width:var(--size);
+  height:var(--size);
+  padding:0;
+  margin:0;
+  background:linear-gradient(150deg,#11181f82,#06111b66);
+  border:1.5px solid #fff9;
+  border-radius:50%;
+  color:#fff;
+  opacity:var(--touch-opacity,.85);
+  box-shadow:0 1px 5px #0005,inset 0 0 0 2px #11181f36;
+  touch-action:none;
+  transform:none;
+  transition:none;
+}
+#touchPad button > svg, #moveRing svg {
+  display:block;
+  pointer-events:none;
+  fill:none;
+  stroke:currentColor;
+  stroke-width:1.7;
+  stroke-linecap:round;
+  stroke-linejoin:round;
+  width:58%;
+  filter:drop-shadow(0 1px 1px #0008);
+}
+#touchPad button:is(.down,[aria-pressed=true]) {
+  color:#ffb45c;
+  border-color:#ffa043;
+  background:#4d2a0cbc;
+  opacity:1;
+}
+#touchPad [data-action=fire] {
+  --size:calc(var(--btn) * 1.47);
+  right:var(--fire-x);
+  bottom:var(--fire-y);
+  border:2px solid #fffc;
+  box-shadow:inset 0 0 0 4px #13171d80, inset 0 0 0 5px #ffffff57;
+}
+#touchPad [data-action=fire] svg { width:51%; }
+#touchPad [data-action=aim] {
+  --size:calc(var(--btn) * 1.14);
+  right:calc(var(--fire-x) + var(--btn) * 1.14);
+  bottom:calc(var(--fire-y) + var(--btn) * 1.21);
+}
+#touchPad [data-action=reload] {
+  bottom:var(--base);
+  right:calc(var(--right) + var(--btn) * 2.92);
+}
+#touchPad [data-action=stance], #touchPad [data-action=jump] { right:var(--right); }
+#touchPad [data-action=stance] { bottom:var(--base); }
+#touchPad [data-action=jump] { bottom:calc(var(--base) + var(--btn) * 1.29); }
+#touchPad :is([data-action=pause],[data-action=kit]) {
+  top:var(--top);
+  right:var(--right);
+  --size:clamp(38px,10.5dvmin,50px);
+  border-radius:5px;
+  border-color:#ffffff6b;
+}
+#touchPad [data-action=kit] { right:calc(var(--right) + var(--size) + 8px); }
+#touchPad :is([data-action=left],[data-action=right]) {
+  right:var(--right);
+  bottom:calc(var(--base) + var(--btn) * 2.67);
+}
+#touchPad [data-action=left] { right:calc(var(--right) + var(--btn) * 1.19); }
+#touchPad [data-action=restart] {
+  width:155px;
+  left:50%;
+  transform:translateX(-50%);
+  bottom:26%;
+  border-radius:3px;
+  background:#161b21ce;
+}
+#moveRing {
+  --size:calc(var(--btn) * 2.12);
+  bottom:calc(var(--base) + var(--btn)*.75);
+  left:calc(var(--left) + var(--btn) * 1.95);
+  transform:translate(-50%,0);
+  pointer-events:none;
+  border:1px solid #fff9;
+  background:#06121e40;
+}
+#moveRing[style] { transform:translate(-50%,-50%); }
+#moveRing i {
+  display:block;
+  background:linear-gradient(135deg,#fff8,#d9e8f644);
+  border:1px solid #fffc;
+  border-radius:50%;
+  width:43%;
+  height:43%;
+  transform:none;
+  box-shadow:0 2px 6px #0004;
+}
+#moveRing svg { position:absolute; width:25%; bottom:102%; }
+#moveRing.sprinting { border-color:#ffb258; color:#ffb258; }
+#moveRing.sprinting i { background:#eb913ec2; }
+#inGame.touchHUD :is(#map,#mission,#life,#ammo,#timer,#compass) { opacity:1; }
+#inGame.touchHUD #map, #touchPad [data-action=map] {
+  top:var(--top);
+  left:var(--left);
+  width:var(--radar);
+  height:var(--radar);
+}
+#inGame.touchHUD #mission {
+  left:calc(var(--left) + var(--radar) + 5px);
+  right:auto;
+  border:none;
+  padding:4px 8px;
+  background:#09131d85;
+  text-align:left;
+}
+#inGame.touchHUD .objective { font-size:0; gap:0; }
+#inGame.touchHUD .objective svg { display:none; }
+#inGame.touchHUD #count { font:700 16px Ridge; margin:0; }
+#inGame.touchHUD #progression { margin-top:3px; gap:1px; }
+#inGame.touchHUD #score { top:100%; left:6px; width:max-content; font:700 13px Ridge; }
+#inGame.touchHUD #timer {
+  left:calc(var(--left) + var(--radar) + 5px);
+  top:calc(var(--top) + 53px);
+  transform:none;
+  font:700 13px Ridge;
+  padding:2px 6px;
+}
+#inGame.touchHUD #compass { top:var(--safe-t); }
+#inGame.touchHUD #tape { width:clamp(215px,33dvmax,395px); }
+#inGame.touchHUD #objective {
+  top:calc(var(--safe-t) + clamp(27px,4dvmax,47px));
+  font:600 12px/1.17 Ridge;
+  padding:1px 9px;
+  letter-spacing:.45px;
+}
+#inGame.touchHUD #respawning { font:700 18px Ridge; }
+#inGame.touchHUD #protection { top:auto; bottom:calc(var(--base) + 97px); font-size:11px; white-space:nowrap; }
+#inGame.touchHUD #connection {
+  top:calc(var(--top) + var(--radar) + 4px);
+  right:auto;
+  left:var(--left);
+  padding:2px 6px;
+  font:500 11px Ridge;
+  background:#09131d85;
+}
+#inGame.touchHUD :is(#badge,#callsign) { display:none; }
+#inGame.touchHUD :is(#life,#ammo) {
+  filter:none;
+  padding:4px 9px;
+  background:#09131da6;
+  border:1px solid #e1edfa44;
+  bottom:var(--base);
+  border-radius:3px;
+}
+#inGame.touchHUD #life {
+  left:var(--left);
+  gap:6px;
+  grid-template:20px/auto clamp(48px,7dvmax,100px);
+}
+#inGame.touchHUD .vital { font:700 17px Ridge; }
+#inGame.touchHUD .vital b { font-size:12px; }
+#inGame.touchHUD .healthTrack { grid-column:auto; height:5px; }
+#inGame.touchHUD #ammo, #touchPad [data-action=swap] {
+  width:var(--ammo-width);
+  bottom:var(--base);
+  left:50%;
+  transform:translateX(-50%);
+  right:auto;
+  height:50px;
+}
+#inGame.touchHUD #ammo { grid-template-columns:42% 1fr; gap:2px 8px; padding:4px 8px; }
+#inGame.touchHUD #profile { align-self:center; padding:0; }
+#inGame.touchHUD #model { font-size:10px; letter-spacing:.03em; overflow:hidden; }
+#inGame.touchHUD #mag { font:700 24px/.97 Ridge; }
+#inGame.touchHUD #reserve, #inGame.touchHUD .readout small { font-size:13px; }
+#inGame.touchHUD .roundTrack { height:3px; }
+#touchPad :is([data-action=map],[data-action=swap]) {
+  border-radius:0;
+  border:none;
+  box-shadow:none;
+  background:transparent;
+}
+#inGame.touchHUD #action { bottom:calc(var(--base) + 52px); font-size:11px; }
+#inGame.touchHUD #reload { bottom:calc(var(--base) + 69px); font-size:12px; }
+#inGame.touchHUD #feedback { font-size:12px; }
+#inGame.touchHUD #liveBoard:not([hidden]) {
+  padding:var(--safe-t) var(--right) var(--safe-b) var(--left);
+  gap:2dvmin;
+}
+#inGame.touchHUD #liveBoard .statrow strong {
+  text-overflow:ellipsis;
+  white-space:nowrap;
+  overflow:hidden;
+}
+@media (max-height:350px), (max-width:350px) {
+  #inGame.touchHUD #liveBoard .statrow { height:min(21px,6.5dvmin); }
+  #inGame.touchHUD #liveBoard .metrics { margin-top:1dvmin; }
+}
+
+/* Settings and touch help. The settings body scrolls independently so the
+   close action is always available, including on short browser viewports. */
+#settings #qualityNote, #settings #gyroInfo {
+  margin:8px 0 0;
+  font:500 14px/1.25 Ridge;
+  color:#bac9d2;
+  text-transform:none;
+  letter-spacing:.02em;
+}
+#settings #touchSettings { display:grid; grid-template-columns:1fr 1.25fr; gap:3dvmax; }
+#settings #touchSettings dl {
+  display:grid;
+  grid-template-columns:auto 1fr;
+  align-content:start;
+  gap:12px 14px;
+  margin:0;
+}
+#settings #touchSettings dt { font-weight:700; color:#ff9d47; }
+#settings #touchSettings dd { font:500 16px/1.25 Ridge; margin:0; text-transform:none; color:#d5dfe6; }
+html.phone #settings {
+  --gutter:14px;
+  --space:10px;
+  --row:46px;
+  max-width:none;
+  width:min(940px,calc(100dvmax - var(--safe-r) - var(--safe-l) - 16px));
+  max-height:calc(100dvmin - var(--safe-b) - var(--safe-t) - 8px);
+}
+html.phone #settings .settingsHead,
+html.phone #settings .settingsActions { padding:0 12px; min-height:44px; height:44px; gap:10px; }
+html.phone #settings .settingsHead { display:flex; }
+html.phone #settings .settingsHead button { padding:0 10px; min-height:40px; }
+html.phone #settings .settingsTabs button { flex:auto; white-space:nowrap; }
+html.phone #settings .settingsTabs button svg { flex:none; }
+html.phone #settings .settingsClose kbd { display:none; }
+html.phone #settings :is(select,input:not([type]),input[type=text]) { font-size:16px; }
+@media (min-height:741px) and (orientation:portrait) {
+  html.phone #settings :is(.settingsGrid,.replayLayout) {
+    grid-template-columns:repeat(2,minmax(0,1fr));
+    row-gap:var(--space);
+  }
+  html.phone #settings .settingsGrid { grid-auto-flow:column; grid-template-rows:auto auto; }
+}
+/* The touch targets stay anchored to the map and ammo counter. */
+html.phone #settings .hudSwitch:has(:is(#hudCurve,#hudSway)) { display:none; }
+html.phone #settings .deviceSwitch button { min-height:38px; padding:0 10px; }
+html.phone #settings #touchSettings input[type=range] { height:32px; }
+@media (max-width:680px) and (max-height:680px) {
+  html.phone #settings .settingsHead h2,
+  html.phone #settings .settingsTabs button svg,
+  html.phone #settings .deviceSwitch button svg { display:none; }
+  html.phone #settings #touchSettings { grid-template-columns:1fr; gap:18px; }
+  html.phone #settings .deviceSwitch button { padding:0 7px; font-size:13px; }
+  html.phone #settings .settingsHead button { padding:0 6px; }
+}
+html.phone body > canvas, html.phone #hud { position:fixed; width:100%; height:100%; }
+html.phone #hud #start.lobby #heroName .weaponRatings { width:100%; grid-column:1/-1; justify-content:space-between; }
+html.phone #hud #start.lobby #heroName .weaponRatings span { min-width:0; }
+html.phone #inGame.fitting :is(#teamHud,#protection,#connection), html.phone #fieldKit :is(kbd,.kitHint) { display:none; }
+html.phone #fieldKit .kitCard { width:clamp(168px,24dvmax,260px); }
+html.phone #fieldKit .kitParts button { height:clamp(36px,8.5dvmin,58px); }
+html.phone #fieldKit .kitFooter { bottom:max(5px,var(--safe-b)); }
+html.phone #fieldKit .kitFooter button { min-height:38px; min-width:108px; }
+html.phone #fieldKit .kitCard[data-slot="1"] { bottom:max(60px,calc(var(--safe-b) + 56px)); }
+html.phone #hud #start.lobby #heroName #kit { grid-template-columns:1.15fr 1fr; }
+html.phone #hud #start.lobby #heroName .weaponMeta { letter-spacing:0; }
+#inGame.touchHUD #life { transform:none; }
+#inGame.touchHUD #compass { display:block; }
+#inGame.touchHUD #tape { min-width:0; }
+@media (max-width:740px) and (max-height:740px) {
+  html.phone #hud #start.lobby #heroName .opName { font-size:2.5em; }
+  html.phone #hud #start.lobby #heroName .weaponRatings { font-size:11px; }
+}
+html.phone body:has(#replayNotice:not([hidden])) #hud #start.lobby #heroName .loadout {
+  bottom:60px;
+}

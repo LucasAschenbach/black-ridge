@@ -17,7 +17,8 @@ function cladding(name, color, rx, ry, metalness, strength) {
   const normalMap = hallTexture(name + "_nor_gl_1k.jpg", rx, ry);
   const roughnessMap = hallTexture(name + "_rough_1k.jpg", rx, ry);
   normalMap.colorSpace = roughnessMap.colorSpace = T.NoColorSpace;
-  normalMap.anisotropy = roughnessMap.anisotropy = 2;
+  normalMap.format = roughnessMap.format = T.RGFormat;
+  // Match the albedo footprint on oblique floors and corrugated walls.
   return new T.MeshStandardMaterial({
     color,
     metalness,

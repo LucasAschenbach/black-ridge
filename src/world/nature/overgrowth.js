@@ -54,6 +54,7 @@ const patches = [
 const notches = [0.14, 0.15, 0.106, 0.133];
 
 export function overgrowth(world, loader, barkRelief) {
+  const mobile = !!world.userData.mobile;
   let seed = 47291;
   const rand = () =>
     (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
@@ -226,7 +227,8 @@ export function overgrowth(world, loader, barkRelief) {
         (0.43 + Math.min(1.36, bz * 5.2) * 0.69);
       const hue = rand();
       const mesh = positions.length / 3;
-      const subdivisions = size > 0.149 * 1.108 && rand() > 0.36 ? 3 : 2;
+      const curved = size > 0.149 * 1.108 && rand() > 0.36;
+      const subdivisions = (curved ? 3 : 2) - Number(mobile);
       size *= 1.063 + 0.224 * crown;
       // Give a shoot room to turn toward the light. Thin overlapping
       // blades before emitting any triangles. Keep the fine runners.
@@ -291,6 +293,7 @@ export function overgrowth(world, loader, barkRelief) {
           const i = mesh + 3 * j + k;
           facets.push(i, i + 3, i + 1, i + 1, i + 3, i + 4);
         }
+      if (mobile) return;
       const twig = stems.length / 3;
       point(stems, u - dh * 0.0022, h + du * 0.0022, v);
       point(stems, u + dh * 0.0022, h - du * 0.0022, v + 0.0015);
@@ -299,7 +302,7 @@ export function overgrowth(world, loader, barkRelief) {
     }
 
     if (from)
-      trainVines({ rand, point, blade, leader, width, reach: -height, from });
+      trainVines({ rand, point, blade, leader, width, reach: -height, from, mobile });
 
     function shoot(u, h, depth, len, drift, offshoot) {
       const steps = Math.ceil(len / (offshoot ? 0.098 : 0.083));

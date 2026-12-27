@@ -1,4 +1,6 @@
 import { padLabel } from "./input-layout.js";
+import { gameBounds, viewport } from "./viewport.js";
+import { assetURL } from "../asset-url.js";
 import { Vector3, MathUtils } from "three";
 import {
   choices,
@@ -90,7 +92,7 @@ export function fieldKit(change, exit) {
   };
   function measure() {
     if (!active) return;
-    layout = cards.map((c) => c.getBoundingClientRect());
+    layout = cards.map(gameBounds);
   }
   const observer = new ResizeObserver(measure);
   observer.observe(root);
@@ -166,7 +168,7 @@ export function fieldKit(change, exit) {
         btn.innerHTML =
           part.icon === "stock"
             ? stockIcon
-            : `<img alt="" draggable="false" src="/view/parts/${part.icon}.webp">`;
+            : `<img alt="" draggable="false" src="${assetURL("/view/parts/" + part.icon + ".webp")}">`;
         btn.onpointerenter = () => {
           mark(i);
           describe(i, j);
@@ -292,8 +294,8 @@ export function fieldKit(change, exit) {
         const point = endpoints[i],
           box = layout[i],
           pin = pins[i];
-        const x = (0.5 + 0.5 * point.x) * innerWidth,
-          y = (0.5 - 0.5 * point.y) * innerHeight;
+        const x = (0.5 + 0.5 * point.x) * viewport.width,
+          y = (0.5 - 0.5 * point.y) * viewport.height;
         const toX = MathUtils.clamp(x, box.left + 20, box.right - 20);
         const toY = y < box.top ? box.top : box.bottom;
         const kneeY = toY + (y - toY) * 0.45;

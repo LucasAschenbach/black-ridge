@@ -28,8 +28,9 @@ const bindings = [
 const names = { xbox: "Xbox", ps: "PlayStation", generic: "Generic" };
 const $ = (id) => document.getElementById(id);
 
-export function setupControls() {
+export function setupControls(touch = false) {
   const buttons = document.querySelectorAll(".deviceSwitch button");
+  buttons[2].hidden = !touch;
   const diagram = $("deviceDiagram"),
     list = $("assignments");
   const status = $("padStatus"),
@@ -96,18 +97,23 @@ export function setupControls() {
     return rows.findIndex((row) => row.keys.includes(key));
   }
 
-  function show(controller) {
+  function show(device) {
     const focusIndex = rows?.findIndex(
       ({ button }) => button === document.activeElement,
     );
-    pad = controller;
+    pad = device === 1;
     lastInput = "";
     buttons.forEach((b, i) => {
-      const current = i === Number(pad);
+      const current = i === device;
       b.setAttribute("aria-pressed", String(current));
       $(b.getAttribute("aria-controls")).hidden = !current;
     });
     $("padOptions").hidden = !pad;
+    list.parentElement.hidden = device === 2;
+    if (device === 2) {
+      clearTimeout(timer);
+      return;
+    }
     diagram.dataset.device = pad ? layout() : "keyboard";
     diagram.innerHTML = pad ? gamepad(layout()) : desktop();
     parts = Array.from(diagram.querySelectorAll("[data-key]"), (el) => {
@@ -149,7 +155,7 @@ export function setupControls() {
     (button, i) =>
       (button.onclick = () => {
         picked = true;
-        show(i === 1);
+        show(i);
       }),
   );
 
@@ -162,14 +168,14 @@ export function setupControls() {
       : navigator.getGamepads
         ? "Press a controller button to connect"
         : "Controller input unavailable";
-    if (!picked || pad) show(picked ? pad : !!family);
+    if (!picked || pad) show(picked || family ? 1 : touch ? 2 : 0);
   }
   selector.onchange = () => chooseLayout(selector.value);
   window.addEventListener("padlayoutchange", refresh);
   refresh();
 
   // Preview input without consuming keyboard navigation or changing bindings.
-  const visible = () => $("settings").open && !$("controlsPanel").hidden;
+  const visible = () => $("settings").open && !$("controlsPanel").hidden && $("touchSettings").hidden;
   function pulse(keys) {
     const index = find(keys[0]);
     if (index < 0) return;

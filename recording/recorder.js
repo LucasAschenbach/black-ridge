@@ -8,6 +8,12 @@ import {
   body,
 } from "./schema.js";
 import { maskOf, actions } from "../multiplayer/player.js";
+
+export function canRecord() {
+  return !!globalThis.crypto?.randomUUID && !!globalThis.crypto.subtle &&
+    typeof CompressionStream !== "undefined";
+}
+
 export function createRecorder(config, notice) {
   let worker,
     current,
@@ -95,11 +101,7 @@ export function createRecorder(config, notice) {
   function start(info, map) {
     stop("restart");
     if (!config.enabled) return;
-    if (
-      !crypto.randomUUID ||
-      !crypto.subtle ||
-      typeof CompressionStream === "undefined"
-    ) {
+    if (!canRecord()) {
       blockedSession = info.session ?? "personal";
       notice("Recording requires a modern browser on HTTPS or localhost.");
       return;

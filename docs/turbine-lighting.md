@@ -6,6 +6,21 @@ The browser runs Three.js on WebGL 2. The native baker traces the static yard an
 
 Follow [the full rebuild procedure](development.md#rebuild-the-light-volume) whenever the map changes. In yard mode the exporter includes the entire yard and the freight compressor gallery. The `--yard` bake writes a 136 × 24 × 104 RGBA8 volume on a half-metre grid starting at (−35, 0, −26), followed by a 544 × 416 RGBA8 floor chart. The RGB channels hold square-root encoded irradiance from the sky, diffuse bounce and fixed work lights. Alpha holds solar visibility. The shading pass uses the floor chart on horizontal ground surfaces for finer contact shadows. The 2,263,040-byte file is loaded once per session.
 
+## Freight work lights
+
+The three suspended fixtures share a circuit. `public/ridge/freight-light.bin` stores a pair of 40 × 20 × 40 volumes in 256,000 bytes. One field records direct visibility of each fixture. The second stores the color and directional weighting of one diffuse bounce. [The baker](../tools/freight-transfer.h) uses 32 visibility tests per diffuser and 384 rays per cell for the indirect response. Runtime evaluation reuses the unused upper-right part of the floor atlas, leaving the wet paving within the existing sampler limit.
+
+Rebuild after moving the fixtures, their blockers or painted surfaces in Freight. Use a separate export because this one cuts the triangle soup down to the room and its surroundings and includes vertex and instance paint.
+
+```sh
+WORKLIGHT=1 EXPORT=1 YARD=1 node tools/hall-study.mjs previews/freight-transfer export-only
+clang++ -O3 -std=c++17 -pthread tools/hall-bake.cpp -o previews/freight-transfer/bake
+previews/freight-transfer/bake previews/freight-transfer/yard.f32 public/ridge/freight-light.bin --worklights
+node --test tests/worklights.test.mjs
+```
+
+In the local Vite game, face the service aisle under the tubes. In the console run `const { setFreightPower } = await import("/src/render/worklights.js")`. Compare `setFreightPower(0)`, `setFreightPower(1, 0)` for direct light alone and `setFreightPower(1)` for normal operation. The same input controls the luminous glass, world and first-person lighting. Static reflections and the general sky bake retain their capture lighting. Actors receive light from the field but cannot change the baked occlusion. This works for dimming fixed sources without retracing the hall.
+
 ## Turbine-only preview
 
 From the repository root with dependencies installed, Chrome available to Playwright and Clang on PATH, run
@@ -58,9 +73,13 @@ Muzzle flashes share the surface shader with the baked light. The two strongest 
 
 The eight shipping containers sit one level high. Palletized turbine cases and transformers share the container wear and normal maps, with a shorter panel height for the seams. Rebuild both lighting volumes after moving these loads.
 
-The rifle samples the yard light volume at the camera and transitions to signed probes indoors. On High, the view model and map share the HDR target. The weapon projection maps depth into the nearest eighth of the range. The atmospheric and motion passes skip that range. The lower presets draw the weapon directly after clearing world depth.
+The rifle samples the yard light volume at the camera and transitions to signed probes indoors. The view model and map share an HDR target. The weapon projection maps depth into the nearest eighth of the range. On High, the atmospheric and motion passes skip that range. The focus pass reconstructs the distance to the sights with the weapon camera’s near and far planes.
 
-Above 2.6 million output pixels the colour target and its mipmaps use R11F_G11F_B10F where the device supports the required multisampling. The scope copy follows that format. This halves colour storage, with less precision in gradients than RGBA16F. Depth, exposure and atmospheric data keep their original formats.
+The red-dot glass is transparent and preserves the depth of the yard. During aim the motion pass shortens blur samples near the optical axis so a pan cannot drag the dot across the glass. With the game running locally, `node tools/focus-profile.mjs` compares a fixed view with focus on and off and with a simulated fast pan. It checks the aiming area and the surrounding scene separately at 720p and 1080p.
+
+While the S–12 is raised, a wider camera draws the yard and a second camera draws the magnified field into a square texture. Both cameras share the player’s position and direction. The ocular shader samples the field and projects its reticle from the same origin. The apparent pupil moves with the tube. Ally markers use the projection visible through the glass or the one visible beside the housing. With cached shadows the narrow pass runs first, preserving one full-size multisample resolve.
+
+Above 2.6 million output pixels the colour target and its mipmaps use R11F_G11F_B10F where the device supports the required multisampling. This halves colour storage, with less precision in gradients than RGBA16F. The optical field uses its own linear texture, capped at 1536 pixels on High and 896 on other presets. Depth, exposure and atmospheric data keep their original formats.
 
 Use `MEASURE=1 PORT=1 node tools/hall-study.mjs previews/map-port` to capture first-person views. The fixed benchmarks include the active rifle, with no actors or HUD.
 

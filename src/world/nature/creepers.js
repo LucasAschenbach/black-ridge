@@ -2,13 +2,13 @@ import * as T from "three";
 
 // Old, woody vines under the new shoots. All measurements are in metres
 // along the wall, down from its cap, and out towards the player.
-export function trainVines({ rand, point, blade, leader, width, reach, from }) {
+export function trainVines({ rand, point, blade, leader, width, reach, from, mobile }) {
   const { p, uv, colors, indices } = leader;
   function runner(path, radius, tip, count, age = 0) {
     const curve = new T.CatmullRomCurve3(path.map((a) => new T.Vector3(...a)));
     const length = curve.getLength(),
-      rings = Math.max(6, Math.ceil(length / (radius > 0.014 ? 0.058 : 0.088)));
-    const n = radius > 0.021 ? 10 : radius > 0.01 ? 7 : 4;
+      rings = Math.max(6, Math.ceil(length / (mobile ? 0.13 : radius > 0.014 ? 0.058 : 0.088)));
+    const n = mobile ? 4 : radius > 0.021 ? 10 : radius > 0.01 ? 7 : 4;
     const phase = rand() * Math.PI * 2;
     const tangent = new T.Vector3(),
       axis = new T.Vector3(),

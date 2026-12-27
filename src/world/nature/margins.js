@@ -6,6 +6,7 @@ import { catchBasins } from "../site-works.js";
 // leaves, and four forms of autumn litter. A curved ribbon follows the
 // long axis. Rosettes and fallen leaves get a second panel at the midrib.
 export function margins(world, containers, loader, drifts) {
+  const mobile = !!world.userData.mobile;
   let seed = 2175;
   const rand = () =>
     (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
@@ -31,8 +32,8 @@ export function margins(world, containers, loader, drifts) {
       dead = row === 3;
     const dx = Math.cos(angle),
       dz = Math.sin(angle);
-    const across = dead || row === 2 ? 3 : 2;
-    const turns = dead || l + Math.abs(rise) < 0.18 ? 2 : 3;
+    const across = !mobile && (dead || row === 2) ? 3 : 2;
+    const turns = (dead || l + Math.abs(rise) < 0.18 ? 2 : 3) - Number(mobile);
     const twist = variation() * 2 - 1;
     const scythe = (variation() - 0.5) * w * 1.72;
     const curl = dead ? 0.055 + variation() * 0.141 : 0.17 + variation() * 0.32;

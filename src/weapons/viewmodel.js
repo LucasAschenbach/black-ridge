@@ -6,13 +6,20 @@ import {
   focusGrip,
   loadingGrip,
 } from "./grip.js";
-import { magazineRound, shell, ejectedCase } from "./weapon-detail.js";
+import {
+  magazineRound,
+  shell,
+  ejectedCase,
+  scopeHardware,
+} from "./weapon-detail.js";
 import { mountParts } from "./field-parts.js";
 import {
   performanceFor,
   opticY,
   focusRotation,
   sightInertia,
+  sightTravel,
+  caseFlight,
   timing,
   actionStroke,
   pumpStroke,
@@ -22,8 +29,11 @@ import {
   shellPoseTime,
   feedRim,
 } from "./weapon-motion.js";
+import { marksmanScope } from "./eyepiece.js";
+import { fluxArms } from "./flux-arms.js";
 import { scuffedPaint } from "../world/materials/patina.js";
-import { combiner, rainFinish } from "../world/materials/condensation.js";
+import { rainFinish } from "../world/materials/condensation.js";
+import { muzzleVapour } from "../render/flash.js";
 import { sunlight } from "../render/daylight.js";
 import * as T from "three";
 import { reloadDuration } from "../game/combat.js";
@@ -253,104 +263,12 @@ function bloomMap() {
   return map;
 }
 
-// The scene under the optic is already rendered at the aiming FOV. Open a
-// pupil through the view model only, retaining the distant depth for fog and
-// motion blur. World weapons and lobby props share textures but no uniforms.
-function ocular() {
-  const radius = { value: new T.Vector3() };
-  const size = new T.Vector2();
-  const lenses = new Map();
-  const centre = new T.Box2();
-  const image = { value: null },
-    amount = { value: 0 };
-  // Copy a small window of the resolved world colour, before the rifle is
-  // drawn. No second world pass or readback. The full aiming view still
-  // opens onto the actual depth buffer through the exit pupil.
-  function capture(renderer, target) {
-    amount.value = target ? 1 : 0;
-    if (!target) return;
-    const { width, height, texture } = target;
-    const pixels = Math.min(
-      256,
-      width,
-      height,
-      Math.max(64, Math.round(height / 80) * 16),
-    );
-    if (
-      image.value?.image.width !== pixels ||
-      image.value.type !== texture.type
-    ) {
-      image.value?.dispose();
-      const crop = new T.FramebufferTexture(pixels, pixels);
-      crop.type = texture.type;
-      crop.format = texture.format;
-      crop.minFilter = crop.magFilter = T.LinearFilter;
-      image.value = crop;
-      renderer.initTexture(crop);
-    }
-    centre.min.set((width - pixels) >> 1, (height - pixels) >> 1);
-    centre.max.copy(centre.min).addScalar(pixels);
-    renderer.copyTextureToTexture(texture, image.value, centre);
-    renderer.setRenderTarget(target);
-  }
-  function material(source) {
-    if (lenses.has(source)) return lenses.get(source);
-    const copy = source.clone();
-    copy.onBeforeCompile = source.onBeforeCompile;
-    copy.customProgramCacheKey = source.customProgramCacheKey;
-    if (source.name === "Coated ocular")
-      copy.defines = { ...copy.defines, LIVE_PUPIL: 1 };
-    scuffedPaint(copy);
-    const shading = copy.onBeforeCompile;
-    const key = copy.customProgramCacheKey();
-    copy.customProgramCacheKey = () => key + "-vss-eye";
-    copy.onBeforeCompile = function (shader, renderer) {
-      shading.call(this, shader, renderer);
-      shader.uniforms.scopeOpening = radius;
-      if (this.defines?.LIVE_PUPIL) {
-        shader.uniforms.opticImage = image;
-        shader.uniforms.opticLight = amount;
-      }
-      shader.fragmentShader =
-        "uniform vec3 scopeOpening;\n" +
-        shader.fragmentShader.replace(
-          "#include <clipping_planes_fragment>",
-          `#include <clipping_planes_fragment>
-         if (scopeOpening.z > 0.) {
-           vec2 eyeRay = gl_FragCoord.xy - scopeOpening.xy;
-           if (dot(eyeRay,eyeRay) < scopeOpening.z) discard;
-         }`,
-        );
-    };
-    lenses.set(source, copy);
-    return copy;
-  }
-  function open(renderer, fraction) {
-    if (fraction <= 0) {
-      radius.value.z = 0;
-      return;
-    }
-    renderer.getDrawingBufferSize(size);
-    radius.value.set(
-      size.x * 0.5,
-      size.y * 0.5,
-      (Math.min(size.x, size.y) * 0.45 * fraction) ** 2,
-    );
-  }
-  return { material, open, capture };
-}
-
-export function buildView(
-  hands,
-  { rig, optics },
-  kit,
-  cue = () => {},
-  onFlash,
-) {
+export function buildView(hands, { rig, optic }, kit, cue = () => {}, onFlash) {
   const sidearm = !!kit.sidearm;
   const pump = rig.getObjectByName("Pump");
   const rifle = !!kit.scoped,
     smg = kit.art === "mp5a5";
+  const grayJacket = { value: 0 };
   const bolt = rig.getObjectByName("ChargingHandle");
   const collar = rig.getObjectByName("FocusCollar");
   const boltHome = bolt?.position.z;
@@ -358,18 +276,14 @@ export function buildView(
   const performance = performanceFor(kit, cue);
   let inspecting = 0,
     inspectionPhase = 0;
-  const { out, seat } = timing(kit);
+  const { out: magOut, seat: magSeat } = timing(kit);
   const pivot = new T.Group();
   const inertia = sightInertia();
-  let cant = 0;
+  let cant = 0,
+    shoulder;
   hands.add(pivot);
   pivot.add(rig);
-  const sight = optics.getObjectByName("HoloOptic");
-  rig.add(sight);
-  sight.visible = !pump && !sidearm && !rifle;
-  sight.position.set(0, 0.312, 0.174);
-  sight.scale.setScalar(1.47);
-  rig.position.copy(sight.position).negate();
+  rig.position.set(0, -0.312, -0.174);
   if (pump) {
     rig.scale.setScalar(0.78);
     rig.position.set(0, -0.183, -0.345);
@@ -404,14 +318,16 @@ export function buildView(
     feedEuler = new T.Euler();
   const squeeze = trigger(rig, rightAngle, kit.art);
   const parts = smallParts(rig);
-  const pupil = rifle ? ocular() : null;
+  if (rifle) scopeHardware(collar.parent, collar);
+  const scope = rifle
+    ? marksmanScope(rig.getObjectByName("Ocular lens"))
+    : null;
   rig.traverse((o) => {
     if (!o.isMesh) return;
     o.frustumCulled = false;
     o.castShadow = o.receiveShadow = true;
-    if (pupil) o.material = pupil.material(o.material);
     const m = o.material;
-    if (!pupil) scuffedPaint(m);
+    scuffedPaint(m);
     if (m.map) m.map.anisotropy = 8;
     if (m.normalMap) m.normalMap.anisotropy = 4;
     if (m.name === "arms") {
@@ -423,6 +339,8 @@ export function buildView(
       m.envMapIntensity = 0.68;
     } else m.envMapIntensity = 0.85;
     o.material = rainFinish(m);
+    if (o.isSkinnedMesh && m.name === "arms" && (smg || kit.art === "kestrel"))
+      fluxArms(o, grayJacket);
   });
   const keyLight = hands.children[0];
   keyLight.castShadow = true;
@@ -441,33 +359,6 @@ export function buildView(
   keyLight.target.position.set(0, -0.16, -0.66);
   hands.add(keyLight.target);
   const lensFocus = { value: 0 };
-  const lens = new T.Mesh(
-    new T.PlaneGeometry(0.052, 0.04),
-    combiner(lensFocus, 0.026, 0.02),
-  );
-  lens.position.z = 0.002;
-  sight.add(lens);
-  const dot = new T.Group();
-  sight.add(dot);
-  dot.position.z = 0.073;
-  const led = new T.MeshBasicMaterial({
-    color: 0xff3522,
-    depthWrite: false,
-    transparent: true,
-  });
-  dot.add(new T.Mesh(new T.CircleGeometry(0.00075, 24), led));
-  const circle = new T.Mesh(new T.RingGeometry(0.0053, 0.00576, 48), led);
-  dot.add(circle);
-  for (let i = 0; i < 4; i++) {
-    const tick = new T.Mesh(new T.PlaneGeometry(0.0028, 0.00052), led);
-    tick.rotation.z = i * Math.PI * 0.5;
-    tick.position.set(
-      0.0062 * Math.cos(tick.rotation.z),
-      0.0062 * Math.sin(tick.rotation.z),
-      0.0001,
-    );
-    dot.add(tick);
-  }
   const glow = new T.Sprite(
     new T.SpriteMaterial({
       map: bloomMap(),
@@ -477,7 +368,7 @@ export function buildView(
     }),
   );
   const origin = rig.getObjectByName("MuzzleSocket");
-  const fittings = mountParts(kit, origin.parent, sight, pupil, lensFocus);
+  const fittings = mountParts(kit, origin.parent, optic, lensFocus);
   fittings.set();
   const neutralY = rig.position.y;
   const stageRotation = new T.Euler(0, 0, 0, "ZXY");
@@ -492,16 +383,15 @@ export function buildView(
   flash.position.set(-0.06, 0.04, 0.07);
   const debris = new T.Group();
   hands.add(debris);
-  const emptyCase = ejectedCase(kit);
-  const particles = Array.from({ length: pump ? 2 : 6 }, () => {
-    const o = emptyCase.clone();
-    debris.add(o);
-    o.visible = false;
-    if (pump) o.scale.setScalar(0.78);
-    return { o, v: new V(), age: 1 };
-  });
-  let count = 0,
-    shot = 1,
+  const discharge = muzzleVapour(debris, origin, kit);
+  const casings = caseFlight(
+    debris,
+    ejectedCase(kit),
+    kit,
+    rig.getObjectByName("EjectionPort"),
+    pivot,
+  );
+  let shot = 1,
     side = 0,
     sway = 0,
     lift = 0,
@@ -511,7 +401,6 @@ export function buildView(
     pending = false;
   const offset = new V(),
     angle = new Q();
-  const port = rig.getObjectByName("EjectionPort");
   const v = new V(),
     aimAt = new V();
   function releaseForKit(offset, amount) {
@@ -525,37 +414,31 @@ export function buildView(
     offset.lerp(goal, amount);
   }
   const angleHelper = new Q();
-  function eject() {
-    const p = particles[count++ % particles.length];
-    p.age = 0;
-    port.getWorldPosition(p.o.position);
-    p.o.visible = true;
-    p.v
-      .set(
-        (pump ? 1.54 : 2) + Math.random() * 0.91,
-        0.91 + Math.random() * 0.75,
-        0.47 + Math.random() * 0.41,
-      )
-      .applyQuaternion(pivot.quaternion);
-  }
   function reset() {
     cant = 0;
+    shoulder = undefined;
     inertia.reset();
     shot = 1;
     pending = false;
     inspectOnDraw = false;
-    count = side = sway = lift = impulse = draw = 0;
+    side = sway = lift = impulse = draw = 0;
+    discharge.reset();
     performance.reset();
     inspecting = inspectionPhase = 0;
-    particles.forEach((a) => (a.o.visible = false));
+    casings.reset();
   }
   return {
-    aperture: pupil?.open,
-    capture: pupil?.capture,
+    scope,
+    wear(suit) {
+      grayJacket.value = Number(suit === "gray");
+    },
     fit: fittings.set,
     pins: fittings.project,
     get cant() {
       return cant;
+    },
+    get shouldered() {
+      return shoulder ?? 0;
     },
     get lag() {
       return inertia;
@@ -588,6 +471,7 @@ export function buildView(
     },
     fire() {
       onFlash?.(origin, fittings.extension);
+      discharge.fire();
       side = Math.random() * 2 - 1;
       impulse = 1 + Math.min(0.43, impulse * 0.63 * Math.exp(-shot * 8));
       shot = 0;
@@ -596,7 +480,7 @@ export function buildView(
     },
     update({
       dt,
-      zoom,
+      zoom: focusTarget,
       loading,
       ammo = kit.mag,
       reserve = kit.mag,
@@ -614,11 +498,13 @@ export function buildView(
       overrun = 0,
       aspect = 16 / 9,
     }) {
+      shoulder = sightTravel(shoulder, focusTarget, dt, kit);
+      const zoom = shoulder;
       const progress = loading
           ? clamp(1 - loading / reloadDuration(kit, loadingCount), 0, 1)
           : 0,
         t = pump ? shellPoseTime(progress, loadingCount) : progress,
-        hip = rifle ? 1 - smoothstep(zoom, 0, 0.655) : 1 - zoom;
+        hip = 1 - smoothstep(zoom, 0.025, rifle ? 0.844 : 0.971);
       const stride = m.stride,
         bob = Math.sin(m.step) * stride,
         beat = Math.cos(m.step * 2) * stride;
@@ -750,9 +636,9 @@ export function buildView(
           0.012 * recoil * hip -
           0.038 * cycle,
         (sidearm ? -0.72 : rifle ? -0.689 : pump ? -0.686 : -0.625) +
-          (sidearm ? 0.073 : rifle ? 0.378 : pump ? 0.128 : 0.173) * zoom +
+          fittings.drawIn * zoom +
           curve[2] +
-          0.052 * recoil -
+          (0.052 - (rifle ? 0.04 : sidearm ? 0.023 : 0.014) * zoom) * recoil -
           0.045 * sprint -
           0.017 * skid -
           0.024 * enter +
@@ -760,14 +646,37 @@ export function buildView(
           0.004 * rest * Math.sin(pace - 0.7),
       );
       if (dt > 0) cant = inertia.update(dt, yaw, pitch, zoom);
-      // Move around the eye end of the sight. The front post travels
-      // farthest while the rear notch (or collimated LED) stays on target.
-      const lag = sidearm ? 1.43 : rifle ? 0.72 : 1;
-      const tilt = inertia.pitch * lag,
-        yawLag = inertia.yaw * lag;
-      const rear = rig.position.z + fittings.rearZ * rig.scale.z;
-      pivot.position.x -= rear * yawLag;
-      pivot.position.y += rear * tilt;
+      // The forward hand steadies the barrel while the stock moves
+      // laterally. Anchor just behind the blade so it only trails slightly.
+      const lag = sidearm ? 0.48 : rifle ? 0.73 : pump ? 0.41 : 0.68;
+      const anchor = rifle
+        ? -0.065
+        : (rig.position.z + fittings.frontZ * rig.scale.z) * 0.89;
+      const aimWeight = smoothstep(zoom, 0.1, 0.96);
+      const transfer = 4 * (1 - hip) * hip;
+      // Slide the stock inward, then level the sight against the cheek.
+      // Keep a little heel strike, lateral sway and shoulder compression
+      // at full aim. Neither the camera ray nor projectile spread changes.
+      const gait = aimWeight * (1 - 0.51 * m.crouch) * (1 - 0.8 * m.proneWeight);
+      const yawLag =
+        inertia.yaw * lag + gait * (0.0042 * bob + 0.0036 * m.strafe);
+      const tilt =
+        inertia.pitch * lag + gait * (0.0028 * beat + 0.0007 * breath);
+      if (rifle) {
+        pivot.position.z -=
+          (1 / clamp(aspect / 0.96, 0.36, 1) - 1) * 0.13 * aimWeight;
+        pivot.position.y +=
+          aimWeight * (0.012 * muzzle + 0.0013 * bob + 0.00032 * breath);
+        pivot.position.x += aimWeight * (0.003 * recoil * side + 0.00135 * beat);
+      } else {
+        const rise = sidearm ? 0.026 : pump ? 0.016 : 0.0087;
+        pivot.position.y +=
+          aimWeight * (rise * muzzle + 0.0021 * beat + 0.00035 * breath);
+        pivot.position.x += aimWeight * (0.0037 * recoil * side + 0.00125 * bob);
+      }
+      pivot.position.x +=
+        (sidearm ? -0.015 : 0.012) * transfer - anchor * yawLag;
+      pivot.position.y -= 0.012 * transfer - anchor * tilt;
       pivot.rotation.set(
         tilt +
           (rifle ? 0.059 : 0.047) * hip +
@@ -798,11 +707,18 @@ export function buildView(
           side * recoil * 0.012 * hip +
           0.024 * cycle +
           weightShift * 0.65,
-        roll + cant + 0.54 * vault + 0.34 * sprint + 0.37 * enter,
+        roll +
+          cant -
+          (sidearm ? 0.153 : 0.104) * transfer +
+          gait * (0.017 * bob - 0.036 * m.strafe) +
+          0.54 * vault +
+          0.34 * sprint +
+          0.37 * enter,
         "YXZ",
       );
       // Tuck the stock toward the shoulder as the muzzle clears the wall.
-      const tuck = raise * (1 - enter) * (1 - 0.8 * Math.sin(progress * Math.PI));
+      const tuck =
+        raise * (1 - enter) * (1 - 0.8 * Math.sin(progress * Math.PI));
       pivot.position.x += 0.047 * tuck;
       pivot.position.y -= 0.054 * tuck;
       pivot.position.z += 0.063 * tuck;
@@ -951,8 +867,8 @@ export function buildView(
       } else {
         // Angle the old magazine out, return with the nose of a fresh one
         // leading the well, and give the catch a short settling bounce.
-        const first = smoothstep(t, out - 0.022, out + 0.177);
-        const second = smoothstep(t, seat - (rifle ? 0.227 : 0.194), seat);
+        const first = smoothstep(t, magOut - 0.022, magOut + 0.177);
+        const second = smoothstep(t, magSeat - (rifle ? 0.227 : 0.194), magSeat);
         const drop = first - second,
           grip = Math.max(reach, tap);
         const pull =
@@ -979,7 +895,8 @@ export function buildView(
             .applyQuaternion(angle.copy(pivot.quaternion).invert()),
         );
         ammoBox.visible = true;
-        topRound.visible = drop > 0.02 && (ammo > 0 || t > (seat + out) * 0.5);
+        topRound.visible =
+          drop > 0.02 && (ammo > 0 || t > (magSeat + magOut) * 0.5);
         const fingerContact = sidearm
           ? -0.169
           : smg
@@ -1025,11 +942,13 @@ export function buildView(
         }
         if (dial) {
           aimAt
-            .set(-0.151, -0.171, 0.443)
+            .set(-0.151, -0.169, 0.443)
             .applyQuaternion(collar.quaternion)
             .add(collar.position)
             .sub(support.wrist);
-          aimAt.x -= 0.24 * Math.sin(Math.PI * dial);
+          const lift = Math.sin(Math.PI * dial);
+          aimAt.x -= 0.24 * lift;
+          aimAt.y += 0.021 * lift;
           offset.lerp(aimAt, dial);
         }
         const arc = Math.sin(checkGrip * Math.PI);
@@ -1071,30 +990,19 @@ export function buildView(
           dial,
         );
       }
-      if (pending && shot + dt >= (pump ? 0.222 : 0.021)) {
-        pending = false;
-        eject();
-      }
-      dot.visible = zoom > 0.54;
-      fittings.focus(zoom);
-      led.opacity = smoothstep(zoom, 0.54, 0.93);
+      const sinceEject = pending ? shot + dt - (pump ? 0.222 : 0.021) : -1;
+      if (sinceEject >= 0) pending = false;
+      casings.update(dt, yaw, pitch, m, sinceEject);
+      discharge.update(dt, yaw, pitch, m.body);
       lensFocus.value = zoom;
       halo.visible = shot < 0.105;
       const plume = rifle ? 0.27 : pump ? 1.45 : sidearm ? 0.75 : 1;
-      halo.material.opacity = plume * 0.35 * Math.exp(-shot * 32);
+      halo.material.opacity = plume * 0.24 * Math.exp(-shot * 32);
       halo.scale.set(plume * (0.84 + shot * 2), plume * (0.44 + shot * 2), 1);
       glow.visible = shot < 0.06;
       glow.scale.setScalar(plume * (0.39 + 0.09 * side) * (1 - 0.43 * zoom));
       glow.material.opacity = clamp(1 - shot * 17, 0, 1);
       flash.intensity = plume * 3.25 * Math.exp(-shot * 65);
-      for (const p of particles)
-        if (p.o.visible) {
-          p.age += dt;
-          p.v.y -= 7.8 * dt;
-          p.o.position.addScaledVector(p.v, dt);
-          p.o.rotation.set(-1.57 + p.age * 16, p.age * 7, p.age * 28);
-          if (p.age > 0.52) p.o.visible = false;
-        }
       const key = hands.children[0];
 
       key.position

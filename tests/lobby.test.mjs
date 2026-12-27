@@ -7,6 +7,11 @@ const browser = await chromium.launch({
 try {
   const p = await browser.newPage({ viewport: { width: 1280, height: 768 } });
   const errors = [];
+  const outfits = new Set();
+  p.on("request", (r) => {
+    const path = new URL(r.url()).pathname;
+    if (/\/(gray|flux)(-lobby)?\.glb$/.test(path)) outfits.add(path);
+  });
   p.on("pageerror", (e) => errors.push(e.message));
   p.on("console", (m) => {
     if (m.type() === "error") errors.push(m.text().slice(0, 400));
@@ -20,7 +25,13 @@ try {
         body:
           (await res.text()) +
           `
- window.qaLobby={get ready(){return !swapTime},freeze(){for(const f of foes)f.delay=100},expire(){elapsed=119.99},get count(){return foes.length},get rules(){return rules.label},get blur(){return $("blur").value}};`,
+ window.qaLobby={get ready(){return !swapTime},freeze(){for(const f of foes)f.delay=100},expire(){elapsed=119.99},get count(){return foes.length},get rules(){return rules.label},get blur(){return $("blur").value},
+ outfit(){
+   const skins=[];
+   localCaster.root.traverse(o=>{if(o.isSkinnedMesh && o.material.name==="operator") skins.push(o.name)});
+   const arms=viewAssets(weapon.art).rig.getObjectByName("FPArms");
+   return [skins, renderer.properties.get(arms.material).uniforms?.grayJacket?.value];
+ }};`,
       });
     },
   );
@@ -28,6 +39,7 @@ try {
   await p.waitForSelector("#play:enabled");
   assert(await p.isChecked("#hudCurve"));
   assert.equal(await p.inputValue("#bodycam"), "1");
+  assert.equal(await p.inputValue("#frameLimit"), "60");
   assert.equal(await p.inputValue("#resolution"), "auto");
   const checkTitles = async (selector) => {
     const titles = await p.locator(selector).evaluateAll(async (items) => {
@@ -141,6 +153,8 @@ try {
     assert.equal(await p.evaluate(() => window.qaLobby.count), 4);
     assert.equal(await p.evaluate(() => window.qaLobby.rules), "Veteran");
     await shot(name + "Play");
+    if (name === "Flux")
+      assert.deepEqual(await p.evaluate(() => window.qaLobby.outfit()), [["gray"], 1]);
     await p.mouse.down({ button: "right" });
     await p.waitForTimeout(900);
     if (name === "Vale") {
@@ -170,6 +184,9 @@ try {
       name,
     );
     await shot(name + "Backup");
+    // The K–15 is shared. Switching away from Flux must restore full gloves.
+    const suit = name === "Flux" ? "gray" : name.toLowerCase();
+    assert.deepEqual(await p.evaluate(() => window.qaLobby.outfit()), [[suit], +(name === "Flux")]);
     await p.mouse.click(200, 200);
     await p.waitForFunction(
       (m) => Number(document.getElementById("mag").textContent) < m,
@@ -209,11 +226,22 @@ try {
     await p.waitForSelector("#setup:visible");
     console.log(name, used, "rounds used, returned to lobby");
   }
+  assert.deepEqual([...outfits].sort(), ["/ridge/gray-lobby.glb", "/ridge/gray.glb"]);
   await p.click("#options");
+  await p.selectOption("#frameLimit", "30");
+  assert.equal(await p.textContent("#frameLimit option:checked"), "30 FPS");
   await p.selectOption("#blur", "0");
   await p.check("#hudSway");
   await p.uncheck("#hudCurve");
   await p.selectOption("#bodycam", "0.55");
+  await p.selectOption("#quality", "1.45");
+  await p.selectOption("#resolution", "adaptive");
+  assert.equal(await p.inputValue("#resolution"), "adaptive");
+  await p.selectOption("#quality", "1");
+  assert.equal(await p.inputValue("#resolution"), "auto");
+  assert(await p.isDisabled('#resolution option[value="adaptive"]'));
+  await p.selectOption("#quality", "1.45");
+  assert(await p.isEnabled('#resolution option[value="adaptive"]'));
   await p.selectOption("#resolution", "720");
   const checkSize = async (w, h) => {
     await p.waitForFunction(
@@ -234,6 +262,7 @@ try {
   assert(await p.isChecked("#hudSway"));
   assert(!(await p.isChecked("#hudCurve")));
   assert.equal(await p.inputValue("#bodycam"), "0.55");
+  assert.equal(await p.inputValue("#frameLimit"), "30");
   assert.equal(await p.inputValue("#resolution"), "720");
   await checkSize(1200, 720);
   await p.setViewportSize({ width: 1024, height: 576 });

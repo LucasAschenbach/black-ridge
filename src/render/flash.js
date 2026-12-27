@@ -124,7 +124,11 @@ export function actorFlash(body, prop, spill, onFlash) {
       // Keep the burst at the point of discharge as recoil moves the gun.
       patch.updateWorldMatrix(true, false);
       spill.value.fromArray(patch.matrixWorld.elements, 12).setW(1);
-      onFlash?.(spill.value, eye.setFromMatrixPosition(body.matrixWorld), prop.name.slice(4));
+      onFlash?.(
+        spill.value,
+        eye.setFromMatrixPosition(body.matrixWorld),
+        prop.name.slice(4),
+      );
     },
     clear() {
       patch.visible = false;
@@ -135,6 +139,132 @@ export function actorFlash(body, prop, spill, onFlash) {
       age.value += dt;
       spill.value.w = Math.max(0, 1 - age.value * 15) ** 2;
       if (age.value >= 0.31) patch.visible = false;
+    },
+  };
+}
+
+// Short side jets light the pressure cloud. Its centre stays at the
+// discharge point as the muzzle rises and the player turns past it.
+// The same noise tile supplies distant and first-person flashes.
+export function muzzleVapour(parent, socket, kit) {
+  const scale = kit.scoped
+    ? 0.39
+    : kit.sidearm
+      ? 0.58
+      : kit.art === "mp5a5"
+        ? 0.79
+        : kit.art === "shotgun"
+          ? 1.18
+          : 1;
+  const lifetime = 0.265;
+  const count = Math.ceil(lifetime / kit.interval);
+  const patches = [];
+  let cursor = 0,
+    pending = false;
+  const direction = new T.Quaternion(),
+    inverse = new T.Quaternion();
+  const orientation = new T.Euler(0, 0, 0, "YXZ");
+  const source = new T.Vector3();
+  for (let i = 0; i < count; i++) {
+    const age = { value: 0 },
+      seed = { value: 0 };
+    const material = new T.ShaderMaterial({
+      uniforms: {
+        age,
+        seed,
+        field: { value: turbulence() },
+        strength: { value: kit.scoped ? 0.23 : 1 },
+      },
+      transparent: true,
+      depthWrite: false,
+      blending: T.CustomBlending,
+      blendSrc: T.OneFactor,
+      blendDst: T.OneMinusSrcAlphaFactor,
+      vertexShader: `
+        varying vec2 uvPlane;
+        void main(){
+          uvPlane=position.xy*2.;
+          gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+        }`,
+      fragmentShader: `
+        uniform sampler2D field;
+        uniform float age,seed,strength;
+        varying vec2 uvPlane;
+        float turbulence(vec2 p){
+          p += vec2(seed,seed*.67);
+          return texture2D(field,p/128.).r*.52+
+            texture2D(field,p/55.).r*.30+texture2D(field,p/24.).r*.18;
+        }
+        void main(){
+          // Two rolls expanding outward, then drifting upward. Advect
+          // their texture coordinates too so the pattern follows the gas.
+          float t=age*3.77;
+          vec2 p=uvPlane;
+          float d=sign(p.x);
+          float drift=.42*t;
+          float reach=.22+.26*(1.-exp(-t*7.));
+          vec2 a=p-vec2(d*reach, drift-.15+.11*d*sin(seed));
+          vec2 flow=a*vec2(11.,6.)+vec2(-d*t,2.*t);
+          float eddy=turbulence(flow*1.35);
+          float curl=turbulence(flow+.94*eddy+vec2(-a.y,a.x)*d*3.);
+          float rim=1.-smoothstep(.76,.994,length(p*vec2(.98,.9)));
+          float mist=1.-smoothstep(.06,.43+.28*t,length(a*vec2(1.13,.77)));
+          mist*=smoothstep(.29,.69,curl)*smoothstep(0.,.12,t)*(1.-smoothstep(.18,1.,t));
+          float flash=1.-smoothstep(.015,.194,t);
+          float tongue=1.-smoothstep(.04,.55,length(a*vec2(.97,1.77))+.34*(.48-curl));
+          float gas=flash*(.26+eddy)*tongue;
+          vec3 warm=vec3(1.,.345,.066)*gas*(.17+gas*1.08);
+          float alpha=.238*mist;
+          vec3 ash=mix(vec3(.352,.397,.419),vec3(.86,.61,.41),flash);
+          gl_FragColor=vec4(ash*alpha+warm,alpha)*(rim*strength);
+        }`,
+    });
+    const sprite = new T.Mesh(quad, material);
+    sprite.name = "Muzzle vapour";
+    sprite.visible = false;
+    sprite.raycast = () => {};
+    sprite.scale.set(0.88 * scale, 0.59 * scale, 1);
+    parent.add(sprite);
+    patches.push({ sprite, age, seed, start: new T.Vector3(), x: 0, z: 0 });
+  }
+  return {
+    fire() {
+      socket.getWorldPosition(source);
+      pending = true;
+    },
+    reset() {
+      pending = false;
+      for (const { sprite } of patches) sprite.visible = false;
+    },
+    update(dt, yaw, pitch, body) {
+      direction.setFromEuler(orientation.set(pitch, yaw, 0));
+      inverse.copy(direction).invert();
+      if (pending) {
+        const p = patches[cursor++ % patches.length];
+        p.age.value = 0;
+        p.seed.value = Math.random() * 127;
+        p.start.copy(source).applyQuaternion(direction);
+        p.x = body.x;
+        p.z = body.z;
+        p.sprite.visible = true;
+        pending = false;
+      }
+      for (const { age, sprite, start, x, z } of patches) {
+        if (!sprite.visible) continue;
+        if (age.value >= lifetime) {
+          sprite.visible = false;
+          continue;
+        }
+        // Keep a player walking forward from stepping into the view
+        // model's much shorter near plane during the last few frames.
+        sprite.position.copy(start);
+        sprite.position.x += x - body.x;
+        sprite.position.z += z - body.z;
+        sprite.position.y += age.value * 0.46 * scale;
+        sprite.position.applyQuaternion(inverse);
+        if (sprite.position.z > -0.34 * scale) sprite.visible = false;
+        age.value += dt;
+      }
     },
   };
 }

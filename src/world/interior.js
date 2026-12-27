@@ -1,6 +1,7 @@
 import * as T from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { freightVents } from "../render/vapour.js";
+import { tubeGlass } from "../render/worklights.js";
 
 // Reuse the yard's scans. Set the repeats before merging the little parts so
 // the tread on a metre of pipe stays the same size around a curved elbow.
@@ -116,6 +117,7 @@ function impellerBlade() {
 // Freight Hall's decommissioned compressor bank. All fittings hug solid
 // equipment and walls or hang above the playable volume.
 export function interior(world, wear, relief, oxide) {
+  const mobile = world.userData.mobile;
   const hall = new T.Group();
   hall.name = "Freight / compressor gallery";
   world.add(hall);
@@ -152,10 +154,10 @@ export function interior(world, wear, relief, oxide) {
   const box = (m, x, y, z, w, h, d, ...r) =>
     part(new T.BoxGeometry(w, h, d), m, x, y, z, ...r);
   const pipe = (m, x, y, z, r, h, rx = 0, rz = 0) =>
-    part(new T.CylinderGeometry(r, r, h, 16), m, x, y, z, rx, 0, rz);
+    part(new T.CylinderGeometry(r, r, h, mobile && r < 0.16 ? 8 : 16), m, x, y, z, rx, 0, rz);
   const ring = (m, x, y, z, r, s) =>
     part(
-      new T.TorusGeometry(r, s, 6, r > 0.53 ? 48 : 32),
+      new T.TorusGeometry(r, s, mobile ? 4 : 6, (r > 0.53 ? 48 : 32) * (mobile ? .625 : 1)),
       m,
       x,
       y,
@@ -165,7 +167,7 @@ export function interior(world, wear, relief, oxide) {
     );
   const cable = (m, r, ...nodes) => {
     const curve = new T.CatmullRomCurve3(nodes.map((p) => new T.Vector3(...p)));
-    part(new T.TubeGeometry(curve, nodes.length * 6, r, 7), m, 0, 0, 0);
+    part(new T.TubeGeometry(curve, nodes.length * (mobile ? 4 : 6), r, mobile ? 4 : 7), m, 0, 0, 0);
   };
   const half = Math.PI / 2;
   // A ladder tray along the loading track carries loose wiring and strip
@@ -684,7 +686,7 @@ export function interior(world, wear, relief, oxide) {
   ])
     winding.push(new T.Vector3(cabinet + x, y, z));
   part(
-    new T.TubeGeometry(new T.CatmullRomCurve3(winding), 240, 0.023, 10),
+    new T.TubeGeometry(new T.CatmullRomCurve3(winding), mobile ? 160 : 240, 0.023, mobile ? 5 : 10),
     0xb49b78,
     0,
     0,
@@ -736,9 +738,11 @@ export function interior(world, wear, relief, oxide) {
   pipe(rubber, -13.395, 0.084, -0.41, 0.049, 0.058, 0, half);
 
   const steel = equipment(wear, relief, oxide);
+  const diffuser = new T.MeshBasicMaterial({ vertexColors: true });
+  diffuser.color = tubeGlass;
   for (const [geos, mat] of [
     [pieces, steel],
-    [lamps, new T.MeshBasicMaterial({ vertexColors: true })],
+    [lamps, diffuser],
   ]) {
     const mesh = new T.Mesh(mergeGeometries(geos), mat);
     mesh.userData.stationDetail = mat === steel;

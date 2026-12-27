@@ -8,10 +8,20 @@ S.W.A.T. Operator- Remastered by SpatialNeglect (Sketchfab Free Standard)
 https://sketchfab.com/3d-models/swat-operator-remastered-732d2eec5a0c456bafedd08af35134c3
 https://sketchfab.com/licenses
 
-Black Ridge adapts the two supplied models to the shared skeleton, stows their
-night vision optics, repacks the materials and bakes contact shadows. Further
-changes include cloth colours, eye and eyelid movement, vest deformation,
-weapon handling, locomotion and stance poses.
+Black Ridge uses the heads, helmets, night vision optics and gloves of the
+Remastered model and the boots and two-tube optics of the first, resized and
+repacked for a shared skeleton. The boot uppers are reshaped over new
+soles, treads, seams and laces. The uniforms, balaclavas, vests, holsters,
+belts, packs and armour were made for Black Ridge. Other changes include
+reshaped brows, eyelids and nose bridges, new skin and iris textures,
+eye and eyelid movement, weapon handling, locomotion and stance poses.
+
+The holsters use the exposed grip and slide from the following weapons,
+resized and repacked into each uniform atlas (CC BY 4.0).
+M1911 pistol by egorbelous, adapted as Onyx–8
+https://sketchfab.com/3d-models/m1911-pistol-80a0b8a6c4314da4a7b3a7cfe6cec1d4
+Sig Sauer P226 by Alexcanot, adapted as K–15
+https://sketchfab.com/3d-models/sig-sauer-p226-e3d4f1ab22f342f4a0891743353c114c
 
 Distributed through the 3d-fps collection by cktang88
 https://github.com/cktang88/3d-fps/tree/417d708ea2f14a925d830226d11884182d119e60
@@ -25,7 +35,7 @@ Adapted as ridge/suit.glb with merged meshes and WebP textures. Its skeleton pro
 
 FREE [Military Soldier] RIGGED by BAMEN
 https://sketchfab.com/3d-models/free-military-soldier-rigged-e9c56308a67d4a3db62e914fafa4d198
-Adapted as ridge/actor.glb with retargeted clips. The game now uses this file as an animation source only.
+Adapted as ridge/actor.glb with retargeted clips. The game loads the nine active clips in ridge/actor-motion.glb, extracted without the reference mesh.
 
 100STYLE motion dataset by Ian Mason, Sebastian Starke and Taku Komura
 https://zenodo.org/records/8127870

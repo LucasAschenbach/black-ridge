@@ -1,12 +1,14 @@
+import { depthFunction, bilateralLight, mobileScattering, sampleDepth } from "./air.js";
+import { mobileAirScale } from "./resolution.js";
 import { sunDepth } from "./hall-light.js";
+import { renderView } from "./spatial.js";
+import { reconstruction } from "./reconstruct.js";
 import { currents } from "./vapour.js";
 import { lightGrid } from "./irradiance.js";
 import { sunlight, cloudLight } from "./daylight.js";
 import * as T from "three";
 
-const rayFunctions = ` float linearDepth(float depth){
-   return 6.25/(250.-249.975*depth);
- }
+const rayFunctions = `${depthFunction}
  float distanceAt(vec2 p){
    return linearDepth(texture2D(depthMap,p).r);
  }
@@ -64,7 +66,7 @@ export function cinema(renderer) {
     gl.RENDERBUFFER,
     target.texture.type === T.HalfFloatType ? gl.RGBA16F : gl.RGBA8,
     gl.SAMPLES,
-  );
+  ) ?? [];
   const coverage = samples.includes(4) ? 4 : samples.includes(2) ? 2 : 0;
   // The scene and its bloom pyramid only consume RGB radiance. At high DPI
   // an extra 32 bits per colour sample would cost ~49 MiB at 2784 × 1392.
@@ -80,7 +82,7 @@ export function cinema(renderer) {
         gl.R11F_G11F_B10F,
         gl.SAMPLES,
       )
-      .includes(largeSamples);
+      ?.includes(largeSamples);
   const camera = new T.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   const scene = new T.Scene(),
     size = new T.Vector2();
@@ -96,21 +98,24 @@ export function cinema(renderer) {
     solar: { value: sunlight },
     reprojection: { value: new T.Matrix4() },
     shutter: { value: 0 },
+    blurStrength: { value: 0 },
     lens: { value: 0 },
-    scopePower: { value: 0 },
+    scopeBell: { value: new T.Vector4() },
     displayGun: { value: 0 },
     aimFocus: { value: 0 },
+    weaponPower: { value: new T.Vector2() },
     exposureScale: { value: 1 },
     grainScale: { value: 1 },
     depthMap: { value: target.depthTexture },
     pixel: { value: new T.Vector2() },
     clock: { value: 0 },
+    depthStride: { value: 1 },
+    recovery: { value: 0 },
     focal: { value: 1 },
     sunUV: { value: new T.Vector2() },
     backlight: { value: 0 },
   };
-  // One bilateral resolve for shafts, depth, contact shade and sun glare.
-  // Compute expensive neighbourhood searches once per four output pixels.
+  // One reduced-resolution grid for shafts, depth, contact shade and sun glare.
   const air = new T.WebGLRenderTarget(1, 1, {
     type: target.texture.type,
     format: T.RGBAFormat,
@@ -120,6 +125,20 @@ export function cinema(renderer) {
   });
   const volume = new T.Scene();
   const quad = new T.PlaneGeometry(2, 2);
+  // Compile out contact shadows on phones and all volume sampling in
+  // the original lightweight display path. Share the actual shader code.
+  function withMobileLight(source) {
+    const pass = new T.Scene();
+    pass.add(new T.Mesh(quad, new T.ShaderMaterial({
+      defines: { MOBILE_AIR: 1 },
+      uniforms: source.uniforms,
+      vertexShader: source.vertexShader,
+      fragmentShader: source.fragmentShader,
+      depthTest: false,
+      depthWrite: false,
+    })));
+    return pass;
+  }
   const airMaterial = new T.ShaderMaterial({
     uniforms,
     depthTest: false,
@@ -129,6 +148,7 @@ export function cinema(renderer) {
     fragmentShader: `
     varying vec2 coord;
     uniform sampler2D depthMap,sunDepth;
+    uniform int depthStride;
     uniform highp sampler3D gridLight, flow;
     uniform float clock;
     uniform mat4 eye;
@@ -173,20 +193,22 @@ export function cinema(renderer) {
  ivec2 cell=min(ivec2(uv*vec2(bounds)),bounds-1);
  vec3 pos=surfaceAt(cell,bounds);
  if(pos.z< -48.)return 1.;
- // Choose the neighbor closer in depth on each axis at silhouettes.
- vec3 left=pos-surfaceAt(cell-ivec2(1,0),bounds);
- vec3 right=surfaceAt(cell+ivec2(1,0),bounds)-pos;
- vec3 down=pos-surfaceAt(cell-ivec2(0,1),bounds);
- vec3 up=surfaceAt(cell+ivec2(0,1),bounds)-pos;
- vec3 dx=cell.x>0 && (cell.x==bounds.x-1 || abs(left.z)<abs(right.z)) ? left:right;
- vec3 dy=cell.y>0 && (cell.y==bounds.y-1 || abs(down.z)<abs(up.z)) ? down:up;
+ // Neighbours must be distinct source texels. Adjacent copies of the
+ // same depth would turn a sloping floor into a camera-facing wall.
+ ivec2 stepX=ivec2(depthStride,0), stepY=stepX.yx;
+ vec3 left=pos-surfaceAt(cell-stepX,bounds);
+ vec3 right=surfaceAt(cell+stepX,bounds)-pos;
+ vec3 down=pos-surfaceAt(cell-stepY,bounds);
+ vec3 up=surfaceAt(cell+stepY,bounds)-pos;
+ vec3 dx=cell.x>=depthStride && (cell.x>=bounds.x-depthStride || abs(left.z)<abs(right.z)) ? left:right;
+ vec3 dy=cell.y>=depthStride && (cell.y>=bounds.y-depthStride || abs(down.z)<abs(up.z)) ? down:up;
  vec3 normal=normalize(cross(dx,dy));
  float scale=clamp(.9*focal/(-pos.z*pixel.y),5.,88.);
  vec2 v=vec2(.77,.64);
  float occ=0.;
  for(int i=0;i<16;i++){
  float w=(float(i)+.5)/16.;
- ivec2 tap=cell+ivec2(round(v*(2.+scale*w*w)));
+ ivec2 tap=cell+ivec2(round(v*((2.+scale*w*w)/float(depthStride))))*depthStride;
  vec3 ray=surfaceAt(tap,bounds)-pos;
  float len=length(ray);
  occ+=max(0.,dot(ray,normal)-.009)/(len+.012)*(1.-smoothstep(.12,1.05,len));
@@ -194,15 +216,26 @@ export function cinema(renderer) {
  }
  return max(.30,1.-occ*.189);
  }
+ float litPath(vec3 origin,vec3 halfSpan,vec3 invDir,float limit){
+   vec3 mid=-origin*invDir;
+   vec3 span=halfSpan*abs(invDir);
+   vec3 a=mid-span,b=mid+span;
+   float entry=max(max(a.x,a.y),max(a.z,0.));
+   float exitT=min(min(b.x,b.y),min(b.z,limit));
+   return max(0.,exitT-entry);
+ }
  // Integrate lit air only up to the first surface. Stable per-pixel jitter
  // breaks the bands between samples without temporal trails.
  float irradiance(vec2 uv){
  vec3 ray=mat3(eye)*cameraPoint(uv);
  float dist=min(length(ray),22.);
  vec3 dir=normalize(ray);
- // Use a fixed stride count for coherent execution across a tile.
- // Jitter stays locked to screen coordinates to keep stationary views still.
- const int steps=30;
+ // A ray in the open yard crosses only the coarse irradiance grid.
+ // Mullion shadows and moving dust need finer sampling in the two halls.
+ vec3 invDir=mix(vec3(-1.),vec3(1.),step(vec3(0.),dir))/max(abs(dir),vec3(.00001));
+ float westPath=litPath(eye[3].xyz+vec3(13.,-4.1,-3.),vec3(6.6,5.5,7.1),invDir,dist);
+ float eastPath=litPath(eye[3].xyz-vec3(13.,5.,-7.),vec3(7.1,6.4,6.6),invDir,dist);
+ int steps=12+int(min(20.,2.05*(westPath+eastPath))+.5);
  float stride=dist/float(steps);
  vec3 stepRay=dir*stride;
  // Each 2x2 group covers four different strata. This makes the
@@ -284,7 +317,12 @@ export function cinema(renderer) {
         gl_FragColor=vec4(0.,0.,1.,0.);
         return;
       }
-      gl_FragColor=vec4(irradiance(coord),min(distanceAt(coord)/48.,1.),occlusion(coord),scatter(coord));
+      #ifdef MOBILE_AIR
+        float shade=1.;
+      #else
+        float shade=occlusion(coord);
+      #endif
+      gl_FragColor=vec4(irradiance(coord),min(distanceAt(coord)/48.,1.),shade,scatter(coord));
     }`,
   });
   volume.add(new T.Mesh(quad, airMaterial));
@@ -296,12 +334,16 @@ export function cinema(renderer) {
   const resolvedAir = air.clone();
   resolvedAir.texture.minFilter = resolvedAir.texture.magFilter =
     T.NearestFilter;
+  // Both projections are live at full zoom. Resizing the main buffers
+  // twice per frame to fit the lens would force a GPU allocation each time.
+  let lensAir, resolvedLens;
+  const noisy = { value: air.texture };
   const clean = new T.Scene();
   clean.add(
     new T.Mesh(
       quad,
       new T.ShaderMaterial({
-        uniforms: { noisy: { value: air.texture } },
+        uniforms: { noisy },
         depthWrite: false,
         depthTest: false,
         vertexShader: airMaterial.vertexShader,
@@ -348,10 +390,19 @@ export function cinema(renderer) {
     samples: samples.includes(2) ? 2 : coverage,
     resolveDepthBuffer: false,
   });
+  // Avoid a multisampled colour + depth attachment and the tile resolve on
+  // mobile. A distinct target allows switching quality without stale MSAA.
+  const mobile = new T.WebGLRenderTarget(1, 1, {
+    type: canPack ? T.UnsignedInt101111Type : sceneType,
+    format: canPack ? T.RGBFormat : T.RGBAFormat,
+  });
   const print = new T.Scene();
   const ink = new T.ShaderMaterial({
     uniforms: {
       image: { value: lite.texture },
+      edgeAA: { value: false },
+      depthMap: uniforms.depthMap,
+      airMap: uniforms.airMap,
       eye: uniforms.eye,
       exposureScale: uniforms.exposureScale,
       displayGun: uniforms.displayGun,
@@ -363,9 +414,41 @@ export function cinema(renderer) {
     fragmentShader: `
     varying vec2 coord;uniform sampler2D image;uniform mat4 eye;
     uniform float exposureScale,displayGun;
+    uniform bool edgeAA;
+    #ifdef MOBILE_AIR
+      uniform sampler2D depthMap,airMap;
+      ${mobileScattering}
+    #endif
     ${displayResponse}
+    // Resolve only contrasting, sloped edges. Work along their tangent so
+    // straight reticle lines and low-contrast surface detail stay sharp.
+    float edgeLight(vec3 rgb) {
+      float y=dot(rgb,vec3(.2126,.7152,.0722));
+      return y/(y+.18);
+    }
+    vec3 smoothEdge(vec3 c) {
+      vec2 px=1./vec2(textureSize(image,0));
+      float n=edgeLight(texture2D(image,coord+vec2(0.,px.y)).rgb);
+      float s=edgeLight(texture2D(image,coord-vec2(0.,px.y)).rgb);
+      float e=edgeLight(texture2D(image,coord+vec2(px.x,0.)).rgb);
+      float w=edgeLight(texture2D(image,coord-vec2(px.x,0.)).rgb);
+      vec2 tangent=vec2(n-s,w-e);
+      float span=max(abs(tangent.x),abs(tangent.y));
+      float corner=min(abs(tangent.x),abs(tangent.y));
+      if(span<.09 || corner<.027) return c;
+      vec2 d=px*tangent*(.67/span);
+      vec3 a=texture2D(image,coord+d).rgb;
+      vec3 b=texture2D(image,coord-d).rgb;
+      // Limit an extreme sky highlight's contribution to a dark outline.
+      vec3 taps=.5*(sqrt(a)+sqrt(b));
+      return mix(c,taps*taps,.74*smoothstep(.09,.34,span)*smoothstep(.027,.11,corner));
+    }
     void main(){
       vec3 c=texture2D(image,coord).rgb;
+      if(edgeAA) c=smoothEdge(c);
+      #ifdef MOBILE_AIR
+        c+=scatteredLight(airMap,depthMap,coord);
+      #endif
       float hall=hallWeight(eye[3].xz);
       c*=exposureScale*(1.03+.19*hall+.04*displayGun);
       gl_FragColor=vec4(exposeFilm(c,hall,dot(c,vec3(.2126,.7152,.0722))),1.);
@@ -373,44 +456,89 @@ export function cinema(renderer) {
     }`,
   });
   print.add(new T.Mesh(quad, ink));
-  function compose(
-    buffer,
-    world,
-    view,
-    hands,
-    optic,
-    captureOptic,
-    displayGun,
-  ) {
+  // Create only the variants used by the selected preset. The same pair
+  // is used for prewarming and when enabling light in a running match.
+  let litPasses;
+  function mobileLighting() {
+    return litPasses ??= {
+      volume: withMobileLight(airMaterial),
+      print: withMobileLight(ink),
+    };
+  }
+  // The field through the glass and the metal around it remain native.
+  // The wide image is strongly defocused once the eye reaches the stock.
+  // Render it separately at its useful bandwidth, retaining world depth
+  // for shafts, foreground masking and motion. No feedback from the lens.
+  const periphery = new T.WebGLRenderTarget(1, 1, {
+    type: sceneType,
+    depthTexture: new T.DepthTexture(1, 1, T.UnsignedIntType),
+  });
+  const expand = new T.Scene();
+  expand.add(new T.Mesh(quad, new T.ShaderMaterial({
+    uniforms: {
+      image: { value: periphery.texture },
+      surface: { value: periphery.depthTexture },
+    },
+    depthFunc: T.AlwaysDepth,
+    vertexShader: ink.vertexShader,
+    fragmentShader: `
+      varying vec2 coord;
+      uniform sampler2D image,surface;
+      void main(){
+        gl_FragColor=texture2D(image,coord);
+        gl_FragDepth=texture2D(surface,coord).r;
+      }`,
+  })));
+  const history = reconstruction(renderer,quad,ink.vertexShader,uniforms.reprojection,sceneType,canPack);
+  function compose(buffer, world, view, hands, optic, scope, high, cull, scale=1) {
+    uniforms.depthStride.value = 1;
+    uniforms.recovery.value = 0;
     renderer.setRenderTarget(buffer);
     renderer.clear();
-    if (!hands) {
-      renderer.render(world, view);
-      return;
-    }
-    // Three resolves at the end of each scene submission. Keep the bound
-    // multisample framebuffer for both scenes unless a live lens needs a
-    // colour copy in between. The depth for postprocessing is only read
-    // after drawing the weapon. Restore the settings even on context loss.
+    // Render the lens first when the cached sun is valid. Its independent
+    // target leaves the main world and weapon contiguous, so Three needs
+    // just one full-size MSAA resolve and mip chain even at full zoom.
     const msaa = buffer.samples,
       mips = buffer.texture.generateMipmaps;
     const depth = buffer.resolveDepthBuffer;
-    const copy = captureOptic && displayGun <= 0.02;
+    const magnify = scope?.bell.w > 0;
+    const lensLight = world.userData.mobileLight ? lightLens : null;
     const auto = renderer.shadowMap.autoUpdate;
+    const cached = world.userData.sunCached && !renderer.shadowMap.needsUpdate;
+    if (magnify && cached) scope.capture(renderer, buffer, world, high, cull, lensLight);
+    const defocused = cached && (high || world.userData.mobile) &&
+      scope?.bell.w > .994 && uniforms.aimFocus.value > .96;
+    const reconstruct = cached && scale<1 && !defocused;
+    uniforms.recovery.value = reconstruct ? Math.min(1, (1-scale)*3.1) : 0;
     try {
-      // Rebinding (e.g. to refresh shadows) requires the full sample
-      // count. Only defer when the cached sun keeps this pass contiguous.
-      if (
-        !copy &&
-        world.userData.sunCached &&
-        !renderer.shadowMap.needsUpdate
-      ) {
+      if(reconstruct) {
         renderer.shadowMap.autoUpdate = false;
-        buffer.samples = 0;
+        history.capture(world,view,buffer,scale,cull);
+      } else history.reset(!defocused && scale===1);
+      if (defocused) {
+        uniforms.depthStride.value = 2;
+        periphery.setSize(Math.ceil(buffer.width/2),Math.ceil(buffer.height/2));
+        renderer.shadowMap.autoUpdate = false;
+        renderer.setRenderTarget(periphery);
+        renderer.clear();
+        try {
+          renderView(renderer, world, view, cull);
+        } finally {
+          renderer.setRenderTarget(buffer);
+        }
       }
-      buffer.texture.generateMipmaps = false;
-      buffer.resolveDepthBuffer = false;
-      renderer.render(world, view);
+      // Respawning hides the weapon. Keep rendering the world to the same
+      // target and sample count so the driver can reuse its pipelines.
+      // Only a subsequent hands draw can finish a deferred resolve.
+      if (cached) renderer.shadowMap.autoUpdate = false;
+      if (hands) {
+        if (cached) buffer.samples = 0;
+        buffer.texture.generateMipmaps = false;
+        buffer.resolveDepthBuffer = false;
+      }
+      if (reconstruct) renderer.render(history.scene,camera);
+      else if (defocused) renderer.render(expand, camera);
+      else renderView(renderer, world, view, cull);
     } finally {
       // The weapon has its own moving shadow, independent of the sun map.
       renderer.shadowMap.autoUpdate = auto;
@@ -418,12 +546,20 @@ export function cinema(renderer) {
       buffer.texture.generateMipmaps = mips;
       buffer.resolveDepthBuffer = depth;
     }
-    captureOptic?.(renderer, copy ? buffer : null);
+    if (!hands) return;
+    // Uncached lights have to run in the wide camera before the lens.
+    if (magnify && !cached) scope.capture(renderer, buffer, world, high, cull, lensLight);
     // Reserve the nearest eighth of depth for the view model. The world
     // depth remains intact for volumetric lighting and reprojection.
     const p = optic.projectionMatrix.elements;
     const a = p[10],
       b = p[14];
+    // Inverse distance is affine in perspective depth. Both planes come
+    // from the active view camera, including during a workshop preview.
+    uniforms.weaponPower.value.set(
+      1 / optic.near,
+      8 * (1 / optic.far - 1 / optic.near),
+    );
     p[10] = a * 0.125 + 0.875;
     p[14] = b * 0.125;
     try {
@@ -475,7 +611,9 @@ export function cinema(renderer) {
  uniform vec2 sunUV;
  uniform mat4 reprojection,eye;
 
- uniform float shutter,lens,exposureScale,grainScale,scopePower,displayGun,aimFocus;
+ uniform vec4 scopeBell;
+ uniform vec2 weaponPower;
+ uniform float shutter,blurStrength,lens,exposureScale,grainScale,displayGun,aimFocus,recovery;
  vec3 cameraBlur(vec2 p,vec3 base){
    if(shutter<=0.)return base;
    float z=texture2D(depthMap,p).r;
@@ -485,7 +623,17 @@ export function cinema(renderer) {
    vec2 velocity=(prev.xy/prev.w*.5+.5-p)*shutter;
    float size=length(velocity/pixel);
    if(size<1.)return base;
-   velocity*=min(1.,20./size);
+   // The glass leaves the world's depth intact. Its collimated mark
+   // stays on the camera ray, so it must not inherit that motion.
+   // Shorten neighbouring traces too, before they can sample the mark.
+   // Keep a sharp exposure in Subtle, even on a fast flick.
+   float trace=min(size,mix(6.,20.,blurStrength));
+   if(aimFocus>.001){
+      float clearance=length((p-.5)/pixel)-.019/pixel.y;
+      trace=mix(trace,min(trace,.55*max(0.,clearance)),aimFocus);
+      if(trace<1.)return base;
+   }
+   velocity*=trace/size;
    vec3 sum=base;
    float total=1.;
    for(int i=1;i<7;i++){
@@ -498,65 +646,39 @@ export function cinema(renderer) {
       sum+=weight*textureLod(frame,uv,0.).rgb;
       total+=weight;
    }
-   return sum/total;
+   return mix(base,sum/total,smoothstep(1.,3.,trace)*mix(.6,1.,blurStrength));
  }
  ${rayFunctions}
- // Bilateral reconstruction preserves hard silhouettes at half resolution.
  uniform sampler2D airMap;
- vec3 resolveLight(vec2 uv){
-   vec2 dims=vec2(textureSize(airMap,0));
-   vec2 f=uv*dims-.5;
-   vec2 base=floor(f);
-   vec2 t=f-base;
-   float z=min(48.,distanceAt(uv));
-   float weight=0.;vec3 value=vec3(0.);
-   vec2 air=vec2(0.);
-   for(int i=0;i<4;i++){
-     vec2 o=vec2(i%2,i/2);
-     vec4 sampleAir=texture2D(airMap,(base+o+.5)/dims);
-     vec2 kernel=1.-abs(t-o);
-     air+=sampleAir.ra*(kernel.x*kernel.y);
-     float delta=abs(sampleAir.g*48.-z);
-     float w=kernel.x*kernel.y/(1.+12.*delta*delta);
-     value+=sampleAir.rba*w;
-     weight+=w;
-   }
-   vec3 resolved=mix(vec3(0.,1.,0.),value/max(.0001,weight),smoothstep(.0,.018,weight));
-   // Grilles, guy wires and individual mullions may have no corresponding
-   // half-resolution depth sample. A long ray still sees the lit air in
-   // front of them. Preserve its footprint instead of punching black holes
-   // through the shafts. Keep contact shade and close silhouettes bilateral.
-   resolved.xz=mix(resolved.xz,air,smoothstep(9.,19.,z));
-   return resolved;
- }
+ ${bilateralLight}
  void main(){
  // Inverse barrel distortion and lateral colour separation. The optical
  // axis remains fixed under every lens setting.
  vec2 radial=coord*2.-1.;
  float radius=dot(radial,radial*vec2(.67,.33));
  vec2 p=.5+.5*radial*(1.-lens*.155*(1.-radius));
- // The S-12 eyepiece loses resolution and transmits less light towards
- // the edge of its exit pupil. Keep the centre ray exactly unmodified.
  vec2 lensRay=radial*max(vec2(1.),pixel.yx/pixel.xy);
- float rim=0.;
- if(scopePower>.001){
-   rim=scopePower*smoothstep(.19,.81,dot(lensRay,lensRay));
-   p-=.005*radial*rim;
- }
- vec3 base=texture2D(frame,p).rgb;
- if(lens>.001 || rim>.001){
-   vec2 fringe=pixel*(radial*radius*1.65*lens+lensRay*rim*1.52);
-   base.r=texture2D(frame,p+fringe).r;
-   base.b=texture2D(frame,p-fringe).b;
+ float ring=length((p-scopeBell.xy)*vec2(pixel.y/pixel.x,1.))/max(.001,scopeBell.z);
+ float through=scopeBell.w*(1.-smoothstep(.927,1.007,ring));
+ // Lens curvature can minify at the edges. Keep the primary sample
+ // at mip zero and reserve lower mips for intentional defocus.
+ vec3 base=textureLod(frame,p,0.).rgb;
+ if(lens>.001){
+   vec2 fringe=pixel*radial*radius*.85*lens;
+   base.r=textureLod(frame,p+fringe,0.).r;
+   base.b=textureLod(frame,p-fringe,0.).b;
  }
  vec3 scene=cameraBlur(p,base);
- vec3 detail=scene-textureLod(frame,p,1.).rgb;
- scene-=detail*rim*.83;
- // A shorter highlight shoulder keeps close weapon finishes out of the
- // sky exposure range. Preserve the muzzle flash above the diffuse range.
  float depth=texture2D(depthMap,p).r;
  float nearField=1.-step(.126,depth);
- scene*=mix(1.,.72+.28*smoothstep(.42,1.9,scene.g),nearField);
+ // Match the detail band's radius to the source pixel footprint.
+ // The weapon, reticle and samples inside the glass stay native.
+ float recover=recovery*(1.-nearField)*(1.-through);
+ vec3 detail=scene-textureLod(frame,p,1.+.52*recover).rgb;
+
+ // A shorter highlight shoulder keeps close weapon finishes out of the
+ // sky exposure range. Preserve the muzzle flash above the diffuse range.
+ scene*=mix(1.,.72+.28*smoothstep(.42,1.9,scene.g),nearField*(1.-through));
  // Mip-filtered diffusion avoids a sixteen-tap spiral and its star pattern.
 
  vec3 soft=textureLod(frame,p,2.6).rgb;
@@ -578,27 +700,37 @@ export function cinema(renderer) {
  if(aimFocus>.001){
    float delta=abs(focusPower-1./linearDepth(depth));
    float dist=length(lensRay);
-   // Peripheral metal falls out of focus towards the eye. Both the front
-   // post and the aiming point stay crisp, including on a moving target.
-   float edge=smoothstep(.095,.68,dist);
-   float coc=mix(.69*smoothstep(.025,.34,delta)*smoothstep(.06,.64,dist),
-                 .82*edge,nearField)*aimFocus;
-   scene=mix(scene,textureLod(frame,p,1.15+1.12*coc).rgb,coc);
-   detail*=1.-coc;
+   // Undo the view-model depth range and measure focus error in
+   // dioptres. The rear guard is nearer than the blade even when they
+   // overlap on screen. Protect the aiming point from foreground spill.
+   float gunPower=weaponPower.x+weaponPower.y*depth;
+   float close=smoothstep(.88,3.8,gunPower);
+   float guard=smoothstep(.027,.068,dist);
+   float foreground=guard*min(.965,.84*close+.39*smoothstep(.085,.67,dist));
+   float background=.57*smoothstep(.042,.35,delta)*smoothstep(.085,.77,dist);
+   float coc=mix(background,foreground,nearField)*aimFocus*(1.-scopeBell.w);
+   if(coc>.002){
+     float mip=clamp(log2(1./(720.*pixel.y))+1.08+1.94*coc,.6,3.95);
+     vec3 blur=textureLod(frame,p,mip).rgb;
+     scene=mix(scene,blur,coc);
+     detail*=1.-coc;
+   }
  }
- // Reuse the bloom pyramid for a defocused view past the outer bell.
- float peripheral=smoothstep(.72,.925,dot(lensRay,lensRay))*scopePower;
- scene=mix(scene,halo,peripheral);
+ // The bell is close to the eye. Retain the contour, soften the
+ // nearest metal, and let the peripheral world drop out of focus.
+ float peripheral=(scopeBell.w-through)*aimFocus;
+ float haze=peripheral*mix(.94,.48,nearField);
+ scene=mix(scene,mix(soft,halo,.33*(1.-nearField)),haze);
  detail*=1.-peripheral;
- vec3 light=resolveLight(p);
+ vec3 light=resolveLight(airMap,p,min(48.,distanceAt(p)));
  // Separate surface texture from broader panel contours. Limit sharpening
  // by scene luminance to prevent bright outlines next to dark silhouettes.
  vec3 lum=vec3(.2126,.7152,.0722);
  float mid=dot(soft,lum),surface=dot(scene,lum);
  float band=clamp((surface-mid)/(.075+mid+surface),-.33,.36);
  vec3 micro=clamp(detail,-.26*scene,min(.42*scene,vec3(.095)));
- vec3 c=(scene*exp2(.43*band)+micro*.58)*light.y;
- c+=vec3(1.,.62,.255)*light.z+vec3(1.,.675,.363)*light.x;
+ vec3 c=(scene*exp2(.43*band)+micro*(.58+.16*recover))*light.y;
+ c+=airColor(light);
  c+=.11*clamp(soft-.62,vec3(0.),vec3(1.3))+.085*max(halo-.45,vec3(0.));
  float hall=hallWeight(eye[3].xz);
  // Warm bleed around backlit window edges, a cooler distant veil.
@@ -620,7 +752,7 @@ export function cinema(renderer) {
  c*=exp2((.32+.09*hall)*clamp(log2((luma+.044)/(local+.044)),-.98,1.2));
  c=exposeFilm(c,hall,luma);
  c*=1.-lens*.61*smoothstep(.28,1.,radius);
- c*=mix(vec3(1.),vec3(.932,.984,.955),scopePower)*(1.-.33*rim);
+ c*=1.-.29*peripheral*(1.-nearField);
  c=mix(c,vec3(dot(c,vec3(.21,.72,.07))),.09*lens);
  
  gl_FragColor=vec4(c,1.);
@@ -682,63 +814,13 @@ export function cinema(renderer) {
   const previous = new T.Matrix4(),
     inverse = new T.Matrix4();
   let tracking = false;
-  return (
-    world,
-    view,
-    time,
-    high,
-    blur,
-    dt,
-    lens = 0,
-    tuning,
-    hands,
-    optic,
-    scopePower = 0,
-    displayGun = 0,
-    captureOptic,
-    zoom = 0,
-  ) => {
-    view.updateMatrixWorld();
-    inverse.multiplyMatrices(view.matrixWorld, view.projectionMatrixInverse);
-    uniforms.reprojection.value.multiplyMatrices(previous, inverse);
-    uniforms.shutter.value =
-      tracking && dt > 0 ? blur * Math.min(1.5, 1 / (60 * dt)) : 0;
-    previous.multiplyMatrices(view.projectionMatrix, view.matrixWorldInverse);
-    tracking = high && blur > 0;
-    renderer.getDrawingBufferSize(size);
-    uniforms.exposureScale.value = 2 ** (tuning?.ev ?? 0);
-    uniforms.displayGun.value = displayGun;
-    uniforms.aimFocus.value =
-      T.MathUtils.smoothstep(zoom, 0.23, 0.95) * (1 - displayGun);
+  // Reconstruct from the actual camera and first surface of this view.
+  // The wide image and the glass share a position, but have different
+  // projections, depth buffers and sun coordinates.
+  function lightView(view, buffer, pass, grid, resolved, ratio) {
     uniforms.eye.value.copy(view.matrixWorld);
-    if (!high) {
-      if (adapted) {
-        target.setSize(1, 1);
-        air.setSize(1, 1);
-        resolvedAir.setSize(1, 1);
-        adapted = false;
-      }
-      lite.setSize(size.x, size.y);
-      compose(lite, world, view, hands, optic, captureOptic, displayGun);
-      renderer.setRenderTarget(null);
-      renderer.clear();
-      renderer.render(print, camera);
-      return;
-    }
-    if (!adapted) lite.setSize(1, 1);
-    // Both switches coincide with a resize, when the render target is
-    // recreated anyway. Fog weights and metering retain their full precision.
-    const large = size.x * size.y > 2600000;
-    target.samples = large ? largeSamples : coverage;
-    target.texture.type =
-      large && canPack ? T.UnsignedInt101111Type : sceneType;
-    target.texture.format = large && canPack ? T.RGBFormat : T.RGBAFormat;
-    target.setSize(size.x, size.y);
-    uniforms.pixel.value.set(1 / size.x, 1 / size.y);
-    uniforms.lens.value = lens;
-    uniforms.scopePower.value = scopePower;
-    uniforms.grainScale.value = (tuning?.grain ?? 100) / 100;
-    uniforms.clock.value = time;
+    uniforms.depthMap.value = buffer.depthTexture;
+    uniforms.pixel.value.set(1 / buffer.width, 1 / buffer.height);
     view.getWorldDirection(direction);
     projected
       .copy(sunlight)
@@ -763,13 +845,109 @@ export function cinema(renderer) {
         )) *
       (0.205 + 0.795 * T.MathUtils.smoothstep(lintel, -0.65, 1.95));
     uniforms.focal.value = 0.5 / Math.tan(T.MathUtils.degToRad(view.fov / 2));
-    compose(target, world, view, hands, optic, captureOptic, displayGun);
-    air.setSize(Math.ceil(size.x / 2), Math.ceil(size.y / 2));
-    resolvedAir.setSize(air.width, air.height);
-    renderer.setRenderTarget(air);
-    renderer.render(volume, camera);
-    renderer.setRenderTarget(resolvedAir);
+    grid.setSize(Math.ceil(buffer.width * ratio), Math.ceil(buffer.height * ratio));
+    resolved.setSize(grid.width, grid.height);
+    renderer.setRenderTarget(grid);
+    renderer.render(pass, camera);
+    noisy.value = grid.texture;
+    renderer.setRenderTarget(resolved);
     renderer.render(clean, camera);
+    return resolved.texture;
+  }
+  function lightLens(view, buffer) {
+    const ratio = mobileAirScale(buffer.width, buffer.height, 1, true);
+    lensAir ??= air.clone();
+    resolvedLens ??= resolvedAir.clone();
+    return lightView(view, buffer, mobileLighting().volume, lensAir, resolvedLens, ratio);
+  }
+  const draw = (
+    world,
+    view,
+    time,
+    high,
+    blur,
+    dt,
+    lens = 0,
+    tuning,
+    hands,
+    optic,
+    scope,
+    displayGun = 0,
+    zoom = 0,
+    cull,
+    scale = 1,
+  ) => {
+    view.updateMatrixWorld();
+    inverse.multiplyMatrices(view.matrixWorld, view.projectionMatrixInverse);
+    uniforms.reprojection.value.multiplyMatrices(previous, inverse);
+    // Use the setting before frame-rate compensation for the trail cap.
+    uniforms.blurStrength.value = T.MathUtils.smoothstep(blur, 0.4, 0.85);
+    uniforms.shutter.value =
+      tracking && dt > 0 ? blur * Math.min(1.5, 1 / (60 * dt)) : 0;
+    previous.multiplyMatrices(view.projectionMatrix, view.matrixWorldInverse);
+    tracking = high && blur > 0;
+    renderer.getDrawingBufferSize(size);
+    uniforms.exposureScale.value = 2 ** (tuning?.ev ?? 0);
+    uniforms.displayGun.value = displayGun;
+    uniforms.aimFocus.value =
+      T.MathUtils.smoothstep(zoom, 0.23, 0.95) * (1 - displayGun);
+    uniforms.clock.value = time;
+    if (!high) {
+      if (adapted) {
+        target.setSize(1, 1);
+        periphery.setSize(1, 1);
+        air.setSize(1, 1);
+        resolvedAir.setSize(1, 1);
+        adapted = false;
+      }
+      const buffer = world.userData.mobile ? mobile : lite;
+      const light = world.userData.mobileLight ? mobileLighting() : null;
+      (buffer === mobile ? lite : mobile).setSize(1, 1);
+      if (buffer === mobile) sampleDepth(mobile, !!light);
+      ink.uniforms.image.value = buffer.texture;
+      ink.uniforms.edgeAA.value = buffer === mobile;
+      buffer.setSize(size.x, size.y);
+      if (dt >= .075) history.reset();
+      compose(buffer, world, view, hands, optic, scope, high, cull, scale);
+      if (light) {
+        const ratio = mobileAirScale(size.x, size.y, scale);
+        lightView(view, buffer, light.volume, air, resolvedAir, ratio);
+      } else {
+        uniforms.eye.value.copy(view.matrixWorld);
+        air.setSize(1, 1);
+        resolvedAir.setSize(1, 1);
+      }
+      renderer.setRenderTarget(null);
+      renderer.clear();
+      renderer.render(light?.print ?? print, camera);
+      return;
+    }
+    if (!adapted) {
+      lite.setSize(1,1);
+      mobile.setSize(1,1);
+    }
+    // Both switches coincide with a resize, when the render target is
+    // recreated anyway. Fog weights and metering retain their full precision.
+    const large = size.x * size.y >= 1800000;
+    target.samples = large ? largeSamples : coverage;
+    target.texture.type =
+      large && canPack ? T.UnsignedInt101111Type : sceneType;
+    target.texture.format = large && canPack ? T.RGBFormat : T.RGBAFormat;
+    target.setSize(size.x, size.y);
+    uniforms.lens.value = lens;
+    if (scope) uniforms.scopeBell.value.copy(scope.bell);
+    else uniforms.scopeBell.value.w = 0;
+    uniforms.grainScale.value = (tuning?.grain ?? 100) / 100;
+    if(dt>=.05) history.reset();
+    compose(target, world, view, hands, optic, scope, high, cull, scale);
+    // Bound the integration grid for mist, shafts and contact shade on
+    // high-DPI displays. The bilateral resolve still follows full-size
+    // depth. Never fall below a third of the world dimensions at 4K.
+    const airScale = Math.min(
+      scale / 2,
+      Math.max(scale / 3, Math.sqrt((960 * 540) / (size.x * size.y))),
+    );
+    lightView(view, target, volume, air, resolvedAir, airScale);
     sinceMeter += Math.min(dt, 0.1);
     if (!adapted || sinceMeter >= period) {
       const previousTexture = meterBuffers[meterIndex].texture;
@@ -791,4 +969,19 @@ export function cinema(renderer) {
     renderer.render(scene, camera);
     return target.texture;
   };
+  // Neither full-screen pass is guaranteed to run in the lobby. Compile
+  // both with the other linear materials so the first zoom or automatic
+  // resolution change doesn't wait synchronously for a shader link.
+  draw.linearPasses = [[expand, camera], [history.scene, camera]];
+  // The phone compositor writes to the display. Compiling it against a
+  // linear render target leaves a second shader link on the first frame.
+  draw.mobilePasses = (lit) => {
+    const light = lit ? mobileLighting() : null;
+    return [
+      ...draw.linearPasses,
+      ...(light ? [[light.volume, camera], [clean, camera]] : []),
+      [light?.print ?? print, camera, null],
+    ];
+  };
+  return draw;
 }

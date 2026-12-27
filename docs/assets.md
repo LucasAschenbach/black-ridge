@@ -4,6 +4,12 @@
 
 Keep the source notices and license files with redistributed assets. The [font license](../public/fonts/OFL.txt) covers the bundled Barlow Condensed fonts.
 
+## Browser variants
+
+The mobile materials in `public/mobile` inherit the credits for their corresponding original paths. Regenerate them from the repository root with `node tools/mobile-assets.mjs` after updating the operator, weapon or environment assets. The script uses ImageMagick 7 and the included Basis transcoder. It writes the variant list to `src/render/mobile-assets.json`. Run `node --test tests/mobile.test.mjs` to compare each GLB's non-image data with the original, including compressed buffer views.
+
+The AAC sound effects in `public/audio/aac` use the same sources and credits as the Ogg clips in `public/audio`. Run `node tools/audio-fallback.mjs` with FFmpeg installed to regenerate them. Web Audio tries the existing Ogg bank first.
+
 ## Black Ridge Vector
 
 The [Vector wordmark](wordmarks/vector.svg) supplies the original ten letterforms for the all-caps display face used in the logo and headlines. [Download the desktop font](wordmarks/BlackRidgeVector.ttf) or use the [WOFF2 webfont](../public/fonts/black-ridge-vector.woff2). The face includes A–Z, numerals and common headline punctuation. Lowercase input maps to capitals.
@@ -17,7 +23,8 @@ The project uses these CC0 environment assets from Poly Haven.
 - [Citrus Orchard Road](https://polyhaven.com/a/citrus_orchard_road_puresky) for the photographed sky, plus [Kloofendal](https://polyhaven.com/a/kloofendal_48d_partly_cloudy) and [Lonely Road Afternoon](https://polyhaven.com/a/lonely_road_afternoon_puresky) for environment lighting
 - [Asphalt 02](https://polyhaven.com/a/asphalt_02)
 - [Concrete Wall 004](https://polyhaven.com/a/concrete_wall_004)
-- [Concrete Road Barrier 02](https://polyhaven.com/a/concrete_road_barrier_02) and [Wooden Crate 01](https://polyhaven.com/a/wooden_crate_01), with simplified triangle indices for repeated instances
+- [Concrete Road Barrier 02](https://polyhaven.com/a/concrete_road_barrier_02) with resident simplified indices, the original 23,822-triangle scan streamed on approach, and 2K WebP color and tangent normal maps. The 1K JPEGs remain as fallbacks. [Rebuild the mesh levels](development.md#site-geometry) after replacement.
+- [Wooden Crate 01](https://polyhaven.com/a/wooden_crate_01) with simplified triangle indices for repeated instances
 - [Barrel 01](https://polyhaven.com/a/Barrel_01) and [Utility Box 01](https://polyhaven.com/a/utility_box_01)
 - [Rusty Metal Sheet](https://polyhaven.com/a/rusty_metal_sheet), [Rusty Metal 03](https://polyhaven.com/a/rusty_metal_03) and [Rough Linen](https://polyhaven.com/a/rough_linen)
 - [Overhead Crane](https://polyhaven.com/a/overhead_crane), [Exterior Aircon Unit](https://polyhaven.com/a/exterior_aircon_unit), [Portable Generator](https://polyhaven.com/a/portable_generator) and [Bermuda Grass](https://polyhaven.com/a/grass_bermuda_01)
@@ -28,9 +35,11 @@ The [forklift by tevy](https://tevy.dev/models/forklift) is CC0. Its compressed 
 
 ### First-person art
 
-The gloved arms, first-person prop, rig and optics are CC BY 4.0 assets via [cktang88/3d-fps](https://github.com/cktang88/3d-fps/tree/417d708ea2f14a925d830226d11884182d119e60). [Credits, source links and modifications](../public/credits.html) are included with the game. The project code license excludes this art. Keep the attribution page with any redistribution. The animation curves, arm solver, camera motion and effects are original to this project.
+The gloved arms, first-person props, rig and holographic sight include CC BY 4.0 assets via [cktang88/3d-fps](https://github.com/cktang88/3d-fps/tree/417d708ea2f14a925d830226d11884182d119e60). [Credits, source links and modifications](../public/credits.html) are included with the game. The project code license excludes this art. Keep the attribution page with any redistribution. The animation curves, arm solver, camera motion and effects are original to this project.
 
 Flint uses the supplied Model 680 with a moving pump, foregrip, bolt, trigger and shell carrier. The Remington supplies the shotgun hand rig. Vale uses the original VSS with a rebuilt eyepiece, moving focus collar and action. Older models remain in the working tree for comparison. Check redistribution rights for community ports before publishing.
+
+The AR–7 and VX–9 use the original `HoloOptic` frame from `public/view/optics.glb`. [Open sights](../src/weapons/open-sights.js) fits the glass. The [combiner shader](../src/world/materials/condensation.js) projects the ring, dot and four ticks through the moving window. The B–6 and both pistols use the iron sights built into their own meshes. [The S–12 eyepiece](../src/weapons/eyepiece.js) uses a second camera inside the curved ocular and an etched reticle. The illumination control sits opposite the support hand so the glove can turn the collar. To update the inventory images, run `node tools/part-sheet.mjs holo reflex`.
 
 [Pack the shotgun](../tools/pack-680.py) from the unpacked source with Python, Assimp and cwebp. [Rebuild the VSS surfaces](../tools/vss-surface.mjs) with Node, FFmpeg and cwebp. Start from the original atlas for each bake. The [capture commands](development.md#weapon-and-character-studies) cover poses, shell feeding, inspection and sight alignment.
 
@@ -48,9 +57,19 @@ The S–12 has four close reports and two independent mountain echoes. Inside, t
 
 ### Character and animation
 
-The two SWAT models by SpatialNeglect share a skeleton based on the DanlyVostok suit. See [actor credits](../public/actor-credits.txt) for licenses and [the Blender import script](../tools/swat/extract.py) and [packer](../tools/swat/pack.py) for conversion instructions. The BAMEN file supplies retargeted clips. Two-link arm and leg solvers place hands on the moving gun and keep the knees facing forward across stances. The lobby uses its own arm poses around the same weapon contacts.
+Rook, Flux, Vale and Flint each have their own body built for this project. A cloth solver drapes the uniforms and a parametric kit builds the vests, pouches, belts, packs and armour. The [operator pipeline](../tools/operators/README.md) regenerates the uniform, balaclava, skin, eyes and gear, bakes the maps and packs the GLB files. Their fabric and gear detail comes from the operator reference sheets in [tools/operators/reference](../tools/operators/reference). Check the rights to those images before publishing.
 
-Both SWAT meshes retain the triangle counts of their source models. The lobby streams 2560-pixel material maps for the selected uniform and refines the jacket using [portrait subdivision](../src/characters/portrait-cloth.js). The match materials stay visible until the detail textures are ready. Switching uniforms or deploying releases the extra textures.
+The heads, helmets, optics, gloves and reshaped boot uppers come from the two SWAT models by SpatialNeglect. The uniforms have their own stitched panels, laces, welts and lugged soles. The visible grips and slides in the holsters come from the equipped pistol models. The skeleton is based on the DanlyVostok suit with longer clavicles and forearms and a shorter neck. See [actor credits](../public/actor-credits.txt) for licenses and [the Blender import script](../tools/swat/extract.py) and [packer](../tools/swat/pack.py) for the source conversion. Keep `swat.glb` and `swat-remastered.glb`. The pipeline reads them.
+
+The BAMEN file supplies the idle and upper body clips. The step cycle in [pose.js](../src/characters/pose.js) places the boots with a heel strike and a roll over the toes, drives the pelvis and rifle from the same beat, steps the feet round when a standing operator turns and tucks the legs in the air. Two-link arm and leg solvers place hands on the moving gun and keep the knees facing forward across stances. The lobby uses its own arm poses around the same weapon contacts. Foot placement uses tread profiles from each packed mesh, including the toe joint and the raised heel of the trailing foot. Each actor swaps its own holster draw range when switching weapons.
+
+A match uses 2048-pixel maps. The lobby streams 4096-pixel maps for the selected operator. The match materials stay visible until the detail textures are ready. Switching operators or deploying releases the extra textures.
+
+The [match renderer](../src/render/actor-detail.js) chooses each operator’s mesh detail from their projected size in the active camera. Looking through Vale’s scope can bring a distant operator back to full detail. The three lighter versions in `actor-detail.bin` reuse the original positions, bone weights, UVs and textures. They also cover carried weapons and attachments. Close views, the lobby, the operator viewer and first-person weapons keep their full geometry.
+
+The game loads the nine active animation clips from `actor-motion.glb`. Keep the complete source library in `actor.glb`. See [match rendering](../tools/operators/README.md#match-rendering) to rebuild both derivative files.
+
+Flux uses the gray jacket, goggles and crossed harness in the lobby and matches. The [operator viewer](../tools/operators/view.html) also loads the original navy outfit from `tools/operators/variants`. Both versions share Flux’s face and loadout. The viewer includes kneeling, reload and sidearm studies and a horizontal shotgun pump to match the supplied poses. Run the [fit checks](../tools/operators/README.md#close-up-checks) after changing character geometry, contacts or weapon placement.
 
 ### Afternoon lighting and industrial scenery
 

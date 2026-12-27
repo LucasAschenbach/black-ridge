@@ -1,4 +1,19 @@
 import * as T from "three";
+import { detailHeight } from "./mesh-levels.js";
+import { instanceLevels } from "./site-detail.js";
+
+// A world draw owns its selection. In particular the narrow lens must never
+// inherit the wide view's instance buffers (or overwrite them for that view).
+// Shadow baking, impacts and the next camera always see the source geometry.
+export function renderView(renderer, world, camera, cull, pass = 0) {
+  const target = renderer.getRenderTarget();
+  try {
+    cull?.begin(camera, pass, detailHeight(renderer, target));
+    renderer.render(world, camera);
+  } finally {
+    cull?.end();
+  }
+}
 
 // Cull stationary packets hidden behind a solid wall or shipping container.
 // Each opaque face defines four planes through the eye and a near limit.
@@ -6,6 +21,21 @@ import * as T from "three";
 // Using full boxes keeps doors, gaps and sight lines around corners intact.
 export function sectorVisibility(frustum, solids) {
   const active = [];
+  let focal = 0,
+    eye;
+  function pixels(box, size) {
+    if (!focal) return Infinity;
+    // Closest point of the box along the optical axis. The cropped water
+    // camera and the magnifier both have their own projection and height.
+    const { min: a, max: b } = box;
+    const depth = -(
+      eye[14] +
+      eye[2] * (eye[2] > 0 ? b.x : a.x) +
+      eye[6] * (eye[6] > 0 ? b.y : a.y) +
+      eye[10] * (eye[10] > 0 ? b.z : a.z)
+    );
+    return depth <= 0 ? Infinity : (size * focal) / depth;
+  }
   let count = 0,
     x = 0,
     y = 0,
@@ -25,8 +55,13 @@ export function sectorVisibility(frustum, solids) {
     plane.lower = (bottom + 0.016 - y) / depth;
     plane.upper = (top - 0.028 - y) / depth;
   }
-  function prepare(camera) {
+  function prepare(camera, height) {
     count = 0;
+    focal =
+      camera.isPerspectiveCamera && height
+        ? height * camera.projectionMatrix.elements[5] * 0.5
+        : 0;
+    eye = camera.matrixWorldInverse.elements;
     if (!camera.isPerspectiveCamera || camera.near > 0.29) return;
     const e = camera.matrixWorld.elements;
     x = e[12];
@@ -64,7 +99,7 @@ export function sectorVisibility(frustum, solids) {
     }
     return true;
   }
-  return { prepare, intersectsBox };
+  return { prepare, intersectsBox, pixels };
 }
 
 // Co-locate triangles in memory, even when the source meshes were packed by
@@ -217,6 +252,7 @@ export function spatialInstances(mesh) {
   const matrix = mesh.instanceMatrix,
     color = mesh.instanceColor;
   const capacity = mesh.count;
+  const chips = mesh.userData.chipDetail;
   const cells = new Map(),
     ordered = [],
     byID = new Uint16Array(capacity);
@@ -224,6 +260,8 @@ export function spatialInstances(mesh) {
   // disappear behind one container, even when its neighbours remain visible.
   // Only group the dense scatter (gravel and screed) into larger cells.
   if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
+  const size = mesh.geometry.boundingBox.getSize(new T.Vector3());
+  const span = Math.max(size.x, size.y, size.z);
   const transform = new T.Matrix4(),
     center = new T.Vector3(),
     box = new T.Box3();
@@ -235,8 +273,15 @@ export function spatialInstances(mesh) {
       .applyMatrix4(transform)
       .expandByScalar(0.012);
     box.getCenter(center);
-    const key = capacity < 128 ? i : tile(center.x, center.z);
+    const diameter = span * transform.getMaxScaleOnAxis();
+    const key = chips
+      ? tile(center.x * 2, center.z * 2) * 16 +
+        Math.min(15, Math.max(0, Math.ceil(Math.log2(diameter * 128) * 2)))
+      : capacity < 128
+        ? i
+        : tile(center.x, center.z);
     const group = cluster(key, cells, ordered);
+    group.diameter = Math.max(group.diameter ?? 0, diameter);
     byID[i] = group.id;
     group.count++;
     group.bounds.union(box);
@@ -261,9 +306,14 @@ export function spatialInstances(mesh) {
         3 * (cell.start + cell.count),
       );
   }
+  let detail = chips && instanceLevels(mesh, ranges);
   let live = false;
   return {
+    install(table) {
+      if (!chips && table) detail = instanceLevels(mesh, ranges, table);
+    },
     select(frustum, pass) {
+      if (detail) return detail.select(frustum, pass);
       if (!mesh.visible) return;
       live = true;
       const data = (streams[pass] ??= {
@@ -296,6 +346,7 @@ export function spatialInstances(mesh) {
       mesh.visible = count > 0;
     },
     restore() {
+      if (detail) return detail.restore();
       if (!live) return;
       mesh.instanceMatrix = matrix;
       if (color) mesh.instanceColor = color;

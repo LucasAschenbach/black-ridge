@@ -1,4 +1,4 @@
-#inGame.fitting :is(#cross, #focusDot, #action) {
+#inGame.fitting :is(#cross, #action) {
   visibility: hidden;
 }
 #fieldKit {

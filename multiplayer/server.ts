@@ -2,6 +2,7 @@ import { MatchCapture } from "../recording/server.js";
 import { Room, Server, type Client } from "@colyseus/core";
 import { WebSocketTransport } from "@colyseus/ws-transport";
 import { createServer } from "node:http";
+import { existsSync, readFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { networkInterfaces } from "node:os";
 import sirv from "sirv";
@@ -386,6 +387,9 @@ const lan = process.argv.includes("--lan");
 const cloud = process.argv.includes("--cloud");
 const origin = process.env.GAME_ORIGIN;
 if (cloud && !origin) throw Error("Set GAME_ORIGIN to the frontend origin");
+const revisions = !cloud && existsSync("dist/.revisions.json")
+  ? JSON.parse(readFileSync("dist/.revisions.json", "utf8"))
+  : {};
 const http = createServer(
   cloud
     ? (req, res) => {
@@ -394,7 +398,20 @@ const http = createServer(
         });
         res.end(req.url === "/health" ? "ok" : "");
       }
-    : sirv("dist", { etag: true }),
+    : sirv("dist", {
+        etag: true,
+        gzip: true,
+        setHeaders(res, path) {
+          // Revalidate the entry point even for room links. Only cache
+          // immutable Vite bundles or exact versions of known public files.
+          const revision = revisions[path];
+          const versioned = revision
+            ? res.req.url === path + "?rev=" + revision
+            : /^\/assets\/[^/]+-[\w-]{8}\.[a-z0-9]+$/i.test(path);
+          res.setHeader("Cache-Control", versioned
+            ? "public, max-age=31536000, immutable" : "no-cache");
+        },
+      }),
 );
 const server = new Server({
   transport: new WebSocketTransport({

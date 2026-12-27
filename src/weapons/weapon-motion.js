@@ -1,6 +1,6 @@
 // All performances share the same simulation reload interval. The keys are
 // contacts in normalized time, then screen translation (xyz) and cant (xyz).
-import { MathUtils, Ray, Box3, Vector3 } from "three";
+import { Euler, Quaternion, MathUtils, Ray, Box3, Vector3 } from "three";
 import { shellClock, shellContact, shellPhase } from "../game/combat.js";
 const { clamp, smoothstep: ease } = MathUtils;
 
@@ -14,28 +14,161 @@ export const worldScale = {
   onyx: 0.56,
 };
 
+// Spent brass leaves the weapon at the port, then travels independently
+// of the view. Keep the trajectory in metres, including inherited player
+// velocity. Project into the short first-person camera only when drawing.
+export function caseFlight(debris, prototype, kit, port, pivot) {
+  const scale = worldScale[kit.art];
+  const pump = kit.art === "shotgun";
+  const duration = 0.42;
+  const pool = Array.from(
+    { length: Math.ceil(duration / kit.interval) + 1 },
+    () => {
+      const object = prototype.clone();
+      if (pump) object.scale.setScalar(0.78);
+      object.visible = false;
+      debris.add(object);
+      return {
+        object,
+        start: new Vector3(),
+        velocity: new Vector3(),
+        turn: new Quaternion(),
+        age: 0,
+        spin: 0,
+      };
+    },
+  );
+  const direction = new Quaternion(),
+    inverse = new Quaternion();
+  const orientation = new Euler(0, 0, 0, "YXZ");
+  const spin = new Euler();
+  let cursor = 0;
+  return {
+    reset() {
+      for (const p of pool) p.object.visible = false;
+    },
+    update(dt, yaw, pitch, motion, sinceEject) {
+      direction.setFromEuler(orientation.set(pitch, yaw, 0));
+      inverse.copy(direction).invert();
+      if (sinceEject >= 0) {
+        const p = pool[cursor++ % pool.length];
+        p.object.visible = true;
+        p.age = sinceEject - dt;
+        p.spin = 0.8 + Math.random() * 0.43;
+        p.turn.multiplyQuaternions(direction, pivot.quaternion);
+        port
+          .getWorldPosition(p.start)
+          .applyQuaternion(direction)
+          .multiplyScalar(scale)
+          .add(motion.body)
+          .addScaledVector(motion.velocity, -sinceEject);
+        p.velocity
+          .set(
+            (pump ? 1.54 : 2) + Math.random() * 0.91,
+            0.91 + Math.random() * 0.75,
+            0.47 + Math.random() * 0.41,
+          )
+          .applyQuaternion(p.turn)
+          .multiplyScalar(scale)
+          .add(motion.velocity);
+      }
+      for (const p of pool) {
+        const o = p.object;
+        if (!o.visible) continue;
+        const t = (p.age += dt);
+        o.position
+          .copy(p.start)
+          .addScaledVector(p.velocity, t)
+          .sub(motion.body);
+        o.position.y -= 4.905 * t * t;
+        o.position.applyQuaternion(inverse).multiplyScalar(1 / scale);
+        // Retire cases before the near plane can slice them.
+        if (t > duration || o.position.z > -0.092) {
+          o.visible = false;
+          continue;
+        }
+        const phase = t * p.spin;
+        o.quaternion
+          .setFromEuler(
+            spin.set(-Math.PI / 2 + phase * 16, phase * 7, phase * 28),
+          )
+          .premultiply(p.turn)
+          .premultiply(inverse);
+      }
+    },
+  };
+}
+
 // The front objective, tube shoulder and ocular live on this bore line.
 // The support hand and dial must follow the same rotation on both rigs.
 export const opticY = 0.1846;
 export const focusRotation = -0.82;
 
+// The combat focus curve is exponential. Its first step can otherwise move
+// the whole stock halfway across the screen in a single 30 Hz frame. Limit
+// travel in model space without delaying the input or changing shot spread.
+export function sightTravel(previous, target, dt, kit) {
+  if (previous == null || dt > 0.15) return target;
+  if (dt <= 0) return previous;
+  const speed = kit.scoped
+    ? 6.35
+    : kit.sidearm
+      ? 10.6
+      : kit.art === "mp5a5"
+        ? 9.85
+        : kit.art === "shotgun"
+          ? 7.7
+          : 8.55;
+  return previous + clamp(target - previous, -speed * dt, speed * dt);
+}
+
+// Exact underdamped response for a constant turn rate over this frame.
+// A short follow-through on release keeps the stock from sticking to
+// the camera. The two axes settle independently without numerical drift.
+function shoulderSpring(decay, frequency) {
+  let offset = 0,
+    speed = 0;
+  return {
+    get value() {
+      return offset;
+    },
+    clear() {
+      offset = speed = 0;
+    },
+    follow(goal, dt) {
+      const damp = Math.exp(-decay * dt);
+      const c = damp * Math.cos(frequency * dt);
+      const s = (damp * Math.sin(frequency * dt)) / frequency;
+      const x = offset - goal;
+      offset = goal + c * x + s * (speed + decay * x);
+      speed =
+        c * speed -
+        s * (decay * speed + (decay * decay + frequency * frequency) * x);
+    },
+  };
+}
+
 // Measure camera velocity after mouse / stick sensitivity, before camera
 // recoil. The shoulder resists the turn in both planes while the hands
 // roll the rifle into it. No simulation or projectile direction is changed.
 export function sightInertia() {
-  let heading, elevation, bank, lagX, lagY;
+  let heading, elevation, bank;
+  const lagX = shoulderSpring(26, 29),
+    lagY = shoulderSpring(29, 32);
   function reset() {
     heading = elevation = undefined;
-    bank = lagX = lagY = 0;
+    bank = 0;
+    lagX.clear();
+    lagY.clear();
   }
   reset();
   return {
     reset,
     get yaw() {
-      return lagX;
+      return lagX.value;
     },
     get pitch() {
-      return lagY;
+      return lagY.value;
     },
     update(dt, yaw, pitch, zoom) {
       if (dt <= 0) return bank;
@@ -49,23 +182,15 @@ export function sightInertia() {
         dt > 0.15 ||
         zoom <= 0.04
       ) {
-        bank = lagX = lagY = 0;
+        bank = 0;
+        lagX.clear();
+        lagY.clear();
         return 0;
       }
       const pull = ease(zoom, 0.04, 0.83);
       const rate = (dy * 0.18 - dx) / dt;
-      lagX = MathUtils.damp(
-        lagX,
-        -0.024 * pull * Math.tanh((0.92 * dx) / dt),
-        20,
-        dt,
-      );
-      lagY = MathUtils.damp(
-        lagY,
-        -0.021 * pull * Math.tanh((1.05 * dy) / dt),
-        22,
-        dt,
-      );
+      lagX.follow(-0.024 * pull * Math.tanh((0.92 * dx) / dt), dt);
+      lagY.follow(-0.021 * pull * Math.tanh((1.05 * dy) / dt), dt);
       const target = 0.083 * Math.tanh(rate * 0.8);
       bank = MathUtils.damp(
         bank,
@@ -455,9 +580,9 @@ export function feedRim(out, feed) {
   out.z += 0.0784 * Math.cos(angle);
   return angle;
 }
-export function seatShell(round, feed) {
+export function seatShell(round, feed, carry = false) {
   round.visible = feed > 0.045 && feed < shellClock.seat;
-  if (!round.visible) return;
+  if (!round.visible && !carry) return;
   const a = shellCentre(round.position, feed);
   round.rotation.set(-Math.PI / 2 + a, 0, 0);
 }
@@ -797,17 +922,27 @@ export function performanceFor(kit, cue) {
 
 // Test the bore against nearby collision volumes, without traversing or
 // raycasting the render scene. This affects the pose only.
-const bore = new Ray(), volume = new Box3(), contact = new Vector3();
+const bore = new Ray(),
+  volume = new Box3(),
+  contact = new Vector3();
 export function wallRaise(blocks, eye, yaw, pitch, kit) {
-  const reach = (kit.sidearm ? 0.67 : kit.art === "vss" ? 1.19 : 1.02);
+  const reach = kit.sidearm ? 0.67 : kit.art === "vss" ? 1.19 : 1.02;
   bore.origin.copy(eye);
   bore.origin.y -= 0.12;
-  bore.direction.set(-Math.sin(yaw)*Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw)*Math.cos(pitch));
+  bore.direction.set(
+    -Math.sin(yaw) * Math.cos(pitch),
+    Math.sin(pitch),
+    -Math.cos(yaw) * Math.cos(pitch),
+  );
   let distance = reach;
   for (const b of blocks) {
-    if (Math.abs(b.x-eye.x) > b.w+distance || Math.abs(b.z-eye.z) > b.d+distance) continue;
-    volume.min.set(b.x-b.w, b.minY ?? 0, b.z-b.d);
-    volume.max.set(b.x+b.w, b.h, b.z+b.d);
+    if (
+      Math.abs(b.x - eye.x) > b.w + distance ||
+      Math.abs(b.z - eye.z) > b.d + distance
+    )
+      continue;
+    volume.min.set(b.x - b.w, b.minY ?? 0, b.z - b.d);
+    volume.max.set(b.x + b.w, b.h, b.z + b.d);
     if (bore.intersectBox(volume, contact))
       distance = Math.min(distance, bore.origin.distanceTo(contact));
   }

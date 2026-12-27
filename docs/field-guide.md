@@ -27,6 +27,8 @@ Press reload again or switch weapons to stop. If you have a shell loaded, you ca
 
 Press **B** or **D-pad up** for the **Field kit**. Choose a part by clicking its picture or cycle the muzzle, rail and optic with **1**, **2** and **3**. On a controller, move up or down to switch slots and left or right to try parts. Use **R** or **Y** to restore the current weapon's stock parts. **B** on the keyboard or **A** on the controller brings the gun back up. You can keep moving with **WASD** or the left stick. Take cover before making changes. Both the match clock and the bots stay active. Pistols have their own rail choices, including a ballast and a laser.
 
+Through Vale’s S–12 the center is magnified while the yard stays visible around the eyepiece. A dark crescent moves across the lens when you turn quickly. The clear field returns as the rifle settles. With iron sights, watch the front bead as the rear sight catches up. With a reflex or holographic sight, the dot is visible only through the glass.
+
 Press **I** or **D-pad down** to inspect your weapon. Vale turns the scope collar, Flint checks the foregrip and Onyx has a short slide check. When you stand still, a longer inspection alternates with a quick grip or magazine check. Automatic checks stop when an opponent comes into view. Moving, aiming, firing, reloading or taking a hit interrupts any check. These gestures cost no ammunition and add no delay to firing.
 
 ## Sound and camera
@@ -42,6 +44,12 @@ Footsteps vary with pace and the road wetness sampled at contact. The raised Fre
 ## Preferences and map
 
 The Settings menu saves mouse sensitivity, aim sensitivity, vertical field of view, volume and graphics preferences locally. Each elimination restores half a magazine to reserves. Health recovers after four seconds without damage.
+
+To reduce heat while keeping the same picture detail, choose **Settings → Graphics → Frame limit → 30 FPS**. The game still processes inputs on every browser frame. Motion looks less smooth and a new input can take longer to appear. The default limit is 60 FPS on desktop and 30 FPS on phones. **Display refresh** follows the screen on faster displays.
+
+**Mobile → Auto** limits the output to 1280 pixels on the long edge and 600 on the short edge. When frames repeatedly run late, it can reduce the world resolution independently of the weapon, scope and HUD. Mobile also works on laptops. Reload once after changing to or from Mobile to switch the texture pack and shadow atlas. [Touch controls](../README.md#phone) stay aligned with the map and ammo counter, so the two visor effects are unavailable on phones.
+
+For maximum clarity at the displayed size, use **High → Auto**. On a high-density screen, **Native** can raise that size further, up to the 4K pixel budget. If turns feel slow, try **High → Adaptive**. It can reduce world resolution while keeping your weapon, scope and HUD sharp. Choose **Motion blur → Off** for crisp camera turns.
 
 High graphics adds contact shadows, reflections on wet surfaces, light shafts, bloom and film grain. When aiming, the sight and centre of the target stay sharp while nearby metal and the edge of the view soften. Opening the Field kit shifts focus onto the weapon. Balanced and Performance skip this depth-of-field effect. Personal best scores are saved for completed missions in the current browser.
 

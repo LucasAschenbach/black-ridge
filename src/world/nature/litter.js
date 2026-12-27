@@ -178,6 +178,7 @@ export function litter(world) {
   );
   function instances(geo, mat, rows, name) {
     const mesh = new T.InstancedMesh(geo, mat, rows.length);
+    if (geo === chip) mesh.userData.chipDetail = true;
     const obj = new T.Object3D();
     rows.forEach(([x, y, z, w, h, d, a, tint], i) => {
       obj.position.set(x, y, z);

@@ -1,4 +1,5 @@
 import * as T from "three";
+import { assetURL } from "../asset-url.js";
 
 // Static incident radiance at the two hall centres, the Dispatch window
 // and the loading apron. Keep the order identical to CubeCamera's six views.
@@ -89,8 +90,47 @@ export function unpackProbe(layout, pixels) {
   return cube;
 }
 
-async function loadStation(name, size) {
-  const res = await fetch("/ridge/light-" + name + ".webp");
+// Three's PMREM for the 2048px panorama ends at 8x8, where the roughest
+// radiance lobe lives. Expose the *base* as level zero in each face too.
+export const skySize = 512,
+  skyLevels = 7;
+export function unpackSky(layout, pixels) {
+  const linear = Uint16Array.from({ length: 256 }, (_, i) =>
+    T.DataUtils.toHalfFloat((2 ** ((i * stops) / 255) - 1) / factor),
+  );
+  const faces = Array.from({ length: 6 }, (_, index) => ({
+    width: skySize,
+    height: skySize,
+    mipmaps: layout.layers.slice(0, skyLevels).map(({ size, faces }) => {
+      const [x, y] = faces[index];
+      const data = new Uint16Array(size * size * 4);
+      let cursor = 0;
+      for (let row = y; row < y + size; row++) {
+        let at = 4 * (row * layout.width + x);
+        for (let col = 0; col < size; col++, at += 4) {
+          data[cursor++] = linear[pixels[at]];
+          data[cursor++] = linear[pixels[at + 1]];
+          data[cursor++] = linear[pixels[at + 2]];
+          data[cursor++] = 0x3c00;
+        }
+      }
+      return { data, width: size, height: size };
+    }),
+  }));
+  // Three supports uncompressed RGBA in this per-face mip container.
+  const sky = new T.CompressedCubeTexture(faces, T.RGBAFormat, T.HalfFloatType);
+  sky.isPMREMTexture = true;
+  sky.colorSpace = T.LinearSRGBColorSpace;
+  sky.minFilter = T.LinearMipmapLinearFilter;
+  sky.generateMipmaps = false;
+  sky.needsUpdate = true;
+  return sky;
+}
+
+export const loadSky = () => loadStation("sky", skySize, unpackSky);
+
+async function loadStation(name, size, unpack = unpackProbe) {
+  const res = await fetch(assetURL("/ridge/light-" + name + ".webp"));
   if (!res.ok) throw new Error("Missing reflection data");
   const bitmap = await createImageBitmap(await res.blob(), {
     colorSpaceConversion: "none",
@@ -106,10 +146,7 @@ async function loadStation(name, size) {
     // Force a CPU canvas. No expensive readback from a second GPU context.
     const ctx = canvas.getContext("2d", { willReadFrequently: true });
     ctx.drawImage(bitmap, 0, 0);
-    const cube = unpackProbe(
-      layout,
-      ctx.getImageData(0, 0, width, height).data,
-    );
+    const cube = unpack(layout, ctx.getImageData(0, 0, width, height).data);
     cube.name = name;
     return cube;
   } finally {

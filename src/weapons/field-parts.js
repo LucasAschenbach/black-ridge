@@ -2,6 +2,7 @@ import * as T from "three";
 import { details, gunmetal } from "./weapon-detail.js";
 import { opticY, worldScale } from "./weapon-motion.js";
 import { choices, stationChoice } from "../game/attachments.js";
+import { factoryHolo, windowPath } from "./open-sights.js";
 import { combiner } from "../world/materials/condensation.js";
 
 // Contact points measured in the equipped gun mesh, relative to its muzzle
@@ -13,6 +14,7 @@ const mounts = {
     muzzle: [0.74, 0.86, 0.013],
     rail: [0.0361, -0.352, 0.89],
     sight: [0.284, 0.068],
+    holo: [0.312, 0.174, -0.51],
     foot: [0.1879, 0.053, 0.129],
     length: 1.778,
   },
@@ -21,6 +23,7 @@ const mounts = {
     muzzle: [0.72, 0.72, 0.018],
     rail: [0.0418, -0.531, 0.72],
     sight: [0.316, -0.082],
+    holo: [0.312, 0.174, -0.585],
     foot: [0.2286, 0.048, 0.109],
     length: 1.36,
   },
@@ -39,7 +42,7 @@ const mounts = {
     railTube: 0.0262,
     sight: [0.277, 0.153],
     foot: [0.1889, 0.054, 0.135],
-    irons: [0.235, 0.343],
+    irons: [0.235, 0.343, -0.842],
     length: 2.375,
   },
   kestrel: {
@@ -48,7 +51,7 @@ const mounts = {
     rail: [0.0462, -0.111, 1],
     sight: [0.177, 0.087],
     foot: [0.1305, 0.039, 0.065],
-    irons: [0.14, 0.141],
+    irons: [0.14, 0.141, -0.169],
     length: 0.392,
   },
   onyx: {
@@ -57,13 +60,17 @@ const mounts = {
     rail: [0.0508, -0.092, 0.93],
     sight: [0.174, 0.083],
     foot: [0.128, 0.035, 0.064],
-    irons: [0.135, 0.13],
+    irons: [0.135, 0.13, -0.198],
     length: 0.432,
   },
 };
 const crownSeat = 0.022;
 const muzzleTip = { brake: -0.124, bore: -0.243 };
 const parts = new Map();
+// The machined mounting plate, collar or shoe depends on the receiver.
+// Keep one template per combination, including factory sights on other
+// players. A weapon swap can then reuse the existing GPU buffers.
+const mountedParts = new Map();
 const pi = Math.PI;
 function sleeve(layer, path, start = 0, sweep = 2 * pi) {
   const outline = path.map(([r, z]) => new T.Vector2(r, z));
@@ -279,19 +286,8 @@ function optic(type, shell, steel, recess, paint, glass) {
   if (type === "reflex") {
     shell.box(0, -0.046, 0, 0.091, 0.022, 0.135, 0.004);
     // Single bevelled window. No opaque plane across the aiming axis.
-    const path = (w, b, t, r) => {
-      const p = new T.Shape();
-      p.moveTo(-w, b);
-      p.lineTo(w, b);
-      p.lineTo(w, t - r);
-      p.quadraticCurveTo(w, t, w - r, t);
-      p.lineTo(-w + r, t);
-      p.quadraticCurveTo(-w, t, -w, t - r);
-      p.closePath();
-      return p;
-    };
-    const shape = path(0.05, -0.042, 0.046, 0.023);
-    shape.holes.push(path(0.043, -0.035, 0.039, 0.019));
+    const shape = windowPath(0.05, -0.044, 0.044, 0.023);
+    shape.holes.push(windowPath(0.043, -0.037, 0.037, 0.019));
     shell.add(
       new T.ExtrudeGeometry(shape, {
         depth: 0.023,
@@ -306,7 +302,7 @@ function optic(type, shell, steel, recess, paint, glass) {
       0.08,
     );
     glass.add(
-      new T.ShapeGeometry(path(0.044, -0.035, 0.04, 0.019)),
+      new T.ShapeGeometry(windowPath(0.044, -0.038, 0.038, 0.019)),
       0,
       0,
       -0.046,
@@ -505,8 +501,8 @@ function mountSight(part, kit, sight, [contact, width, length]) {
   shoe.finish();
 }
 
-export function mountParts(kit, gun, holo, pupil, focus) {
-  const { bore, muzzle, rail, railTube, sight, foot, irons, length } =
+export function mountParts(kit, gun, optic, focus) {
+  const { bore, muzzle, rail, railTube, sight, foot, irons, holo, length } =
     mounts[kit.art];
   const flash = gun.getObjectByName("MuzzleSocket");
   const slide = kit.sidearm && gun.getObjectByName("ChargingHandle");
@@ -519,113 +515,80 @@ export function mountParts(kit, gun, holo, pupil, focus) {
   const equipment = new Map(),
     current = [];
   let active = -1;
-  let reticle;
   const slideOffset = () => (slide ? slide.position.z - slideHome.z : 0);
   function fit(slot, choice) {
     const type = choices(kit, slot)[choice].icon;
     if (equipment.has(type)) return equipment.get(type);
-    const part = partModel(type);
-    part.position.copy(anchors[slot]);
-    if (slot === 0) mountMuzzle(part, muzzle);
-    if (slot === 1) mountRail(part, kit.art, rail[2], railTube);
-    if (slot === 2 && !kit.scoped) {
-      if (slide) part.position.sub(slideHome);
-      mountSight(part, kit, sight[0], foot);
-      if (holo) {
-        const emitter = new T.MeshBasicMaterial({
-          color: new T.Color().setRGB(4, 0.044, 0.008),
-          transparent: true,
-          depthWrite: false,
-        });
-        const led = new T.Group();
-        led.name = "LED";
-        led.position.z = choice === 2 ? 0.128 : 0.009;
-        led.add(
-          new T.Mesh(new T.CircleGeometry(0.0013 / part.scale.y, 20), emitter),
-        );
-        if (choice === 2) {
-          const track = new T.Mesh(
-            new T.RingGeometry(0.0057, 0.0064, 48, 1, 0.23, pi - 0.46),
-            emitter,
-          );
-          led.add(track);
-          for (let i = 0; i < 3; i++) {
-            const dash = new T.Mesh(
-              new T.PlaneGeometry(0.004 - i * 0.0009, 0.00045),
-              emitter,
-            );
-            dash.position.y = -0.004 - i * 0.0024;
-            led.add(dash);
-          }
-        }
-        part.add(led);
-      }
+    const factory = type === "holo";
+    const key = factory ? type : kit.art + "/" + type;
+    if (!mountedParts.has(key)) {
+      const model = factory ? factoryHolo(optic) : partModel(type);
+      if (factory) model.position.set(0, holo[0], holo[1]);
+      else model.position.copy(anchors[slot]);
+      if (slot === 0) mountMuzzle(model, muzzle);
+      if (slot === 1) mountRail(model, kit.art, rail[2], railTube);
+      if (slot === 2 && !factory && !kit.scoped)
+        mountSight(model, kit, sight[0], foot);
+      mountedParts.set(key, model);
     }
+    // Slide position, visibility, layers and the live glass belong to
+    // this gun. Only the underlying hardware is shared.
+    const part = mountedParts.get(key).clone();
+    if (slot === 2 && slide) part.position.sub(slideHome);
     part.traverse((o) => {
       if (!o.isMesh) return;
       o.raycast = () => {};
       o.castShadow = !o.material.transparent;
       o.receiveShadow = o.castShadow;
-      if (pupil) o.material = pupil.material(o.material);
-      else if (focus && slot === 2 && o.name === "Coating")
-        o.material =
-          type === "reflex"
-            ? combiner(focus, 0.044, 0.04)
-            : combiner(focus, 0.041, 0.041, true);
+      if (focus && !kit.scoped && slot === 2 && o.name === "Coating")
+        o.material = factory
+          ? combiner(focus, 0.026, 0.02, type)
+          : type === "reflex"
+            ? combiner(focus, 0.044, 0.038, type)
+            : combiner(focus, 0.041, 0.041, type);
     });
     equipment.set(type, part);
     return part;
   }
   return {
     length,
-    get rearZ() {
-      if (reticle)
-        return (
-          sight[1] + reticle.position.z * current[2].scale.z + slideOffset()
-        );
-      if (kit.scoped) return 0.256;
-      if (irons) return irons[1] + slideOffset();
-      return 0.174 + 0.073 * 1.47;
+    get frontZ() {
+      return (irons || holo)?.[2] ?? 0;
+    },
+    // The factory frames were authored at a different eye relief from
+    // the optional optics. Keep the same spring and recoil on the way in.
+    get drawIn() {
+      if (kit.scoped) return 0.319;
+      const fitted = stationChoice(active, 2);
+      if (kit.sidearm) return fitted ? 0.284 : 0.073;
+      if (irons) return fitted ? 0.338 : 0.128;
+      return fitted ? 0.184 : 0.173;
     },
     get extension() {
       return (anchors[0].z - flash.position.z) * worldScale[kit.art];
     },
     get axis() {
-      return stationChoice(active, 2) && !kit.scoped ? sight[0] : 0;
+      if (kit.scoped || (focus && !stationChoice(active, 2))) return 0;
+      return stationChoice(active, 2) ? sight[0] : (irons || holo)[0];
     },
     set(code = 0) {
       if (code === active) return;
       active = code;
-      if (holo)
-        holo.visible =
-          !kit.scoped &&
-          !kit.sidearm &&
-          kit.art !== "shotgun" &&
-          !stationChoice(code, 2);
       for (let i = 0; i < 3; i++) {
         const variant = stationChoice(code, i);
-        const part = variant ? fit(i, variant) : null;
+        const part =
+          variant || (i === 2 && holo) ? fit(i, variant) : null;
         if (current[i] !== part) {
           current[i]?.removeFromParent();
           if (part) (i === 2 && slide ? slide : gun).add(part);
           current[i] = part;
         }
       }
-      reticle = current[2]?.getObjectByName("LED");
       const installed = current[0];
       flash.position.copy(anchors[0]);
       if (installed)
         flash.position.z =
           installed.position.z + muzzleTip[installed.name] * installed.scale.z;
-    },
-    focus(zoom) {
-      if (!reticle) return;
-      reticle.visible = zoom > 0.49;
-      reticle.children[0].material.opacity = T.MathUtils.smoothstep(
-        zoom,
-        0.49,
-        0.9,
-      );
     },
     project(view, points) {
       // The weapon pass updates these matrices just before drawing the pins.
@@ -636,7 +599,9 @@ export function mountParts(kit, gun, holo, pupil, focus) {
         if (i === 1 && attachment)
           point.y -= (kit.sidearm ? 0.013 : 0.036) * attachment.scale.y;
         if (i === 2 && kit.scoped) point.z += attachment ? -0.043 : 0.24;
-        if (i === 2 && !attachment && irons) point.set(0, ...irons);
+        if (i === 2 && !attachment && irons) point.set(0, irons[0], irons[1]);
+        if (i === 2 && attachment?.name === "holo")
+          point.copy(attachment.position);
         if (i === 2) point.z += slideOffset();
         point.applyMatrix4(gun.matrixWorld).project(view);
       }

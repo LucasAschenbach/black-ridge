@@ -1,6 +1,6 @@
 <div align="center">
   <h1><img src="docs/images/black-ridge.svg" width="480" alt="Black Ridge"></h1>
-  <p><strong>4v4 &nbsp; / &nbsp; DESKTOP FPS</strong></p>
+  <p><strong>4v4 &nbsp; / &nbsp; BROWSER FPS</strong></p>
   <p>
     <a href="https://black-ridge-sector-07.floralteal256.chatgpt.site"><strong>Play Black Ridge ↗</strong></a>
     &nbsp; · &nbsp; <a href="#quick-start">Run locally</a>
@@ -14,7 +14,7 @@
 
 The first point opens under the crane. A minute later it moves into Freight Hall. Cross the wet yard with your team or take the long way through West Transfer.
 
-**Black Ridge** is a first-person shooter that runs in a desktop browser. Pick one of four operators, start a solo round against bots or invite up to seven friends to a private match. You’ll need WebGL 2, a keyboard and mouse or a standard controller.
+**Black Ridge** is a first-person shooter for browsers with WebGL 2. Pick one of four operators, start a solo round against bots or invite up to seven friends to a private match. Play with a keyboard and mouse, a standard controller or [touch controls](#phone).
 
 | Freight Hall | Turbine Hall |
 | :---: | :---: |
@@ -27,6 +27,29 @@ The first point opens under the crane. A minute later it moves into Freight Hall
 | **Domination** | Solo with bots or private 4v4 | Capture a flag in three seconds. Each uncontested flag earns a point every three seconds, even after you leave. |
 | **Hardpoint** | Solo with bots or private 4v4 | Hold the rotating zone. Each uncontested second earns a point. |
 | **Free For All** | Solo with bots or 2–8 private players | Compete individually. Reach the kill limit or lead when time runs out. |
+
+<a name="phone"></a>
+## Play on a phone
+
+On a trusted Wi-Fi network, run `npm run lan` on the host after [installing the dependencies](#quick-start). Open the printed **Network lobby** address on the phone and on the host. Keep the host awake and the server running. Press Ctrl+C in the server terminal when finished.
+
+Hold the phone sideways. The game stays in landscape even when the browser is locked upright. Choose an operator and tap **Deploy** while the map loads. Tap again to cancel. On supported phones the first Deploy, Ready or Start match tap requests full screen. To leave or restore it, pause and tap **Full screen**.
+
+On iPhone, open the link in Safari. Tap **… → Share → Add to Home Screen**. Choose **View More** first if needed. Leave **Open as Web App** enabled and tap **Add**. Launch the new icon to play without the Safari toolbar. The game also works in a tab. On other phones, **Settings → Controls → Touch** offers installation when supported.
+
+Use the same address for return visits. The browser can reuse unchanged models, sounds and textures from its cache. The server still needs to be reachable.
+
+Drag on the left to move and push past the ring to sprint. Drag on the right to look. A swipe can start over a button. Tap the crosshair to aim and drag the fire button to track a target while shooting. The app blocks page zoom throughout, including in menus.
+
+| Tap | Action |
+|---|---|
+| Ammo panel | Switch weapons. Hold to inspect. |
+| Minimap | Show the map and scores. Tap again to return. |
+| Crouch | Crouch or slide during a sprint. Hold to go prone. |
+| Briefcase | Fit a muzzle, optic or rail. Tap **Ready** to return. |
+| Pause | Resume, change settings, choose the next operator or leave. |
+
+Phones start at **Mobile · Auto · 30 FPS** with volumetric light on. To reduce graphics load while keeping the same resolution, switch off **Settings → Game → Graphics → Volumetric light**. For more headroom try 540p or 360p. **Settings → Controls → Touch** adjusts look speed, aim speed and button opacity. Motion aiming and replay recording are unavailable on the local HTTP link. Both can run on a supported HTTPS deployment. See the [mobile test notes](docs/mobile.md).
 
 <a name="private-matches"></a>
 <h2><img src="docs/images/private-matches.svg" height="20" alt="Private matches"></h2>

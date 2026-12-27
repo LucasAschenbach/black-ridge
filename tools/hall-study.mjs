@@ -57,6 +57,8 @@ window.soup=(full)=>{
    return mean;
  }
  const points=[],v=new V(),a=new V(),b=new V(),c=new V(),mat=new T.Matrix4(),local=new T.Matrix4();
+ const transfer=${!!process.env.WORKLIGHT};
+ const paint=new T.Color(), faceColor=new T.Color();
  for(const group of [yard,props,world.getObjectByName("Freight / compressor gallery")]) group.traverse(o=>{
  if(!o.isMesh||o.material.transparent||o.material.isMeshBasicMaterial)return;
  const g=o.geometry, att=g.attributes.position, idx=g.index;
@@ -67,12 +69,22 @@ window.soup=(full)=>{
  for(let j=0;j<(o.isInstancedMesh?o.count:1);j++){
  mat.copy(o.matrixWorld);
  if(o.isInstancedMesh){o.getMatrixAt(j,local);mat.multiply(local)}
+ const base=color.clone();
+ if(transfer && o.instanceColor){o.getColorAt(j,paint);base.multiply(paint)}
+ const tint=transfer && o.material.vertexColors && g.attributes.color;
  function point(t,i){t.fromBufferAttribute(att,idx?idx.getX(i):i).applyMatrix4(mat)}
  for(let i=0;i<(idx?idx.count:att.count);i+=3){
  point(a,i);point(b,i+1);point(c,i+2);
  if(!full&&(Math.max(a.x,b.x,c.x)<-1||Math.min(a.x,b.x,c.x)>30||Math.max(a.z,b.z,c.z)<-27||Math.min(a.z,b.z,c.z)>9))continue;
  if(v.subVectors(b,a).cross(new V().subVectors(c,a)).lengthSq()<1e-8)continue;
- points.push(...a,...b,...c,color.r,color.g,color.b);
+ if(transfer && (Math.max(a.x,b.x,c.x)<-24 || Math.min(a.x,b.x,c.x)>-2 || Math.max(a.z,b.z,c.z)<-9 || Math.min(a.z,b.z,c.z)>15))continue;
+ faceColor.copy(base);
+ if(tint){
+   faceColor.setRGB(0,0,0);
+   for(let k=i;k<i+3;k++)faceColor.add(paint.fromBufferAttribute(tint,idx?idx.getX(k):k));
+   faceColor.multiplyScalar(1/3).multiply(base);
+ }
+ points.push(...a,...b,...c,faceColor.r,faceColor.g,faceColor.b);
  }}});
  const bytes=new Uint8Array(new Float32Array(points).buffer);
  let s="";for(let i=0;i<bytes.length;i+=32768)s+=String.fromCharCode(...bytes.subarray(i,i+32768));return btoa(s)

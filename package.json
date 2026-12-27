@@ -14,7 +14,7 @@
     "test:field-kit": "node tools/field-kit.test.mjs",
     "test:workshop": "node tools/workshop.test.mjs",
     "test:private": "node multiplayer/private.test.mjs && node multiplayer/party.test.mjs",
-    "test:unit": "node --test tests/spatial.test.mjs tests/probe-atlas.test.mjs tests/sun-film.test.mjs tests/muzzle-light.test.mjs tests/attachments.test.mjs tests/weapon-motion.test.mjs tests/workshop.test.mjs tests/combat.test.mjs tests/movement.test.mjs tests/bots.test.mjs tests/match.test.mjs tests/soundtrack.test.mjs multiplayer/simulation.test.mjs recording/recording.test.mjs recording/cloud.test.mjs",
+    "test:unit": "node --test tests/spatial.test.mjs tests/actor-detail.test.mjs tests/site-detail.test.mjs tests/reconstruct.test.mjs tests/mobile.test.mjs tests/shot-trace.test.mjs tests/worklights.test.mjs tests/ground-contacts.test.mjs tests/probe-atlas.test.mjs tests/sun-film.test.mjs tests/muzzle-light.test.mjs tests/attachments.test.mjs tests/weapon-motion.test.mjs tests/workshop.test.mjs tests/combat.test.mjs tests/movement.test.mjs tests/bots.test.mjs tests/match.test.mjs tests/soundtrack.test.mjs multiplayer/simulation.test.mjs recording/recording.test.mjs recording/cloud.test.mjs",
     "test:recording": "node recording/pipeline.test.mjs && node recording/browser.test.mjs",
     "collect": "node tools/collect-recordings.mjs",
     "verify": "npm run test:unit && npm run build",
@@ -27,7 +27,11 @@
     "bots:eval": "node training/evaluate.mjs",
     "bots:test": "node --test training/environment.test.mjs && uv run --project training training/test_pipeline.py && uv run --project training training/test_rl.py && uv run --project training training/test_v2.py && uv run --project training training/test_v3.py && uv run --project training training/test_weapons.py && uv run --project training training/test_film.py",
     "bots:browser": "node bot-lab/browser.test.mjs",
-    "bots:pipeline": "npm run bots:sync && npm run bots:data && npm run bots:train"
+    "bots:pipeline": "npm run bots:sync && npm run bots:data && npm run bots:train",
+    "test:mobile": "node tools/mobile.test.mjs",
+    "test:mobile:start": "node tools/mobile-start.test.mjs",
+    "test:mobile:load": "node tools/mobile-load.test.mjs",
+    "test:mobile:private": "node multiplayer/party.test.mjs --touch"
   },
   "keywords": [],
   "author": "",

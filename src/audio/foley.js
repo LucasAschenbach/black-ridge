@@ -1,5 +1,6 @@
 import { wetness } from "../world/materials/wetness.js";
 import { weaponAudio } from "./weapon-audio.js";
+import { loadSample } from "./samples.js";
 const puddleFile = "puddle-steps.ogg";
 const files = [
   "02-footstep.ogg",
@@ -99,8 +100,7 @@ export function foley(ctx, master, cue, reflections) {
   const legacyReady = Promise.all(
     files.map(async (file, i) => {
       try {
-        const res = await fetch("/audio/" + file);
-        buffers[i] = await ctx.decodeAudioData(await res.arrayBuffer());
+        buffers[i] = await loadSample(ctx, file);
         if (i >= 20 && i < 26) {
           // Match the loudness of quiet trickles and sharp splats with a peak ceiling.
           const a = buffers[i].getChannelData(0);

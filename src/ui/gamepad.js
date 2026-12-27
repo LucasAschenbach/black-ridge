@@ -1,4 +1,5 @@
 import { padLabel, trackController } from "./input-layout.js";
+import { gameBounds } from "./viewport.js";
 // Standard Gamepad API layout. Keep analog look independent of frame rate.
 export function stick(x = 0, y = 0, dead = 0.16, curve = 1) {
   const length = Math.hypot(x, y);
@@ -98,7 +99,7 @@ function menu({ dx = 0, dy = 0, accept, back, start, previous }) {
   }
   // A wide input can sit directly above two narrower buttons. Prefer the
   // adjacent row over a distant button that happens to share its center.
-  const bounds = (el) => (el.closest("label") || el).getBoundingClientRect();
+  const bounds = (el) => gameBounds(el.closest("label") || el);
   const from = bounds(focused);
   let nearest = focused,
     best = Infinity;

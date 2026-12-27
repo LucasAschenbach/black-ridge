@@ -1,4 +1,5 @@
 import * as T from "three";
+import { ocularRadius } from "./eyepiece.js";
 import { opticY } from "./weapon-motion.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
@@ -40,24 +41,22 @@ export function batchWeapon(rig) {
   for (const root of ["Body", "ChargingHandleGeometry"]) {
     const body = rig.getObjectByName(root);
     if (!body?.isGroup) continue;
-    const parts = body.children.filter(
+    // The VSS stock has its own tint but keeps the atlas name. Batch the
+    // matching steel parts and leave the preview's stock insert addressable.
+    const insert = rig.getObjectByName("Gun_vss")?.getObjectByName("Body_4");
+    const candidates = body.children.filter(
       (p) =>
         p.visible &&
         p.isMesh &&
         !p.isSkinnedMesh &&
         !p.geometry.morphAttributes.position &&
+        p !== insert &&
+        !p.children.length &&
+        p.matrix.equals(identity) &&
         p.material.name === "gun_atlas",
     );
-    if (
-      parts.length < 2 ||
-      parts.some(
-        (p) =>
-          p.material !== parts[0].material ||
-          p.children.length ||
-          !p.matrix.equals(identity),
-      )
-    )
-      continue;
+    const parts = candidates.filter((p) => p.material === candidates[0].material);
+    if (parts.length < 2) continue;
     const geometry = mergeGeometries(parts.map((p) => p.geometry));
     if (!geometry) continue;
     const mesh = new T.Mesh(geometry, parts[0].material);
@@ -152,7 +151,7 @@ export function detailPump(rig) {
   rig.add(lever);
 }
 
-export function detailVss(rig) {
+export function detailVss(rig, markings = calibration) {
   const receiver = rig.getObjectByName("Gun_vss");
   vssTrigger(receiver);
   const optic = details(
@@ -240,7 +239,7 @@ export function detailVss(rig) {
   scope.material.color.setRGB(0.29, 0.265, 0.255);
   scope.material.roughness = 0.52;
   scope.material.metalness = 0.58;
-  fittedEyepiece(receiver);
+  fittedEyepiece(receiver, markings);
   const action = new T.Group();
   action.name = "ChargingHandle";
   const bolt = details(action, "Action sleeve", surface(0x5b5954, 0.84, 0.4));
@@ -375,11 +374,6 @@ function coatedLens(parent, x, y, z, r, front) {
       `,
       );
     s.fragmentShader =
-      `#ifdef LIVE_PUPIL
-      uniform sampler2D opticImage;
-      uniform float opticLight;
-      #endif
-      ` +
       varyings +
       s.fragmentShader.replace(
         "#include <opaque_fragment>",
@@ -408,16 +402,6 @@ function coatedLens(parent, x, y, z, r, front) {
       vec3 rear=vec3(1.,.51,.19)*(.026*streak+.015*exp(-6.3*inner));
       vec3 transmission=mix(vec3(.003,.004,.006), vec3(.009,.028,.034),aperture);
       transmission+=.0008*vec3(.32,.5,.55)*cos(77.*length(baffle))*(1.-aperture);
-      #ifdef LIVE_PUPIL
-        // The apparent field narrows off-axis. The interior reflection
-        // slides across the lens as the shooter's eye reaches the stock.
-        float aligned=1.-smoothstep(.07,.63,length(eyeRay));
-        vec2 observe=(pupil-.52*eyeRay)*(.95-.08*r2);
-        vec3 field=texture2D(opticImage,.5+.465*observe).rgb;
-        float gain=opticLight*aperture*(.104+.67*aligned);
-        transmission+=field*vec3(.82,.94,.87)*gain/(1.+(.05+.9*(1.-aligned))*field);
-        specular*=1.-.73*aligned;
-      #endif
       outgoingLight=(specular+rear+transmission+outgoingLight*.3)
         *(1.-.86*smoothstep(.71,.99,r2));
       #include <opaque_fragment>
@@ -431,9 +415,76 @@ function coatedLens(parent, x, y, z, r, front) {
   parent.add(glass);
 }
 
-function fittedEyepiece(gun) {
+// The close camera can resolve the machining on the ocular. The field
+// models retain the lighter silhouette. All parts move with their mounts.
+export function scopeHardware(receiver, collar) {
+  const edge = surface(0x929087, 0.79, 0.37),
+    enamel = surface(0xd2c7a2, 0.18, 0.52),
+    alloy = gunmetal(0x949087, 0.53, 0.42, 0.37),
+    dark = gunmetal(0x605e58, 0.36, 0.51, 0.42);
+  const control = new T.Group();
+  control.name = "Illumination control";
+  control.position.set(0.001, opticY, 0.37);
+  // Keep the windage side clear of the support glove's sweep as the
+  // left hand wraps over the focus collar and comes back off it.
+  control.rotation.z = Math.PI - 0.16;
+  receiver.add(control);
+  const body = details(control, "Spindle and cap", dark),
+    rim = details(control, "Burnished steps", edge),
+    wheel = details(control, "Dial fluting", alloy),
+    paint = details(control, "Setting witness", enamel);
+  const turn = (part, x, r, d, n = 56) => part.pin(-x, 0, 0, r, d, "x", n);
+  // Nested lands step out from the fixed tube. The thin witness line
+  // ends on the number band, directly opposite the luminous index.
+  turn(body, 0.051, 0.023, 0.04);
+  turn(body, 0.072, 0.028, 0.012);
+  turn(rim, 0.077, 0.0284, 0.002);
+  turn(body, 0.083, 0.027, 0.014);
+  turn(rim, 0.086, 0.0276, 0.0015);
+  turn(wheel, 0.092, 0.03, 0.008);
+  turn(body, 0.108, 0.031, 0.029);
+  turn(wheel, 0.119, 0.032, 0.011);
+  turn(rim, 0.124, 0.031, 0.001);
+  turn(body, 0.126, 0.0285, 0.004);
+  turn(rim, 0.1273, 0.026, 0.002);
+  turn(body, 0.128, 0.024, 0.002);
+  for (let i = 0; i < 42; i++) {
+    const a = (2 * Math.PI * i) / 42;
+    const c = Math.cos(a),
+      s = Math.sin(a);
+    wheel.pin(-0.118, 0.0316 * s, 0.0316 * c, 0.00175, 0.0115, "x", 8);
+    if (!(i % 3))
+      rim.pin(-0.092, 0.0298 * s, 0.0298 * c, 0.00069, 0.004, "x", 6);
+  }
+  paint.box(-0.082, 0, 0.0275, 0.009, 0.0018, 0.001, 0.0002);
+  const scale = new T.CylinderGeometry(0.0311, 0.0311, 0.016, 64, 1, true);
+  scale.rotateZ(Math.PI / 2);
+  const numbers = new T.Mesh(scale, calibration());
+  numbers.name = "Graduations";
+  numbers.position.x = -0.103;
+  control.add(numbers);
+  for (const a of [body, wheel, paint, rim]) a.finish();
+
+  const tab = new T.Group();
+  tab.name = "Focus lever";
+  tab.rotation.z = -1.05;
+  collar.add(tab);
+  const latch = details(tab, "Thumb ledge", dark),
+    inset = details(tab, "Lever hardware", edge);
+  latch.box(0, 0.053, 0.428, 0.035, 0.021, 0.036, 0.006);
+  latch.box(0, 0.065, 0.428, 0.022, 0.026, 0.028, 0.004);
+  latch.box(0, 0.081, 0.428, 0.028, 0.013, 0.032, 0.004);
+  for (let i = 0; i < 6; i++)
+    inset.pin(0, 0.087, 0.418 + 0.004 * i, 0.001, 0.021, "x", 8);
+  inset.pin(0, 0.057, 0.446, 0.0043, 0.0015, "z", 16);
+  latch.pin(0, 0.057, 0.447, 0.0021, 0.001, "z", 6);
+  latch.finish();
+  inset.finish();
+}
+
+function fittedEyepiece(gun, markings) {
   const shell = gunmetal(0x686966, 0.55, 0.5),
-    rubber = gunmetal(0x353433, 0.03, 0.86, 0.43),
+    rubber = gunmetal(0x6a6b69, 0.18, 0.6, 0.48),
     rim = gunmetal(0xb7b2aa, 0.84, 0.32, 0.54);
   const pivot = new T.Group();
   pivot.name = "FocusCollar";
@@ -481,12 +532,11 @@ function fittedEyepiece(gun) {
       [0.049, 0.398],
       [0.047, 0.401],
       [0.047, 0.45],
-      [0.049, 0.452],
-      [0.049, 0.461],
-      [0.044, 0.465],
-      [0.043, 0.487],
-      [0.032, 0.487],
-      [0.032, 0.462],
+      [0.05, 0.452],
+      [0.05, 0.485],
+      [0.048, 0.491],
+      [0.042, 0.491],
+      [0.042, 0.462],
     ],
     shell,
   );
@@ -498,40 +548,46 @@ function fittedEyepiece(gun) {
       [0.0505, 0.446],
       [0.049, 0.449],
     ],
-    calibration(),
+    markings(),
     pivot,
   );
   turn(
     "Rubber bell",
     [
-      [0.043, 0.462],
-      [0.053, 0.465],
-      [0.054, 0.471],
-      [0.054, 0.475],
-      [0.052, 0.477],
-      [0.052, 0.48],
-      [0.055, 0.482],
-      [0.055, 0.498],
-      [0.053, 0.502],
-      [0.046, 0.505],
-      [0.041, 0.504],
-      [0.039, 0.502],
-      [0.039, 0.49],
-      [0.036, 0.486],
-      [0.036, 0.469],
+      [0.049, 0.459],
+      [0.051, 0.462],
+      [0.051, 0.473],
+      [0.0503, 0.474],
+      [0.0503, 0.476],
+      [0.051, 0.477],
+      [0.051, 0.495],
+      [0.0507, 0.496],
+      [0.0498, 0.4968],
+      [0.0494, 0.497],
+      [0.0482, 0.497],
+      [0.0478, 0.4967],
+      [0.0478, 0.4958],
+      [0.047, 0.4958],
+      [0.0468, 0.4966],
+      [0.0462, 0.4972],
+      [0.0457, 0.4974],
+      [0.0454, 0.497],
+      [0.0454, 0.493],
+      [0.0448, 0.489],
     ],
     rubber,
   );
   turn(
     "Turned lip",
     [
-      [0.036, 0.479],
-      [0.038, 0.483],
-      [0.038, 0.485],
-      [0.037, 0.486],
-      [0.035, 0.486],
-      [0.034, 0.484],
-      [0.034, 0.481],
+      [0.0457, 0.492],
+      [0.0455, 0.4966],
+      [0.0451, 0.4974],
+      [0.0449, 0.4974],
+      [0.0446, 0.497],
+      [0.0446, 0.496],
+      [0.0438, 0.4949],
+      [0.0438, 0.492],
     ],
     rim,
   );
@@ -551,7 +607,7 @@ function fittedEyepiece(gun) {
   );
   mark.position.set(0.001, opticY + 0.049, 0.387);
   gun.add(mark);
-  coatedLens(gun, 0.001, opticY, 0.48, 0.036, false);
+  coatedLens(gun, 0.001, opticY, 0.494, ocularRadius, false);
   coatedLens(gun, 0.0006, opticY, -0.1655, 0.03, true);
 }
 
@@ -679,10 +735,11 @@ export function ejectedCase(kit) {
     [1, 0.062],
     [0.843, 0.067, 0x8c672a],
     [0.843, 0.099, 0xba8745],
-    [1, 0.115],
-    [0.957, 0.743],
-    [tip, 0.803],
-    [tip, 0.992],
+    [1, 0.115, 0xc8924d],
+    [0.957, 0.743, 0xc18d48],
+    [tip, 0.803, short ? 0xbb8b47 : 0x997044],
+    [tip, 0.974, 0xb77d3f],
+    [tip, 0.992, 0x7d5935],
     [tip - 0.036, 1],
     [tip - 0.13, 0.995, 0xaf7a39],
     [tip - 0.134, 0.931, 0x211409],

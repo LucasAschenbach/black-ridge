@@ -161,7 +161,7 @@ export function rainFinish(source) {
 // Reflex sights use a coated combiner. A slight optical curvature and the
 // angle of the incoming ray move the reflection across the glass. The
 // hemisphere probes are shared with the receiver. No extra scene render.
-export function combiner(focus, width, height, round = false) {
+export function combiner(focus, width, height, type) {
   return new T.ShaderMaterial({
     name: "Combiner",
     transparent: true,
@@ -169,7 +169,8 @@ export function combiner(focus, width, height, round = false) {
     uniforms: {
       ...equipmentLight,
       lensSize: { value: new T.Vector2(width, height) },
-      roundWindow: { value: +round },
+      roundWindow: { value: +(type === "prism") },
+      holographic: { value: +(type === "holo") },
       focus,
     },
     vertexShader: `
@@ -185,7 +186,7 @@ export function combiner(focus, width, height, round = false) {
     fragmentShader: `
       uniform samplerCube dockProbe,powerProbe;
       uniform mat3 normalMatrix,eyeRotation;
-      uniform float shelter,focus,roundWindow;
+      uniform float shelter,focus,roundWindow,holographic;
       varying vec3 ray;
       varying vec2 at;
       void main(){
@@ -211,15 +212,51 @@ export function combiner(focus, width, height, round = false) {
         float edge=smoothstep(.016,.413,graze);
         // Residual colour of the laminate. Allow a narrow secondary
         // reflection at the lower edge but no veiling glare in the centre.
-        vec3 coat=mix(vec3(.58,.93,1.),vec3(.99,.48,.28),smoothstep(.023,.38,graze));
+        vec3 coat=mix(vec3(.58,.93,1.),vec3(.99,.48,.28),smoothstep(.006,.125,graze));
         vec3 light=coat*refl+.168*ghost*vec3(.91,.607,.524);
         vec3 color=vec3(.008,.021,.027)+light/(.976+.68*light);
         float seal=smoothstep(.946,1.,radius);
         float glint=smoothstep(.893,.98,radius)*(1.-seal)*smoothstep(.18,.84,at.y-.63*at.x);
         color=mix(color,vec3(.005,.007,.01),rim*.81);
         color+=glint*vec3(.165,.23,.227);
-        float weight=(.202+.116*edge+.41*rim+.26*seal)*mix(1.,.165+.38*rim,focus);
-        gl_FragColor=vec4(color,weight);
+        float weight=(.229+.136*edge+.43*rim+.26*seal)*mix(1.,.23+.40*rim,focus);
+        // Project a virtual image at infinity. The frame, emitter and
+        // rifle can move independently of the zero. Real window geometry
+        // clips the projection if the eye moves behind a guard.
+        vec2 screen=ray.xy/max(.0001,-ray.z);
+        vec2 side=normalize(normalMatrix[0].xy);
+        vec2 sight=mat2(side.x,-side.y,side.y,side.x)*screen;
+        float px=max(.0002,fwidth(sight.x)*.71);
+        float r=length(sight);
+        float mark=1.-smoothstep(.00236-px,.00236+px,r);
+        float glow=exp(-r*387.);
+        if(holographic>.5){
+          // Project the original four ticks and ring at the same angular
+          // size as the authored reticle, independently of stock travel.
+          const float plane=(.452-.073*1.47)/1.47;
+          vec2 pos=abs(sight)*plane;
+          float aa=.76*px*plane;
+          float ring=abs(r*plane-.00553)-.00023;
+          float ticks=max(abs(max(pos.x,pos.y)-.0062)-.0014,min(pos.x,pos.y)-.00026);
+          float d=min(r*plane-.00075,min(ring,ticks));
+          mark=1.-smoothstep(-aa,aa,d);
+          glow=.17*exp(-max(0.,d)*3800.);
+        }else if(roundWindow>.5){
+          float arc=(1.-smoothstep(.00074-px,.00074+px,abs(r-.017)))*
+            smoothstep(.001,.005,sight.y);
+          vec2 n=vec2(abs(sight.x),-sight.y);
+          float i=clamp(round(n.y/.005),1.,3.);
+          float dash=(1.-smoothstep(.00054-px,.00054+px,abs(n.y-.005*i)))*
+            (1.-smoothstep(.006-i*.001-px,.006-i*.001+px,n.x));
+          mark=max(mark,.84*max(arc,dash));
+        }
+        float led=smoothstep(.37,.84,focus)*(1.-smoothstep(.84,.981,radius));
+        float hot=led*max(mark,.278*glow);
+        vec3 emitter=vec3(3.04,.031,.003)+mark*vec3(.56,.023,.002);
+        if(holographic>.5) emitter=vec3(1.,.0356,.016);
+        float alpha=mix(weight,1.,hot);
+        vec3 lightOut=mix(color*weight,emitter,hot);
+        gl_FragColor=vec4(lightOut/max(.001,alpha),alpha);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`,

@@ -1,4 +1,5 @@
 import * as T from "three";
+import { assetURL } from "../asset-url.js";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 
@@ -205,7 +206,7 @@ function bridgeName(root) {
   texture.colorSpace = T.SRGBColorSpace;
   texture.anisotropy = 8;
   const mark = new Image();
-  mark.src = "/ridge-mark.svg";
+  mark.src = assetURL("/ridge-mark.svg");
   const draw = () => {
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     if (mark.complete && mark.naturalWidth)

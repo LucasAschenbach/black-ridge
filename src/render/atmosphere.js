@@ -397,27 +397,60 @@ export function atmosphere(world) {
     ctx.fillStyle = gradient;
     ctx.fillRect(0, 0, 128, 128);
   }
-  const smoke = new T.CanvasTexture(map),
-    plumes = [];
+  // All four chimneys use the same smoke colour. Their alpha layers can
+  // be composited in any order, so submit the billboards in a single draw.
+  const plumes = [];
   for (const [x, h] of [
     [5, 17],
     [8, 21],
     [11, 17],
     [14, 21],
   ]) {
-    for (let i = 0; i < 12; i++) {
-      const sprite = new T.Sprite(
-        new T.SpriteMaterial({
-          map: smoke,
-          color: 0xb0b5b6,
-          depthWrite: false,
-          fog: false,
-        }),
-      );
-      world.add(sprite);
-      plumes.push({ sprite, x, h, offset: i / 12 + Math.random() * 0.045 });
-    }
+    for (let i = 0; i < 12; i++)
+      plumes.push(x, h, i / 12 + Math.random() * 0.045);
   }
+  const smoke = new T.InstancedBufferGeometry().copy(new T.PlaneGeometry());
+  smoke.setAttribute("stack", new T.InstancedBufferAttribute(new Float32Array(plumes), 3));
+  smoke.instanceCount = plumes.length / 3;
+  smoke.boundingSphere = new T.Sphere(new T.Vector3(2, 25, -30), 24);
+  const clock = { value: 0 };
+  const stacks = new T.Mesh(smoke, new T.ShaderMaterial({
+    uniforms: {
+      time: clock,
+      cloud: { value: new T.CanvasTexture(map) },
+      tint: { value: new T.Color(0xb0b5b6) },
+    },
+    transparent: true,
+    depthWrite: false,
+    vertexShader: `
+      attribute vec3 stack;
+      uniform float time;
+      varying vec2 coord;
+      varying float opacity;
+      void main(){
+        float x=stack.x, t=fract(time*.062+stack.z);
+        vec3 center=vec3(x-14.*t*t+cos(x+t*9.)*t,stack.y+9.*t,-30.+.75*sin(x+t*5.));
+        float a=t*2.+x, s=sin(a), c=cos(a);
+        vec4 p=modelViewMatrix*vec4(center,1.);
+        p.xy+=mat2(c,s,-s,c)*(position.xy*vec2(1.37,1.)*(2.3+7.*t));
+        coord=uv;
+        opacity=.18*(1.-t)*min(1.,t*12.);
+        gl_Position=projectionMatrix*p;
+      }`,
+    fragmentShader: `
+      uniform sampler2D cloud;
+      uniform vec3 tint;
+      varying vec2 coord;
+      varying float opacity;
+      void main(){
+        gl_FragColor=texture2D(cloud,coord)*vec4(tint,opacity);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+  }));
+  stacks.name = "Stack exhaust";
+  stacks.raycast = () => {};
+  world.add(stacks);
   const condensate = drainCondensate(world);
   const bleed = returnVapour(world);
   const dust = new Float32Array(1350 + 1080 + 810);
@@ -499,17 +532,6 @@ export function atmosphere(world) {
       0.22 * Math.cos(time * 0.85),
       (time % 60) * 0.045,
     );
-    for (const { sprite, x, h, offset } of plumes) {
-      const t = (time * 0.062 + offset) % 1,
-        s = 2.3 + 7 * t;
-      sprite.position.set(
-        x - 14 * t * t + Math.cos(x + t * 9) * t,
-        h + 9 * t,
-        -30 + 0.75 * Math.sin(x + t * 5),
-      );
-      sprite.scale.set(s * 1.37, s, 1);
-      sprite.material.rotation = t * 2 + x;
-      sprite.material.opacity = 0.18 * (1 - t) * Math.min(1, t * 12);
-    }
+    clock.value = time;
   };
 }

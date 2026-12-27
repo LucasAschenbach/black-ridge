@@ -1,5 +1,7 @@
 import * as T from "three";
 import { HDRLoader } from "three/addons/loaders/HDRLoader.js";
+import { renderView } from "./spatial.js";
+import { loadSky } from "./probe-atlas.js";
 
 // The baked panorama shares the yard shadow bearing.
 const azimuth = 2 * Math.PI * (1229 / 2048 - 0.5);
@@ -36,11 +38,20 @@ export function cloudCover(pos) {
   );
 }
 
-export async function evening(world, hands) {
-  const hdr = await new HDRLoader().loadAsync("/ridge/port.hdr");
-  hdr.mapping = T.EquirectangularReflectionMapping;
-  hdr.needsUpdate = true;
-  world.environment = hands.environment = hdr;
+export async function evening(world, hands, renderer) {
+  let sky = null;
+  try {
+    sky = await loadSky();
+  } catch {
+    // A client with a stale asset cache can still prefilter the panorama.
+    // On devices without float render targets, retain the ambient lights.
+    if (renderer.extensions.has("EXT_color_buffer_float")) {
+      sky = await new HDRLoader().loadAsync("/ridge/port.hdr");
+      sky.mapping = T.EquirectangularReflectionMapping;
+      sky.needsUpdate = true;
+    }
+  }
+  world.environment = hands.environment = sky;
   world.environmentRotation.y = skyYaw;
   // The cloud plate is bright in the upper hemisphere. Keep its
   // reflection in rough surfaces below the direct sun contribution.
@@ -68,7 +79,7 @@ export function puddles(world, renderer, road, uniforms) {
   let stamp = -Infinity;
   const origin = new T.Vector3(),
     rotation = new T.Quaternion();
-  return (view, enabled, cull) => {
+  return (view, enabled, cull, focused = false) => {
     uniforms.mirrorOn.value = enabled;
     if (!enabled) {
       stamp = -Infinity;
@@ -79,14 +90,22 @@ export function puddles(world, renderer, road, uniforms) {
     const width = Math.ceil(size.x * ratio),
       height = Math.ceil(size.y * ratio);
     const now = uniforms.waterTime.value;
+    // The projected mirror is stable between draws. A quiet distant view
+    // can reuse three refreshes, but nearby puddles still need frequent
+    // actor updates. Water ripples run in the road shader every frame.
+    const distant = view.matrixWorld.elements[9] * 12 < view.position.y - 0.04;
+    const travel = origin.distanceToSquared(view.position);
+    const alignment = Math.abs(rotation.dot(view.quaternion));
+    const steady = travel < 0.0009 && alignment > 0.99998;
+    const interval = !distant ? 0.032 : focused || steady ? 0.064 : 0.048;
     if (
       now >= stamp &&
-      now - stamp < 0.032 &&
+      now - stamp < interval &&
       width === target.width &&
       height === target.height &&
       Math.abs(view.fov - mirror.fov) < 1 &&
-      origin.distanceToSquared(view.position) < 0.04 &&
-      Math.abs(rotation.dot(view.quaternion)) > 0.99985
+      travel < 0.04 &&
+      alignment > 0.99985
     )
       return;
     stamp = now;
@@ -137,11 +156,9 @@ export function puddles(world, renderer, road, uniforms) {
     slab.visible = false;
     renderer.setRenderTarget(target);
     renderer.clear();
-    cull.begin(mirror, 1);
     try {
-      renderer.render(world, mirror);
+      renderView(renderer, world, mirror, cull, 1);
     } finally {
-      cull.end();
       renderer.setRenderTarget(null);
       slab.visible = true;
       renderer.shadowMap.autoUpdate = auto;

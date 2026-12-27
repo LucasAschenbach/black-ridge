@@ -1,4 +1,5 @@
 import { roster } from "../game/loadouts.js";
+import { assetURL } from "../asset-url.js";
 import "./deployment.css";
 import "./deploy-action.css";
 
@@ -50,7 +51,7 @@ const lengthMetres = {
 
 function weaponInfo(kit, slot) {
   return `<button class="weaponInfo" data-slot="${slot}" aria-label="Equip ${kit.weapon}" aria-keyshortcuts="${slot + 1}" aria-pressed="${slot === 0}">
-    <span class="weaponPhoto"><img style="--metres:${lengthMetres[kit.art]}" src="/view/loadout/${kit.art}.svg" alt=""/></span>
+    <span class="weaponPhoto"><img style="--metres:${lengthMetres[kit.art]}" src="${assetURL("/view/loadout/" + kit.art + ".svg")}" alt=""/></span>
     <span class="weaponName"><kbd>${slot + 1}</kbd>${kit.weapon}</span>
     <span class="weaponMeta">
       <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 14V4l1-2 1 2v10zm5 0V4l1-2 1 2v10zm5 0V4l1-2 1 2v10z"/></svg>

@@ -69,8 +69,9 @@ function sector(index, count, crown = 0) {
   };
 }
 
-function terrainMesh(layers, columns, side, stone) {
-  const width = columns / 2,
+function terrainMesh(layers, columns, side, stone, mobile) {
+  const step = mobile ? 2 : 1;
+  const width = columns / (2 * step),
     stride = width + 1;
   const size = layers.reduce((n, l) => n + l.length * stride, 0);
   const positions = new Float32Array(size * 3);
@@ -82,7 +83,7 @@ function terrainMesh(layers, columns, side, stone) {
     let last;
     for (const { r, v, line, visible } of layer) {
       for (let j = 0; j <= width; j++, i++) {
-        const x = (side * width + j) % columns;
+        const x = ((side * width + j) * step) % columns;
         const angle = x * ((2 * Math.PI) / columns);
         positions[i * 3] = r * Math.sin(angle);
         positions[i * 3 + 1] = (r * line[x]) / 32760;
@@ -101,8 +102,11 @@ function terrainMesh(layers, columns, side, stone) {
         detail[i * 4 + 2] = slope;
         detail[i * 4 + 3] = k;
         if (!j || !last) continue;
-        const before = (x || columns) - 1;
-        if (visible[x] || visible[before] || last[x] || last[before])
+        // Include hidden-by-neighbour votes at both ends and at any skipped
+        // bearing so a narrow exposed peak can't open a hole in the mesh.
+        const before = (x || columns) - step;
+        if (visible[x] || visible[before] || last[x] || last[before] ||
+            (mobile && (visible[before+1] || last[before+1])))
           strips[Math.floor(((j - 1) * strips.length) / width)].push(
             i - stride - 1,
             i - stride,
@@ -206,7 +210,7 @@ const mountainAir = `
 
 // Individual crowns sit on the survey triangles. Sample only the uphill
 // side and keep the bottom of each trunk below the corresponding facet.
-function foothills(layers, columns, uniforms, needles) {
+function foothills(layers, columns, uniforms, needles, mobile) {
   let seed = 921;
   const rand = () => (seed = Math.imul(seed, 16807) >>> 0) / 4294967296;
   const sectors = Array.from({ length: 8 }, () => []);
@@ -242,6 +246,9 @@ function foothills(layers, columns, uniforms, needles) {
               : (v - u) * row.line[x] * row.r);
           const h = rise / 32760;
           const size = (k ? 9.5 : 6.1) * (0.49 + 0.84 * rand());
+          // Thin the understorey after sampling to preserve the positions
+          // and outline of the tallest trees across presets.
+          if (mobile && (size < (k ? 9.6 : 6.3) || n > 1)) continue;
           const roots = sectors[Math.floor((x * sectors.length) / columns)];
           roots.push(
             r * Math.sin(angle),
@@ -316,6 +323,7 @@ function foothills(layers, columns, uniforms, needles) {
 }
 
 export function ridgeline(world, loader) {
+  const mobile = world.userData.mobile;
   function detail(name) {
     const tex = loader.load("/ridge/" + name + ".webp");
     tex.colorSpace = T.SRGBColorSpace;
@@ -343,7 +351,7 @@ export function ridgeline(world, loader) {
   );
   reader.load("/ridge/basin.bin", (data) => {
     const { layers, columns } = basin(data);
-    world.add(...foothills(layers, columns, climate, needles));
+    world.add(...foothills(layers, columns, climate, needles, mobile));
     const stone = new T.ShaderMaterial({
       uniforms: { ...climate, rock: { value: radiance } },
       side: T.DoubleSide,
@@ -392,7 +400,7 @@ export function ridgeline(world, loader) {
         `,
     });
     for (let side = 0; side < 2; side++) {
-      const range = terrainMesh(layers, columns, side, stone);
+      const range = terrainMesh(layers, columns, side, stone, mobile);
       range.name = side ? "West ridge" : "East ridge";
       range.renderOrder = 5;
       world.add(range);
@@ -411,7 +419,8 @@ export function stormFront(world, loader) {
   clouds.wrapS = T.RepeatWrapping;
   const storm = loader.load("/ridge/squall.webp");
   storm.colorSpace = T.SRGBColorSpace;
-  const dome = new T.SphereGeometry(1, 128, 64);
+  const dome = world.userData.mobile ? new T.SphereGeometry(1, 64, 32) :
+    new T.SphereGeometry(1, 128, 64);
   const sky = new T.Mesh(
     dome,
     new T.ShaderMaterial({

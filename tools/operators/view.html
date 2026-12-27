@@ -1,0 +1,724 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Operator viewer</title>
+<meta name="claude:search" content="A 3D model viewer for the four Black Ridge operators, Rook, Flux, Vale and Flint. Drag to orbit, scroll to zoom, switch pose, lighting and surface, or let the turntable run. A full-screen studio backdrop with a control dock along the bottom. Also known as a character viewer, model inspector or turntable.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:,">
+<style>
+/* Studio backdrop, one accent from the game, everything else recedes behind the figure. */
+@font-face{font-family:Vector;src:url(/fonts/black-ridge-vector.woff2) format("woff2")}
+@font-face{font-family:Ridge;src:url(/fonts/ridge-medium.ttf)}
+:root{color-scheme:dark;--ink:#f3f2ee;--soft:#c9ccca;--panel:rgba(17,19,20,.78);--line:rgba(255,255,255,.16);--hot:#ff8a1f}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0;overflow:hidden;background:#565a5b;color:var(--ink);font:500 18px/1.3 Ridge,"Arial Narrow",sans-serif}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+:focus-visible{outline:2px solid var(--hot);outline-offset:-2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+#stage{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab}
+#stage:active{cursor:grabbing}
+#who{position:fixed;left:max(20px,3vw);top:max(18px,3vh);pointer-events:none;text-shadow:0 1px 14px rgba(0,0,0,.45)}
+#who h1{margin:0;font:400 clamp(34px,6vw,58px)/1 Vector,Ridge,sans-serif}
+#who p{margin:8px 0 0;font-size:19px;color:var(--ink)}
+#hint{position:fixed;right:max(20px,3vw);top:max(20px,3vh);margin:0;color:var(--ink);text-shadow:0 1px 10px rgba(0,0,0,.5);transition:opacity .6s;pointer-events:none}
+</style>
+<canvas id="stage" aria-label="3D operator. Drag to turn, scroll to zoom."></canvas>
+<header id="who"><h1 id="name">Rook</h1><p id="role">Loading models</p></header>
+<p id="hint">Drag to turn, scroll to zoom</p>
+
+<style>
+#load{position:fixed;left:50%;top:44%;width:min(320px,72vw);transform:translate(-50%,-50%);text-align:center;transition:opacity .4s}
+#load i{display:block;height:4px;background:rgba(255,255,255,.22);margin-bottom:12px}
+#load b{display:block;height:100%;width:0;background:var(--hot)}
+#load.done{opacity:0;pointer-events:none}
+#dock{position:fixed;inset:auto 0 0;background:var(--panel);border-top:1px solid var(--line);backdrop-filter:blur(10px);padding-bottom:env(safe-area-inset-bottom,0)}
+#ops{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));border-bottom:1px solid var(--line)}
+#ops button{height:54px;font:400 clamp(15px,2.4vw,20px)/1 Vector,Ridge,sans-serif;border-right:1px solid var(--line)}
+#ops button:last-child{border:0}
+#ops button[aria-pressed=true]{background:var(--hot);color:#15100a}
+#sets{display:flex;gap:26px;overflow-x:auto;padding:10px max(16px,3vw) 12px;scrollbar-width:thin}
+#sets>div{flex:none}
+#sets span{display:block;font-size:15px;color:var(--soft);margin-bottom:4px}
+#sets nav{display:flex;border:1px solid var(--line)}
+#sets nav button{height:44px;padding:0 12px;border-right:1px solid var(--line);white-space:nowrap}
+#sets nav button:last-child{border:0}
+#sets nav button[aria-pressed=true]{background:var(--ink);color:#141516}
+@media (hover:hover){#dock button:not([aria-pressed=true]):hover{background:rgba(255,255,255,.1)}}
+@media (min-width:900px) and (min-height:620px){#sets{flex-wrap:wrap;gap:8px 24px}#sets>div{display:flex;align-items:center;gap:10px}#sets span{margin:0}}
+@media (max-width:650px){#hint{display:none}#ops button{font-size:clamp(10px,2.4vw,14px);padding:0 3px;height:44px}}
+@media (min-width:900px){#sets nav button{padding:0 9px;height:36px}}
+@media (max-width:650px),(max-height:580px){
+  #who{top:12px;left:14px}#who h1{font-size:clamp(23px,5vw,36px)}#who p{font-size:16px;margin-top:3px}
+  #hint{display:none}#sets{gap:15px;padding:7px 12px 9px}#sets nav button{padding:0 10px;height:39px}
+}
+@media (max-height:520px){
+  #ops button{height:36px;font-size:13px}#sets>div{display:flex;align-items:center;gap:6px}
+  #sets span{margin-bottom:0}#sets nav button{font-size:16px;height:34px}
+}
+</style>
+<div id="load" role="status"><i><b id="bar"></b></i><span id="bytes">Loading models</span></div>
+<div id="dock">
+  <div id="ops" role="group" aria-label="Operator"></div>
+  <div id="sets"></div>
+</div>
+
+<script type="module">
+import { worldScale } from "/src/weapons/weapon-motion.js";
+import { jointHelpers } from "/src/characters/pose.js";
+import { scoutPreview } from "/src/characters/scout-preview.js";
+import { pumpPreview } from "./pump-preview.js";
+import { floorContact } from "./floor-contact.js";
+import * as T from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { loadAssets, relaxedBlink, lobbyOperatorMaps, disposeOperatorMaps, operatorMapFields, createActor, viewAssets, weaponProp } from "/src/assets.js";
+import { roster } from "/src/game/loadouts.js";
+
+const $ = (id) => document.getElementById(id);
+const suits = ["rook", "flux", "vale", "flint", "gray"];
+const roleOf = (i) => suits[i] === "gray" ? 1 : i;
+const colors = { flux: " · Navy", gray: " · Gray" };
+const variants = "/tools/operators/variants";
+const previews = { flux: variants + "/flux.glb" };
+const roles = ["Assault", "Runner", "Scout", "Breacher"];
+const state = { op: 0, pose: "hold", light: "sheet", view: "front", surface: "full", spin: false, follow: true };
+
+// --- progress ------------------------------------------------------------
+// Count bytes as they arrive. The hosted copy knows its total in advance.
+const total = typeof __BYTES__ === "undefined" ? 0 : __BYTES__;
+let got = 0, counting = true;
+// A sandboxed page may not fetch blob URLs, so let textures decode through images there.
+if (total) window.createImageBitmap = undefined;
+const plain = window.fetch.bind(window);
+window.fetch = async (...a) => {
+  const r = await plain(...a);
+  if (!counting || !r.ok || !r.body || !/\.glb/.test(r.url)) return r;
+  const seen = new TransformStream({ transform(c, out) { got += c.byteLength; tell(); out.enqueue(c); } });
+  return new Response(r.body.pipeThrough(seen), { status: r.status, headers: r.headers });
+};
+function tell() {
+  const mb = (n) => Math.round(n / 1e6);
+  $("bytes").textContent = total ? `Loading models, ${mb(got)} of ${mb(total)} MB` : `Loading models, ${mb(got)} MB`;
+  if (total) $("bar").style.width = Math.min(100, (100 * got) / total) + "%";
+}
+
+// --- stage ---------------------------------------------------------------
+const canvas = $("stage");
+const renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = T.PCFShadowMap;
+renderer.toneMapping = T.ACESFilmicToneMapping;
+const scene = new T.Scene();
+const camera = new T.PerspectiveCamera(26, 1, 0.05, 60);
+const orbit = new OrbitControls(camera, canvas);
+orbit.enableDamping = true;
+orbit.dampingFactor = 0.08;
+orbit.minDistance = 0.55;
+orbit.maxDistance = 8;
+orbit.maxPolarAngle = 1.62;
+orbit.zoomSpeed = 0.8;
+
+// Soft boxes rendered into an environment map, so polymer, glass and brass
+// have real shapes to reflect.
+const pmrem = new T.PMREMGenerator(renderer);
+function room(base, top, panels) {
+  const s = new T.Scene();
+  const dome = new T.Mesh(
+    new T.SphereGeometry(20, 32, 16),
+    new T.ShaderMaterial({
+      side: T.BackSide,
+      uniforms: { a: { value: new T.Color(...base) }, b: { value: new T.Color(...top) } },
+      vertexShader: "varying vec3 p; void main(){p=normalize(position); gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}",
+      fragmentShader: "uniform vec3 a,b; varying vec3 p; void main(){gl_FragColor=vec4(mix(a,b,smoothstep(-.35,.8,p.y)),1.);}",
+    }),
+  );
+  s.add(dome);
+  for (const [x, y, z, w, h, r, g, b] of panels) {
+    const m = new T.Mesh(new T.PlaneGeometry(w, h), new T.MeshBasicMaterial({ color: new T.Color(r, g, b), side: T.DoubleSide }));
+    m.position.set(x, y, z);
+    m.lookAt(0, 1, 0);
+    s.add(m);
+  }
+  return pmrem.fromScene(s, 0.02).texture;
+}
+// Lights are [colour, strength, x, y, z]: key, fill, rim left, rim right.
+const rigs = {
+  sheet: {
+    label: "Reference", back: 0x1f1f1f, exposure: 1.25, env: 0.67,
+    room: () => room([0.03, 0.03, 0.034], [0.34, 0.35, 0.37], [[0, 8, 4.5, 7, 4, 5.5, 5.4, 5.2], [-7, 3.4, -1.5, 1.8, 6, 13, 9, 5.4], [7, 3.4, -2.5, 1.6, 6, 5, 6.2, 8], [0, 1.6, 9, 5, 5, 0.7, 0.7, 0.74]]),
+    lamps: [[0xfff4e3, 3.05, -1.65, 4.4, 2.8], [0xe3ebfa, 0.75, 0.5, 2.1, 3.6], [0xffbb79, 5.35, -2.54, 2.95, -2.8], [0xaed8fc, 4.6, 2.8, 2.69, -3.45]],
+  },
+  studio: {
+    label: "Studio", back: 0x63686a, exposure: 1.06, env: 0.72,
+    room: () => room([0.16, 0.16, 0.17], [0.42, 0.43, 0.45], [[-6, 4.5, 6, 5, 6, 7, 6.6, 6.1], [7, 3, 5, 3, 6, 2.2, 2.4, 2.7], [-6, 3, -6, 1.6, 7, 9, 8, 7], [6, 3, -6, 1.6, 7, 7, 8, 9.4], [0, 9, 0, 6, 6, 3, 3, 3]]),
+    lamps: [[0xfff1e0, 3.1, -2.1, 3.6, 3.2], [0xd5e2f5, 0.85, 3, 1.7, 2.8], [0xffdcb4, 2.6, -2.8, 2.6, -2.4], [0xcfe0ff, 2.6, 2.8, 2.4, -2.4]],
+  },
+  day: {
+    label: "Daylight", back: 0xa9b6bd, exposure: 0.92, env: 0.95,
+    room: () => room([0.34, 0.31, 0.27], [0.75, 0.95, 1.25], [[-7, 9, 5, 3, 3, 26, 23, 18]]),
+    lamps: [[0xffe9c8, 4.6, -2.4, 4.6, 2.2], [0xbfd6ff, 0.5, 3, 2, 2], [0xffffff, 0, -2, 2, -2], [0xcfe0ff, 0.9, 2.5, 3, -2.5]],
+  },
+  night: {
+    label: "Night", back: 0x15191c, exposure: 1.2, env: 0.8,
+    room: () => room([0.03, 0.035, 0.045], [0.12, 0.17, 0.22], [[-6, 4, 5, 2.6, 4, 4, 3.3, 2.5], [-5, 3, -7, 2, 6, 12, 7.5, 3.4], [6, 4, -6, 2, 6, 3, 6, 10]]),
+    lamps: [[0xffe0ba, 3.2, -2.3, 3.4, 2.6], [0x9cc4ee, 0.6, 3, 1.6, 2.4], [0xffa552, 5.2, -2.7, 2.2, -2.3], [0x86b8ff, 3.8, 2.7, 2.6, -2.3]],
+  },
+  even: {
+    label: "Even", back: 0x8a8c8c, exposure: 1.0, env: 1.55,
+    room: () => room([0.62, 0.62, 0.62], [1, 1, 1], []),
+    lamps: [[0xffffff, 0.9, -1, 3.4, 3.4], [0xffffff, 0.4, 2, 2, 3], [0xffffff, 0.4, -2, 2, -3], [0xffffff, 0.4, 2, 2, -3]],
+  },
+};
+const lamps = [0, 1, 2, 3].map(() => {
+  const l = new T.DirectionalLight(0xffffff, 1);
+  l.target.position.set(0, 0.9, 0);
+  scene.add(l, l.target);
+  return l;
+});
+const key = lamps[0];
+key.castShadow = true;
+key.shadow.mapSize.set(2048, 2048);
+Object.assign(key.shadow.camera, { left: -1.5, right: 1.5, top: 1.5, bottom: -1.5, near: 0.5, far: 10 });
+key.shadow.normalBias = 0.006;
+key.shadow.radius = 5;
+// The rims cast shadows as well, otherwise they shine through the helmet onto the nose.
+for (const rim of [lamps[2], lamps[3]]) {
+  rim.castShadow = true;
+  rim.shadow.mapSize.set(1024, 1024);
+  Object.assign(rim.shadow.camera, { left: -1.4, right: 1.4, top: 1.4, bottom: -1.4, near: 0.5, far: 10 });
+  rim.shadow.normalBias = 0.008;
+  rim.shadow.radius = 4;
+}
+
+// Match the soft falloff of the turnaround sheets. The floor is faded
+// into the bottom of the same sweep, with no horizon to cross on orbit.
+function sweep() {
+  const panel = document.createElement("canvas");
+  panel.width = 768;
+  panel.height = 512;
+  const g = panel.getContext("2d");
+  const bloom = g.createRadialGradient(390, 283, 26, 390, 283, 482);
+  bloom.addColorStop(0, "#27292c");
+  bloom.addColorStop(.64, "#1c1e21");
+  bloom.addColorStop(1, "#101215");
+  g.fillStyle = bloom;
+  g.fillRect(0, 0, panel.width, panel.height);
+  const texture = new T.CanvasTexture(panel);
+  texture.colorSpace = T.SRGBColorSpace;
+  return texture;
+}
+const backdrop = sweep();
+
+// The floor fades into the backdrop, so there is no horizon.
+const fade = document.createElement("canvas");
+fade.width = fade.height = 512;
+{
+  const g = fade.getContext("2d"), r = g.createRadialGradient(256, 256, 20, 256, 256, 256);
+  for (let k = 0; k <= 12; k++) { const f = k / 12, v = Math.round(255 * (1 - f) ** 2.4); r.addColorStop(f, `rgb(${v},${v},${v})`); }
+  g.fillStyle = r; g.fillRect(0, 0, 512, 512);
+}
+const floor = new T.Mesh(
+  new T.CircleGeometry(5, 64),
+  new T.MeshStandardMaterial({ roughness: 0.92, transparent: true, alphaMap: new T.CanvasTexture(fade), depthWrite: false }),
+);
+floor.rotation.x = -Math.PI / 2;
+floor.receiveShadow = true;
+scene.add(floor);
+
+const Y = new T.Vector3(0, 1, 0);
+let swing = 0;
+function aimLamps() {
+  const lights = rigs[state.light].lamps;
+  lamps.forEach((l, i) => l.position.set(lights[i][2], lights[i][3], lights[i][4]).applyAxisAngle(Y, swing));
+  scene.environmentRotation.y = swing;
+}
+function light(name) {
+  const rig = rigs[name];
+  scene.environment = rig.map ??= rig.room();
+  scene.environmentIntensity = rig.env;
+  scene.background = name === "sheet" ? backdrop : new T.Color(rig.back);
+  floor.receiveShadow = name !== "sheet";
+  floor.material.color.set(rig.back).multiplyScalar(name === "sheet" ? .43 : .62);
+  renderer.toneMappingExposure = rig.exposure;
+  rig.lamps.forEach(([c, s], i) => { lamps[i].color.set(c); lamps[i].intensity = s; });
+  aimLamps();
+}
+
+// --- operators -----------------------------------------------------------
+const low = [0, 0, 0, false, 0, 0, false, 0, 0];
+const moving = (v) => [v, 0, 0, false, v];
+const poses = {
+  hold: { label: "Ready", portrait: true, gun: true, args: [] },
+  neutral: { label: "Neutral", portrait: true, gun: false, still: true },
+  aim: { label: "Aim", gun: true, args: low },
+  raise: { label: "Raise", gun: true, args: [0, 0, 0, false, 0, 0, true], steps: 90 },
+  stride: { label: "Stride", portrait: true, gun: true, still: true },
+  walk: { label: "Walk", gun: true, args: moving(1.5) },
+  sprint: { label: "Sprint", gun: true, args: moving(5.4) },
+  crouch: { label: "Crouch", gun: true, args: [...low, 1, 0], y: 0.66 },
+  kneel: { label: "Kneel", gun: true, args: [...low, 1, 0], y: 0.705 },
+  reload: { label: "Reload", gun: true, args: [...low, 0, 0, 0.37] },
+  pistol: { label: "Sidearm", gun: true, pistol: true, args: low },
+  prone: { label: "Prone", gun: true, args: [...low, 1, 1], y: 0.3 },
+};
+// Freeze a loaded step at a reproducible point in the actual walk or run.
+// The close-action kits are mid-run. Rook and Flint step off the rear toe.
+// Receiver angles and trigger points use the same frame as portraitCarry.
+const strides = {
+  rook: { speed: 2.4, steps: 58, lean: .131, carry: [.615, .875, -.04, -.11, -.060, .316] },
+  flux: { speed: 5.6, steps: 70, lean: .171, carry: [.583, .883, -.041, -.09, -.059, .314] },
+  vale: { speed: 1.32, steps: 56, lean: .129 },
+  flint: { speed: 2.4, steps: 31, lean: .135, carry: [-.406, .633, -.128, -.15, -.031, .316] },
+  gray: { speed: 4.7, steps: 86, lean: .269, carry: [.61, .809, -.065, -.088, -.106, .321] },
+};
+// Signed half-steps in metres. A negative step plants the right foot in front.
+const reloadFooting = {
+  rook: { width: .192, step: .107, rise: .055 },
+  vale: { width: .193, step: .02, rise: .063 },
+  flint: { width: .19, step: -.073, rise: .054 },
+  gray: { width: .191, step: -.249, rise: .025 },
+};
+function study() {
+  const p = poses[state.pose], suit = suits[state.op];
+  // Start both Flux outfits after the idle glance and magazine check.
+  if (state.pose === "hold" && suit === "flux") return { ...p, steps: 165 };
+  if (state.pose === "hold" && suit === "gray")
+    return { ...p, steps: 165, stride: { carry: [.518, 1.036, -.052, -.106, -.139, .306] } };
+  if (state.pose === "kneel") {
+    const pitch = { rook: -.060, flux: -.037, vale: -.055, flint: -.060, gray: -.038 }[suit];
+    return { ...p, args: [...low.slice(0, 8), pitch, 1, 0] };
+  }
+  if (state.pose === "stride") {
+    const s = strides[suit];
+    return { ...p, args: moving(s.speed), steps: s.steps, stride: s };
+  }
+  if (state.pose === "reload") {
+    // Navy Flux changes magazines from a knee. The gray jacket sheet
+    // shows the same weapon raised while standing.
+    if (suit === "flux") return { ...p, stance: "kneelLeft", args: [...low, 1, 0, .37], y: .705 };
+    if (suit === "gray") return { ...p, args: [...low, 0, 0, .77] };
+    if (suit === "flint") return { ...p, args: [...low, 0, 0, .426] };
+    if (suit === "vale") return { ...p, args: [...low, 0, 0, .325] };
+  }
+  return p;
+}
+const actors = new Map();
+const turntable = new T.Group();
+scene.add(turntable);
+let cur;
+floorContact(floor, () => cur, () => state.light === "sheet", lamps);
+
+function studioProp(art) {
+  const prop = weaponProp(art);
+  if (art === "vss") scoutPreview(prop);
+  if (art === "shotgun") pumpPreview(prop);
+  // Under the bright soft boxes the sand finish reads yellow. Tint only
+  // the viewer instance, keeping the gun and its slung copy identical.
+  if (art === "scarl") {
+    const tan = new T.Color(.405, .431, .482);
+    prop.traverse((part) => {
+      if (!part.isMesh) return;
+      part.material = part.material.clone();
+      part.material.color.multiply(tan);
+      part.material.envMapIntensity *= .8;
+    });
+  }
+  return prop;
+}
+
+function actorFor(i, portrait, pistol = false) {
+  const role = roleOf(i);
+  const id = i + (portrait ? "p" : pistol ? "s" : "");
+  if (actors.has(id)) return actors.get(id);
+  const root = new T.Group(), hands = new T.Group();
+  root.add(hands);
+  turntable.add(root);
+  const animate = createActor(root, role, hands, portrait, suits[i]);
+  const art = (pistol ? roster[role].secondary : roster[role]).art;
+  const prop = studioProp(art);
+  hands.add(prop);
+  animate.equip(viewAssets(art).rig, prop);
+  const skins = [];
+  root.traverse((mesh) => {
+    if (!mesh.isMesh) return;
+    const material = mesh.material;
+    const base = Object.fromEntries(operatorMapFields.map((f) => [f, material[f]]));
+    skins.push({ mesh, material, base });
+  });
+  const a = { root, hands, animate, skins, op: i, updateJoints: jointHelpers(root) };
+  actors.set(id, a);
+  return a;
+}
+
+// The sidearm sheet shows Rook retaining his rifle on a two-point sling.
+// Start in the posed actor's coordinates and attach the whole assembly to
+// the upper spine once so it follows breathing and turntable motion.
+function slingPrimary(a) {
+  const carrier = new T.Group();
+  a.root.add(carrier);
+  const primary = studioProp("scarl");
+  const muzzle = new T.Vector3(.512, -.85, .104).normalize();
+  const across = new T.Vector3();
+  // Roll the magazine toward the opposite hip.
+  const up = new T.Vector3(.85, .512, 0).normalize();
+  across.crossVectors(muzzle, up).normalize();
+  primary.quaternion.setFromRotationMatrix(
+    new T.Matrix4().makeBasis(across, up, muzzle.negate()),
+  );
+  primary.scale.setScalar(worldScale.scarl);
+  primary.position.set(.03, 1.036, .239);
+  carrier.add(primary);
+  const mat = new T.MeshStandardMaterial({ color: 0x343429, roughness: .86 });
+  function webbing(points) {
+    const path = new T.CatmullRomCurve3(points.map((p) => new T.Vector3(...p)));
+    const shape = new T.Shape();
+    shape.moveTo(-.012, -.0015);
+    shape.lineTo(.012, -.0015);
+    shape.lineTo(.012, .0015);
+    shape.lineTo(-.012, .0015);
+    shape.closePath();
+    const strap = new T.Mesh(
+      new T.ExtrudeGeometry(shape, { steps: 28, bevelEnabled: false, extrudePath: path }), mat,
+    );
+    strap.castShadow = strap.receiveShadow = true;
+    carrier.add(strap);
+  }
+  webbing([[-.125, 1.47, -.033], [-.128, 1.505, .051],
+           [-.129, 1.47, .128], [-.119, 1.383, .201]]);
+  webbing([[.126, 1.473, -.04], [.145, 1.50, .048],
+           [.168, 1.405, .156], [.204, 1.217, .196], [.192, .963, .267]]);
+  a.root.updateWorldMatrix(true, true);
+  a.root.getObjectByName("mixamorigSpine2").attach(carrier);
+  a.slung = carrier;
+  carrier.traverse((mesh) => {
+    if (mesh.isMesh) a.skins.push({ mesh, material: mesh.material });
+  });
+}
+
+// The neutral stance of the reference sheets: arms hanging, hands relaxed.
+function neutral(a) {
+  // The straight-on study resets the head, so it must also clear the
+  // inspection glance and any partial blink captured on the last tick.
+  for (const { mesh } of a.skins) {
+    const keys = mesh.morphTargetDictionary;
+    if (keys?.Blink === undefined) continue;
+    const w = mesh.morphTargetInfluences;
+    w[keys.Blink] = relaxedBlink;
+    if (keys.GazeRight !== undefined) w[keys.GazeRight] = 0;
+    if (keys.GazeUp !== undefined) w[keys.GazeUp] = .22;
+  }
+  let sk;
+  a.root.traverse((o) => { if (o.isSkinnedMesh) sk ??= o.skeleton; });
+  const q = new T.Quaternion(), p = new T.Vector3(), s = new T.Vector3(), m = new T.Matrix4();
+  const short = (b) => b.name.replace(/_0\d+$/, "").replace("mixamorig", "");
+  sk.bones.forEach((b, j) => {
+    const up = sk.bones.indexOf(b.parent);
+    if (up < 0 || !/Arm|Hand|Shoulder|Spine|Neck|Head|Elbow_Pads/.test(b.name)) return;
+    m.copy(sk.boneInverses[j]).invert().premultiply(sk.boneInverses[up]).decompose(p, q, s);
+    b.quaternion.copy(q);
+  });
+  // Set the anatomical axes in actor space even after orbiting a pose.
+  a.root.updateWorldMatrix(true, true);
+  const turn = (name, axis, angle) => {
+    const b = sk.bones.find((x) => short(x) === name);
+    const w = new T.Quaternion().setFromRotationMatrix(m.extractRotation(b.parent.matrixWorld));
+    b.quaternion.premultiply(w.clone().invert().multiply(new T.Quaternion().setFromAxisAngle(axis, angle)).multiply(w));
+    a.root.updateMatrixWorld(true);
+  };
+  const Z = new T.Vector3(0, 0, 1).transformDirection(a.root.matrixWorld);
+  // The shoulders are asymmetric in bind space. Leave clearance on both
+  // sides of the belt, including the pistol grip on the right thigh.
+  // Split the slope between the shoulder girdle and the sleeve head.
+  // Leave the elbows outside the vest and let the wrists fall back in.
+  const light = a.op === 1;
+  const drop = light ? .147 : a.op === 0 ? .127 : .109;
+  const open = light ? .008 : .005;
+  turn("LeftShoulder", Z, -drop);
+  turn("RightShoulder", Z, drop - .012);
+  turn("LeftArm", Z, -.893 + drop + open);
+  turn("RightArm", Z, .860 - drop - open);
+  turn("RightForeArm", Z, .193);
+  turn("LeftForeArm", Z, -.165);
+  const X = new T.Vector3(1, 0, 0).transformDirection(a.root.matrixWorld);
+  for (const side of ["Left", "Right"]) {
+    turn(side + "ForeArm", X, .204);
+    turn(side + "Hand", X, .193);
+  }
+  turn("RightHand", Z, -.112);
+  turn("LeftHand", Z, .078);
+
+  // Turn the gloved knuckles out as the arms settle alongside the kit.
+  for (const side of ["Right", "Left"]) {
+    const sign = side === "Left" ? -1 : 1;
+    const joint = (part) => sk.bones.find((x) => short(x) === side + part);
+    const axis = joint("ForeArm").getWorldPosition(new T.Vector3())
+      .sub(joint("Hand").getWorldPosition(p)).normalize();
+    turn(side + "ForeArm", axis, sign * .223);
+    turn(side + "Hand", axis, sign * .059);
+    // Bend about each finger's local hinge, keeping the fingers together.
+    for (const [j, f] of ["Index", "Middle", "Ring", "Pinky"].entries()) {
+      const curl = .96 + .094 * j;
+      joint("Hand" + f + 1).rotation.set(.285 * curl, 0, (.022 * j - .038) * sign);
+      joint("Hand" + f + 2).rotation.set(.63 * curl, 0, 0);
+      joint("Hand" + f + 3).rotation.set(.385 * curl, 0, 0);
+    }
+  }
+  a.updateJoints();
+}
+
+// Full-size maps for the operator on screen. The previous set is released.
+let fine = null, pending = null;
+const small = matchMedia("(pointer:coarse) and (max-width:700px)").matches;
+async function sharpen(i) {
+  if (small || pending?.op === i) return;
+  pending?.controller.abort();
+  pending = null;
+  if (fine?.op === i) return;
+  const controller = new AbortController();
+  pending = { op: i, controller };
+  const maps = await lobbyOperatorMaps(suits[i], controller.signal,
+    suits[i] in previews ? variants : undefined).catch(() => null);
+  if (controller.signal.aborted) {
+    if (maps) disposeOperatorMaps(maps);
+    return;
+  }
+  pending = null;
+  if (!maps?.size) return;
+  const was = fine;
+  fine = { op: i, maps };
+  for (const a of actors.values()) dress(a);
+  if (was) disposeOperatorMaps(was.maps);
+}
+function dress(a) {
+  for (const { mesh, material, base } of a.skins) {
+    if (!mesh.isSkinnedMesh) continue;
+    const m = fine?.op === a.op && fine.maps.get(material.name === "Balaclava" ? "HeadGear.001" : material.name);
+    for (const f of operatorMapFields) {
+      if (!base[f]) continue;
+      const next = (m && m[f]) || base[f];
+      if (next) { next.anisotropy = 8; material[f] = next; }
+    }
+  }
+}
+const clay = new T.MeshStandardMaterial({ color: 0x9a9a98, roughness: 0.78 });
+const wire = new T.MeshBasicMaterial({ color: 0xf0efe9, wireframe: true });
+function surface(a) {
+  for (const { mesh, material } of a.skins) mesh.material = state.surface === "clay" ? clay : state.surface === "wire" ? wire : material;
+}
+
+let clock = performance.now();
+function pose() {
+  const p = study(), a = actorFor(state.op, !!p.portrait, !!p.pistol);
+  for (const other of actors.values()) other.root.visible = other === a;
+  cur = a;
+  a.hands.visible = p.gun;
+  a.root.position.y = 0;
+  dress(a);
+  surface(a);
+  a.animate.stance = p.stance ?? state.pose;
+  a.hands.userData.strideStudy = p.stride;
+  a.animate.footing = state.pose === "reload" ? reloadFooting[suits[state.op]] : undefined;
+  a.elapsed = 0;
+  a.args = [...(p.args ?? [])];
+  a.animate(0, ...a.args);
+  for (let k = 0; k < (p.steps ?? 40); k++) a.animate(1 / 60, ...a.args);
+  a.root.updateMatrixWorld(true);
+  if (state.pose === "neutral") neutral(a);
+  if (p.pistol && a.op === 0 && !a.slung) slingPrimary(a);
+  surface(a);
+  $("name").textContent = roster[roleOf(state.op)].name;
+  $("role").textContent = roles[roleOf(state.op)] + (colors[suits[state.op]] ?? "");
+}
+
+// --- camera --------------------------------------------------------------
+const views = {
+  front: { label: "Front", az: 0.0, y: 0.95, h: 2.15 },
+  three: { label: "Angle", az: 0.62, y: 0.95, h: 2.15 },
+  side: { label: "Side", az: -1.571, y: 0.95, h: 2.15 },
+  back: { label: "Back", az: 2.6, y: 0.95, h: 2.15 },
+  chest: { label: "Vest", az: 0.3, h: 0.95 },
+  shoulder: { label: "Shoulder", az: -1.98, h: .62 },
+  belt: { label: "Belt", az: -1.89, h: .635 },
+  boots: { label: "Boots", az: -1.25, h: .73 },
+  head: { label: "Head", az: 0.38, h: 0.6 },
+};
+let flight = null;
+function frame(name, jump) {
+  const v = views[name], p = study(), full = v.h > 2;
+  // Measure anchors in neutral turntable space. The head, toes and
+  // trouser belt translate independently when kneeling or lying down.
+  turntable.rotation.y = 0;
+  turntable.updateMatrixWorld(true);
+  const at = (joint) => cur.root.getObjectByName("mixamorig" + joint).getWorldPosition(new T.Vector3());
+  const prone = state.pose === "prone";
+  const moving = ["stride", "sprint", "walk"].includes(state.pose);
+  const target = new T.Vector3(0, p.y ?? .95, 0);
+  let el = prone ? .32 : .09;
+  let height = v.h, wide = v.h * .87;
+  if (full) {
+    // Leave room for the suppressor and for an entire running stride.
+    const side = Math.abs(Math.sin(v.az));
+    wide = prone ? 1.26 + 1.44 * side : moving ? 1.48 + .85 * side : 1.18 + .77 * side;
+    if (prone) {
+      height = 1.53 + .19 * side;
+      target.z = -.13;
+    } else if (p.y) {
+      height = 2 * p.y + .22;
+      target.z = .045;
+    }
+  } else if (name === "head") {
+    target.copy(at("Head"));
+    target.y += prone ? .081 : .137;
+    target.z += prone ? .106 : .025;
+  } else if (name === "chest") {
+    target.copy(at("Spine2"));
+    if (!prone) target.z += .074;
+    else el = .15;
+  } else if (name === "shoulder") {
+    target.copy(at("RightArm")).lerp(at("RightForeArm"), .28);
+    if (!prone) target.y -= .032;
+    target.x += .048;
+  } else if (name === "belt") {
+    target.copy(at("RightUpLeg")).lerp(at("RightLeg"), .22);
+    target.y += prone ? .015 : .062;
+    target.x -= .042;
+  } else if (name === "boots") {
+    target.lerpVectors(at("LeftFoot"), at("RightFoot"), .5);
+    target.z += prone ? -.012 : .06;
+    target.y = prone ? .202 : moving ? .358 : .26;
+    wide = moving ? 1.64 : 1.035;
+    el = prone ? .21 : .064;
+    if (moving) height = 1.05;
+  }
+  const usable = Math.max(.15, 1 - $("dock").offsetHeight / innerHeight);
+  const tan = Math.tan((camera.fov * Math.PI) / 360);
+  const d = Math.max(height / usable, wide / camera.aspect) / (2 * tan) * 1.04;
+  const eye = new T.Vector3(Math.sin(v.az) * Math.cos(el), Math.sin(el), Math.cos(v.az) * Math.cos(el)).multiplyScalar(d).add(target);
+  if (jump || matchMedia("(prefers-reduced-motion:reduce)").matches) {
+    camera.position.copy(eye); orbit.target.copy(target); flight = null;
+  } else flight = { t: 0, a: camera.position.clone(), b: eye, ta: orbit.target.clone(), tb: target };
+}
+canvas.addEventListener("pointerdown", () => { flight = null; $("hint").style.opacity = 0; mark("view", null); });
+canvas.addEventListener("wheel", () => { flight = null; $("hint").style.opacity = 0; }, { passive: true });
+
+function resize() {
+  const w = innerWidth, h = innerHeight, dock = $("dock").offsetHeight;
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h;
+  camera.setViewOffset(w, h, 0, dock / 2, w, h);
+  camera.updateProjectionMatrix();
+}
+addEventListener("resize", () => { resize(); if (state.view) frame(state.view, true); });
+
+// --- controls ------------------------------------------------------------
+const choices = {
+  pose: ["Pose", Object.entries(poses).map(([k, v]) => [k, v.label])],
+  light: ["Light", Object.entries(rigs).map(([k, v]) => [k, v.label])],
+  view: ["View", Object.entries(views).map(([k, v]) => [k, v.label])],
+  surface: ["Surface", [["full", "Textured"], ["clay", "Clay"], ["wire", "Wireframe"]]],
+  more: ["Motion", [["spin", "Turntable"], ["follow", "Light follows view"]]],
+};
+$("ops").innerHTML = suits.map((s, i) => `<button id="op-${s}" data-i="${i}" aria-pressed="false"></button>`).join("");
+suits.forEach((s, i) => ($("op-" + s).textContent = roster[roleOf(i)].name + (colors[s] ?? "")));
+$("sets").innerHTML = Object.entries(choices).map(([k, [label, list]]) =>
+  `<div><span id="l-${k}">${label}</span><nav role="group" aria-labelledby="l-${k}">${list.map(([v, t]) => `<button data-k="${k}" data-v="${v}" aria-pressed="false">${t}</button>`).join("")}</nav></div>`).join("");
+function mark(k, v) {
+  state[k] = v;
+  document.querySelectorAll(`[data-k="${k}"]`).forEach((b) => b.setAttribute("aria-pressed", b.dataset.v === v));
+}
+const toggle = (v) => document.querySelector(`[data-v="${v}"]`).setAttribute("aria-pressed", state[v]);
+function pick(i) {
+  state.op = i;
+  document.querySelectorAll("#ops button").forEach((b, j) => b.setAttribute("aria-pressed", j === i));
+  pose();
+  if (state.view) frame(state.view, true);
+  sharpen(i);
+}
+function start() {
+  $("ops").onclick = (e) => e.target.dataset.i && pick(+e.target.dataset.i);
+  $("sets").onclick = (e) => {
+    const { k, v } = e.target.dataset;
+    if (!k) return;
+    if (k === "more") { state[v] = !state[v]; if (v === "follow" && !state.follow) swing = 0; toggle(v); return; }
+    mark(k, v);
+    if (k === "pose") { const keep = state.view ?? "front"; pose(); if (state.view || study().y) { mark("view", keep); frame(keep); } }
+    if (k === "light") light(v);
+    if (k === "view") frame(v);
+    if (k === "surface") surface(cur);
+  };
+  addEventListener("keydown", (e) => {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (/^[1-5]$/.test(e.key)) pick(+e.key - 1);
+  });
+}
+
+// --- loop ----------------------------------------------------------------
+// Exercise the live patrol-to-aim blend rather than interpolating between
+// two posed snapshots. The same shoulder reach, grip and cloth rig run at
+// each step. Hold each end of the move long enough to inspect the seam.
+function advance(dt) {
+  if (!cur || poses[state.pose].still || dt <= 0) return;
+  cur.elapsed = (cur.elapsed + dt) % 3.6;
+  if (state.pose === "raise") {
+    cur.args[6] = cur.elapsed < .68 || cur.elapsed >= 2.22;
+  }
+  cur.animate(dt, ...cur.args);
+}
+function tick(now) {
+  const dt = Math.min((now - clock) / 1000, 0.05);
+  clock = now;
+  if (state.spin) turntable.rotation.y += dt * 0.5;
+  advance(dt);
+  if (flight) {
+    flight.t = Math.min(1, flight.t + dt / 0.7);
+    const e = flight.t * flight.t * (3 - 2 * flight.t);
+    // Travel round the figure, not through it.
+    const f = flight, sa = new T.Spherical().setFromVector3(f.a.clone().sub(f.ta)), sb = new T.Spherical().setFromVector3(f.b.clone().sub(f.tb));
+    let da = sb.theta - sa.theta;
+    da -= Math.PI * 2 * Math.round(da / (Math.PI * 2));
+    orbit.target.lerpVectors(f.ta, f.tb, e);
+    camera.position.setFromSpherical(new T.Spherical(T.MathUtils.lerp(sa.radius, sb.radius, e), T.MathUtils.lerp(sa.phi, sb.phi, e), sa.theta + da * e)).add(orbit.target);
+    if (flight.t === 1) flight = null;
+  }
+  orbit.update(dt);
+  if (state.follow) {
+    let d = Math.atan2(camera.position.x - orbit.target.x, camera.position.z - orbit.target.z) - swing;
+    d -= Math.PI * 2 * Math.round(d / (Math.PI * 2));
+    swing += d * (1 - Math.exp(-7 * dt));
+  }
+  aimLamps();
+  renderer.render(scene, camera);
+}
+
+try {
+  resize();
+  light("sheet");
+  const search = new URLSearchParams(location.search);
+  const preset = (list, key, fallback) => Object.hasOwn(list, search.get(key)) ? search.get(key) : fallback;
+  mark("light", "sheet");
+  mark("pose", preset(poses, "pose", "hold"));
+  mark("view", preset(views, "view", "front"));
+  mark("surface", "full");
+  toggle("spin");
+  toggle("follow");
+  renderer.render(scene, camera);
+  await loadAssets(renderer, (f) => { if (!total) $("bar").style.width = f * 100 + "%"; }, previews);
+  counting = false;
+  resize();
+  start();
+  pick(Math.max(0, suits.indexOf(search.get("op"))));
+  $("load").classList.add("done");
+  renderer.setAnimationLoop(tick);
+  window.viewer = { settle: (a) => { swing = a; aimLamps(); }, T, scene, camera, orbit, renderer, actorFor, viewAssets, weaponProp, turntable, state, pick, mark, pose, light, frame, tick, advance, surface, get cur() { return cur; }, get fine() { return fine; }, stop: () => renderer.setAnimationLoop(null) };
+} catch (e) {
+  console.error(e);
+  $("bytes").textContent = "The models could not be loaded. Reload the page to try again. (" + e.message + ")";
+}
+</script>
+</body>
+</html>

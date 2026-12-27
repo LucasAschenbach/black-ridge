@@ -3,7 +3,7 @@
 // node tools/reflection-bake.mjs [output directory]
 import { chromium } from "playwright";
 import { createServer } from "vite";
-import { execFileSync } from "node:child_process";
+import { storeFace, encodeWebp } from "./probe-writer.mjs";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { probeLayout, stations, factor, stops } from "../src/render/probe-atlas.js";
@@ -107,52 +107,9 @@ try {
         },
         { name, i, layout, factor, stops },
       );
-      layout.layers.forEach(({ size, faces }, level) => {
-        const [u, v] = faces[i];
-        const src = Buffer.from(data[level], "base64");
-        // Clamp the four guard pixels on all sides of each face.
-        for (let row = -4; row < size + 4; row++) {
-          const dst = ((row + v) * width + u) * 3;
-          const offset = Math.min(size - 1, Math.max(0, row)) * size * 3;
-          src.copy(pixels, dst, offset, offset + size * 3);
-          pixels.fill(src.subarray(offset, offset + 3), dst - 12, dst);
-          pixels.fill(
-            src.subarray(offset + size * 3 - 3, offset + size * 3),
-            dst + size * 3,
-            dst + size * 3 + 12,
-          );
-        }
-      });
+      storeFace(pixels, layout, i, data);
     }
-    const webp = execFileSync(
-      "ffmpeg",
-      [
-        "-v",
-        "error",
-        "-f",
-        "rawvideo",
-        "-pix_fmt",
-        "rgb24",
-        "-s",
-        width + "x" + height,
-        "-blocksize",
-        "1048576",
-        "-i",
-        "pipe:0",
-        "-frames:v",
-        "1",
-        "-c:v",
-        "libwebp",
-        "-quality",
-        name === "dispatch" ? "93" : "89",
-        "-compression_level",
-        "6",
-        "-f",
-        "webp",
-        "-",
-      ],
-      { input: pixels, maxBuffer: 16000000 },
-    );
+    const webp = encodeWebp(pixels, layout, name === "dispatch" ? 93 : 89);
     if (errors.length) throw Error(errors.join("\n"));
     writeFileSync(join(output, "light-" + name + ".webp"), webp);
     console.log(

@@ -4,6 +4,8 @@ import { chromium } from "playwright";
 import { createServer } from "vite";
 import { mkdirSync, writeFileSync } from "node:fs";
 import assert from "node:assert/strict";
+import { sightProbe, sightStudy } from "./sight-study.mjs";
+import { magazineProbe, magazineStudy } from "./magazine-study.mjs";
 import { actorTools } from "./actor-study.mjs";
 import { shellClock, shellContact } from "../src/game/combat.js";
 import { sectorTools } from "./sector-takes.mjs";
@@ -157,6 +159,8 @@ window.locationView=([x,z,a,b])=>{
   }
 };
 (${filmTools.toString()})();
+(${sightProbe.toString()})();
+(${magazineProbe.toString()})();
 (${actorTools.toString()})();
 (${sectorTools.toString()})();
 window.previewSetup=()=>{
@@ -275,6 +279,7 @@ window.previewFrame=({kit,at=0,mode='hip',az=0,low=0,prone=0,speed=0,subject=0,r
     assert.ok(phases[0] > 0);
     assert.deepEqual(phases, [phases[0], phases[0], phases[0], 0]);
   }
+  if (studies.includes("magazines")) await magazineStudy(p);
   if (studies.includes("cadence")) {
     for (const [missing, available, hz] of [
       [6, 30, 60],
@@ -410,6 +415,7 @@ window.previewFrame=({kit,at=0,mode='hip',az=0,low=0,prone=0,speed=0,subject=0,r
       }
     }
   }
+  if (studies.includes("sights")) await sightStudy(p, save);
   if (studies.includes("film")) await captureFilm(p, out);
   const poses = {};
   async function shot(name, options) {

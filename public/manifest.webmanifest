@@ -1,0 +1,16 @@
+{
+  "id": "/",
+  "name": "Black Ridge",
+  "short_name": "Black Ridge",
+  "description": "Play Sector 07 solo or with friends in a private room.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "theme_color": "#080d12",
+  "background_color": "#080d12",
+  "icons": [
+    { "src": "/icons/ridge-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icons/ridge-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}

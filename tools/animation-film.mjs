@@ -5,6 +5,7 @@ import { once } from "node:events";
 import { writeFileSync, unlinkSync } from "node:fs";
 import assert from "node:assert/strict";
 import { kits as loadouts } from "../src/game/loadouts.js";
+import { sightTakes } from "./sight-study.mjs";
 import { sectorTakes, contactTakes } from "./sector-takes.mjs";
 
 // Injected by animation-study.mjs into the local renderer for development only.
@@ -16,6 +17,7 @@ export function filmTools() {
     operator = k.sidearm
       ? roster.find((primary) => primary.secondary === k)
       : k;
+    currentOperator = roster.indexOf(operator);
     equip(+!!k.sidearm);
     const backup = slot ? operator : operator.secondary;
     stowed = {
@@ -80,6 +82,12 @@ export function filmTools() {
       [x, z, a, b] = point;
     if (i === 0) {
       const k = window.holdKit(kit);
+      if (scene.turns) $("hud").style.display = "none";
+      if (scene.optic) {
+        const code = scene.optic * 9;
+        weapon = fitKit(k, code);
+        model.fit(code);
+      }
       ammo = clip ?? k.mag;
       reserve = k.mag * 2;
       loading = zoom = kick = recovery = queuedShot = swapTime = cool = 0;
@@ -117,7 +125,17 @@ export function filmTools() {
           window.onkeydown({ code: key, repeat: false, preventDefault() {} });
       }
     if (scene.end) window.placeCast(scene, i, dt);
-    else if (!fittings.active) {
+    else if (scene.turns) {
+      let x = a, y = b;
+      for (const [at, duration, dx, dy] of scene.turns) {
+        const f = T.MathUtils.smoothstep(t, at, at+duration);
+        x+=dx*f;
+        y+=dy*f;
+      }
+      model.look((yaw-x)/.0015, (y-pitch)/.0015);
+      yaw=x;
+      pitch=y;
+    } else if (!fittings.active) {
       yaw = a + 0.012 * Math.sin(1.43 * t) + 0.024 * Math.sin(0.67 * t);
       pitch = b + 0.004 * Math.sin(1.77 * t);
       if (scene.bank && t > scene.bank) {
@@ -325,7 +343,9 @@ const kitReview = [
 export async function captureFilm(p, out) {
   const fps = +(process.env.FPS || 30);
   const selected = (
-    process.env.CONTACTS
+    process.env.SIGHTS
+      ? sightTakes
+      : process.env.CONTACTS
       ? contactTakes
       : process.env.VISTAS
       ? sectorTakes

@@ -13,7 +13,9 @@ import { wallRaise } from "./weapons/weapon-motion.js";
 import { lobbySlot } from "./ui/deployment.js";
 import { setupControls } from "./ui/controls.js";
 import { controller } from "./ui/gamepad.js";
-import { fitKit, variants } from "./game/attachments.js";
+import { phoneInput, touchControls } from "./ui/touch.js";
+import { sizeViewport, viewport } from "./ui/viewport.js";
+import { fitKit, stationChoice, variants } from "./game/attachments.js";
 import { playerBody, remoteKit } from "./characters/actor-gear.js";
 import { fieldKit } from "./ui/field-kit.js";
 import { library } from "../recording/library.js";
@@ -39,6 +41,8 @@ import {
   advanceReload,
 } from "./game/combat.js";
 import { cacheSun, createCulling, finishCapture } from "./render/rendering.js";
+import { loadActorDetail, setActorDetail } from "./render/actor-detail.js";
+import { loadLevels } from "./render/mesh-levels.js";
 import { resetStats, damage, standings } from "./game/standings.js";
 import { damageLens } from "./ui/damage.js";
 import { drawBearing } from "./ui/field.js";
@@ -83,6 +87,7 @@ import {
   soloTitle,
   kitSummary,
   showcase,
+  loadingLobby,
   progress,
   roster,
   kits,
@@ -104,18 +109,25 @@ import { ridgeline, stormFront } from "./world/nature/ridgeline.js";
 import { installGantry } from "./world/gantry.js";
 import { Motion } from "./game/movement.js";
 import { cinema } from "./render/cinema.js";
+import { framePacer } from "./render/pacing.js";
+import { mobileRatio, resolutionBudget } from "./render/resolution.js";
+import mobileAssets from "./render/mobile-assets.json";
+import { assetURL } from "./asset-url.js";
+import { groundContacts } from "./render/ground-contacts.js";
+import { broadSun } from "./render/sun-filter.js";
 import { overview } from "./ui/overview.js";
 import { weatherRoad, atmosphere } from "./render/atmosphere.js";
 import { makeField } from "./game/navigation.js";
 import { foley } from "./audio/foley.js";
 import { shotReflections } from "./audio/weapon-audio.js";
-import { indexShots } from "./render/shot-trace.js";
+import { prepareShots, traceVolley } from "./render/shot-trace.js";
 import { createImpacts } from "./render/effects.js";
 import { buildView } from "./weapons/viewmodel.js";
 import { reloadCues } from "./weapons/weapon-motion.js";
 import { fitWarehouse } from "./world/warehouse.js";
 import {
   loadAssets,
+  operatorSuit,
   placeModels as placeAsset,
   createActor,
   viewAssets,
@@ -123,7 +135,7 @@ import {
 } from "./assets.js";
 import * as T from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
-import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { staticBatch } from "./render/static-batch.js";
 const $ = (id) => document.getElementById(id),
   V = T.Vector3,
   pi = Math.PI;
@@ -141,7 +153,12 @@ const labRun =
   import.meta.env.MODE === "lab" &&
   new URLSearchParams(location.search).get("policy");
 let labRoom;
-const options = lobby(labRun);
+const phone = phoneInput();
+document.documentElement.classList.toggle("phone", phone);
+sizeViewport(phone, innerWidth, innerHeight);
+const options = lobby(labRun, phone);
+// A checkpoint uses the room transport with the lobby's actual match rules.
+const roomMatch = () => !trial && (options.mode === 2 || !!labRun);
 const {
   rec,
   config: recordConfig,
@@ -258,6 +275,10 @@ function readRecording() {
   return { actors: rows, game: match, view, motion, own, visibleActors };
 }
 const scoreAudio = soundtrack();
+if (phone) {
+  $("quality").value = "mobile";
+  $("frameLimit").value = "30";
+}
 let inLobby = true,
   portrait,
   currentOperator = 0,
@@ -269,21 +290,29 @@ for (const id of [
   "ads",
   "stickSens",
   "stickAds",
+  "touchSens",
+  "touchAds",
+  "touchOpacity",
   "fov",
   "vol",
   "music",
   "menuVolume",
   "quality",
   "resolution",
+  "frameLimit",
+  "mobileLight",
   "blur",
   "bodycam",
 ]) {
   const el = $(id);
   const numeric = el.type === "range";
   try {
-    el.value = localStorage.getItem("blackridge." + id) || el.value;
+    const saved = localStorage.getItem("blackridge." + id);
+    if (saved && (numeric || Array.from(el.options).some(o=>o.value===saved))) el.value = saved;
   } catch {}
   function displayRange() {
+    if (id === "touchOpacity")
+      document.documentElement.style.setProperty("--touch-opacity", el.valueAsNumber / 100);
     $(id + "Value").textContent = el.value + (id === "fov" ? "°" : "%");
     if (id === "fov") {
       // Approximate framing from a fixed image, relative to the widest angle.
@@ -298,7 +327,10 @@ for (const id of [
   }
   function sync() {
     if (id === "quality" || id === "resolution") resize();
-    else if (numeric) displayRange();
+    else if (id === "mobileLight") {
+      world.userData.mobileLight = world.userData.mobile && el.value === "on";
+      pausedFrame = false;
+    } else if (numeric) displayRange();
     if (["vol", "music"].includes(id)) scoreAudio.mix();
     if (id === "vol" && master) master.gain.value = +el.value / 100;
     try {
@@ -323,38 +355,117 @@ for (const id of ["hudCurve", "hudSway"]) {
   };
 }
 let master;
-setupControls();
+setupControls(phone || navigator.maxTouchPoints > 0);
 $("options").onclick = () => $("settings").showModal();
-const renderer = new T.WebGLRenderer({ antialias: true });
+// Deciding before the first request avoids transient full-size decodes on
+// phones. A preset switch during a match never unloads a live weapon or rig.
+const compactAssets = $("quality").value === "mobile";
+const mobilePaths = new Set(compactAssets ? mobileAssets : []);
+function modelURL(url) {
+  return assetURL(mobilePaths.has(url) ? "/mobile" + url.replace(/\.jpg$/, ".webp") : url);
+}
+T.DefaultLoadingManager.setURLModifier(modelURL);
+function graphicsError(title, message, recover = false) {
+  const dialog = $("graphicsIssue");
+  if (dialog.open) return;
+  $("graphicsTitle").textContent = title;
+  $("graphicsMessage").textContent = message;
+  $("graphicsRetry").onclick = () => location.reload();
+  const light = $("graphicsLight");
+  const recoveryHeight = $("resolution").value === "360" ? "360" : "540";
+  light.textContent = "Use Mobile at " + recoveryHeight + "p without volumetric light";
+  light.hidden = !recover || (compactAssets && $("quality").value === "mobile" &&
+    $("mobileLight").value === "off" && $("resolution").value === recoveryHeight);
+  light.onclick = () => {
+    try {
+      localStorage.setItem("blackridge.quality", "mobile");
+      localStorage.setItem("blackridge.resolution", recoveryHeight);
+      localStorage.setItem("blackridge.frameLimit", "30");
+      localStorage.setItem("blackridge.mobileLight", "off");
+      location.reload();
+    } catch {
+      light.hidden = true;
+      $("graphicsMessage").textContent = "The browser cannot save graphics settings. Close other tabs and reload.";
+    }
+  };
+  dialog.oncancel = (e) => e.preventDefault();
+  dialog.showModal();
+}
+let renderer;
+try {
+  renderer = new T.WebGLRenderer({ antialias: !compactAssets });
+} catch (error) {
+  graphicsError("WebGL 2 unavailable",
+    "Black Ridge needs WebGL 2. Try a current browser with hardware acceleration, or close other tabs and reload.");
+  throw error;
+}
+renderer.domElement.addEventListener("webglcontextlost", () => {
+  // Cached depth and reflection targets cannot be recreated from their
+  // source textures alone. Stop inputs and offer a deliberate restart.
+  if (active) pause();
+  graphicsError("Graphics interrupted",
+    "The browser released the graphics session. Reload to return to the lobby.", true);
+});
 document.body.append(renderer.domElement);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = T.PCFShadowMap;
 renderer.autoClear = false;
 const drawScene = cinema(renderer);
+const worldBudget = resolutionBudget(renderer);
 const drawVisor = createVisor(renderer);
 const stainLens = damageLens($("damage"));
 const world = new T.Scene(),
   camera = new T.PerspectiveCamera(66, 1, 0.025, 250),
   hands = new T.Scene(),
   view = new T.PerspectiveCamera(60, 1, 0.01, 5);
+const present = framePacer();
+let renderTime = 0;
 let pausedFrame = false;
 function resize() {
+  present(0, 0);
   pausedFrame = false;
   if (!innerWidth || !innerHeight) return;
+  sizeViewport(phone, innerWidth, innerHeight);
+  const { width: w, height: h } = viewport;
   // Auto follows the quality preset. Explicit heights keep the window's
   // aspect ratio and leave HUD layout and the camera field of view alone.
+  const adaptive = $("resolution").querySelector('[value="adaptive"]');
+  const mobile = world.userData.mobile = $("quality").value === "mobile";
+  $("mobileLight").parentElement.hidden = !mobile;
+  $("blur").parentElement.hidden = mobile;
+  world.userData.mobileLight = mobile && $("mobileLight").value === "on";
+  adaptive.disabled = !mobile && +$("quality").value <= 1;
+  if (adaptive.disabled && $("resolution").value === "adaptive") {
+    $("resolution").value = "auto";
+    try {
+      localStorage.setItem("blackridge.resolution", "auto");
+    } catch {}
+  }
   const mode = $("resolution").value;
-  const scale = mode === "native" ? devicePixelRatio : Number(mode) / innerHeight;
-  const auto = Math.min(devicePixelRatio, +$("quality").value);
+  const scale = mode === "native" ? devicePixelRatio : Number(mode) / h;
+  const auto = mobile ? mobileRatio(w, h, devicePixelRatio) :
+    Math.min(devicePixelRatio, +$("quality").value);
+  const variable = mode === "adaptive" || (mobile && mode === "auto");
+  $("qualityNote").hidden = !mobile && !compactAssets;
+  $("qualityNote").textContent = compactAssets !== mobile
+    ? "Reload the page to switch texture packs and shadow resolution."
+    : variable ? "Auto adapts the world to frame time. Weapons and sights stay sharp."
+    : "Mobile uses lighter textures and shadows. Choose Auto for adaptive resolution.";
+  broadSun.value = +$("quality").value > 1;
   // Bound memory use for the multisampled scene and postprocessing targets.
-  const budget = Math.sqrt((3840 * 2160) / (innerWidth * innerHeight));
+  const budget = Math.sqrt((3840 * 2160) / (w * h));
   const limit = Math.min(8192, renderer.capabilities.maxTextureSize);
-  renderer.setPixelRatio(Math.min(scale || auto, budget, limit / Math.max(innerWidth, innerHeight)));
-  renderer.setSize(innerWidth, innerHeight);
+  renderer.setPixelRatio(Math.min(scale || auto, budget, limit / Math.max(w, h)));
+  // The stylesheet owns the canvas layout. A stale inline width here can
+  // widen the layout viewport after rotation and shrink the entire HUD.
+  renderer.setSize(w, h, false);
   const { width, height } = renderer.domElement;
   $("renderSize").textContent = width + " × " + height;
+  $("renderSize").title = variable
+    ? "World resolution varies with frame time. Weapons and sights stay at output resolution."
+    : "The world renders at this resolution.";
   for (const c of [camera, view]) {
-    c.aspect = innerWidth / innerHeight;
+    c.aspect = w / h;
     c.updateProjectionMatrix();
   }
 }
@@ -362,21 +473,40 @@ onresize = resize;
 resize();
 const loadingAssets = loadAssets(renderer, (fraction) => {
   progress(fraction === 1 ? "Preparing scene" : "Loading assets", fraction * 66);
-});
+}, {}, compactAssets);
+const operatorLevels = loadActorDetail();
+const siteLevels = loadLevels("site");
 // Include the surface textures in the one-time reflection capture.
 const surfaces = new T.LoadingManager();
+surfaces.setURLModifier(modelURL);
 const surfacesReady = new Promise((resolve) => (surfaces.onLoad = resolve));
+// More texture requests arrive when the procedural landscape is built.
+// Don't resolve the manager in a gap between those batches.
+surfaces.itemStart("landscape");
 const loader = new T.TextureLoader(surfaces);
+const tiles = new Map();
 function texture(file, r = 1, normal = false) {
-  const t = loader.load("/" + file + ".jpg");
-  if (!normal) t.colorSpace = T.SRGBColorSpace;
+  // UV transforms belong to the texture, while Three keys the image upload
+  // on its shared Source and sampler state. Clone even for small variations
+  // so changing a hall's tiling cannot change another building.
+  const cached = tiles.get(file);
+  const t = cached ? cached.clone() : loader.load("/" + file + ".jpg");
+  if (!cached) tiles.set(file, t);
+  t.colorSpace = normal ? T.NoColorSpace : T.SRGBColorSpace;
   t.wrapS = t.wrapT = T.RepeatWrapping;
   t.repeat.set(r, r);
   t.anisotropy = 8;
   return t;
 }
+// Standard roughness samples G, and tangent-space normals can derive Z.
+// The custom floor and moss shaders still consume the original RGB.
+function surfaceRG(file, repeat) {
+  const map = texture(file, repeat, true);
+  map.format = T.RGFormat;
+  return map;
+}
 world.fog = new T.FogExp2(0x8995a0, 0.0092);
-const skyReady = evening(world, hands);
+const skyReady = evening(world, hands, renderer);
 const sun = new T.DirectionalLight(0xffd394, 5.35);
 sun.position.copy(sunlight).multiplyScalar(48);
 sun.castShadow = true;
@@ -390,7 +520,8 @@ Object.assign(sun.shadow.camera, {
   near: 0.1,
   far: 100,
 });
-sun.shadow.mapSize.set(4096, 2304);
+const shadowWidth = Math.min(compactAssets ? 2048 : 4096, renderer.capabilities.maxTextureSize);
+sun.shadow.mapSize.set(shadowWidth, Math.floor(shadowWidth * 9 / 16));
 sun.shadow.bias = -0.00017;
 sun.shadow.normalBias = 0.017;
 sun.shadow.radius = 0.84;
@@ -458,13 +589,11 @@ function combine(p) {
   const inv = p.matrixWorld.clone().invert();
   p.traverse((o) => {
     if (!o.isMesh) return;
-    const g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
-    g.applyMatrix4(new T.Matrix4().multiplyMatrices(inv, o.matrixWorld));
     if (!sets.has(o.material)) sets.set(o.material, []);
-    sets.get(o.material).push(g);
+    sets.get(o.material).push(o);
   });
   p.clear();
-  sets.forEach((gs, m) => mesh(p, mergeGeometries(gs), m, 0, 0, 0));
+  sets.forEach((items, m) => mesh(p, staticBatch(items, inv), m, 0, 0, 0));
 }
 const yard = group(world),
   blocks = [],
@@ -477,8 +606,8 @@ function surface(name, color, metalness, repeat = 1) {
     color,
     metalness,
     map: texture(prefix + "diff", repeat),
-    normalMap: texture(prefix + "nor_gl", repeat, true),
-    roughnessMap: texture(prefix + "rough", repeat, true),
+    normalMap: surfaceRG(prefix + "nor_gl", repeat),
+    roughnessMap: surfaceRG(prefix + "rough", repeat),
   });
 }
 const oxideMap = texture("assets/rusty_metal_03_diff", 1),
@@ -504,7 +633,7 @@ mats.set(0x49616e, glass);
 const applyMoss = mossLayer(texture,detailMap("porosity"));
 const wall = new T.MeshStandardMaterial({
   map: texture("concrete_wall_004diff"),
-  normalMap: texture("concrete_wall_004nor_gl", 1, true),
+  normalMap: surfaceRG("concrete_wall_004nor_gl"),
 });
 // Rain streaks, grime at wall bases and dirt caught below overhangs.
 wall.onBeforeCompile = (shader) => {
@@ -553,7 +682,7 @@ wall.onBeforeCompile = (shader) => {
 };
 const road = new T.MeshStandardMaterial({
   map: texture("asphalt_02diff", 14),
-  normalMap: texture("asphalt_02nor_gl", 14, true),
+  normalMap: surfaceRG("asphalt_02nor_gl", 14),
   color: 0xbec3c7,
   roughness: 0.7,
 });
@@ -639,6 +768,7 @@ function detailMap(name) {
 }
 const metalWear = detailMap("steel-wear"),
   metalRelief = detailMap("steel-normal");
+metalRelief.format = T.RGFormat;
 const galvanized = new T.MeshStandardMaterial({
   color: 0x758084,
   metalness: 0.47,
@@ -1080,18 +1210,32 @@ siteWorks({
 siteLabels(yard,freightEdges);
 serviceMarkings(freightEdges);
 serviceBay({ yard, box, rod, metal, gold, sheet, wall });
-combine(yard);
-const updateLeaves=overgrowth(world, loader, detailMap("bark"));
-thaw(world, reflections);
-const updateVerge = margins(world, freightEdges, loader, litter(world));
-interior(world, metalWear, metalRelief, oxideMap);
-for (const mesh of yard.children) {
-  if (mesh.material.transparent) mesh.castShadow = false;
-  // Opaque architectural shells occlude the detailed yard and interiors.
-  if (mesh.material === wall) mesh.renderOrder = -2;
-  if (mesh.material === road) mesh.renderOrder = -1;
+// On phones allow the menu to paint, accept taps and start receiving the
+// GLBs between construction steps. Use task boundaries, not animation
+// frames, so switching tabs during a load doesn't stall room reconnection.
+const yieldToMenu = () => globalThis.scheduler?.yield?.() ??
+  new Promise((resolve) => setTimeout(resolve, 0));
+let updateLeaves, updateVerge, reflect;
+async function buildYard() {
+  if (phone) await yieldToMenu();
+  combine(yard);
+  for (const mesh of yard.children) {
+    if (mesh.material.transparent) mesh.castShadow = false;
+    // Opaque architectural shells occlude the detailed yard and interiors.
+    if (mesh.material === wall) mesh.renderOrder = -2;
+    // The wet paving is expensive to shade. Let props and actors occlude it.
+    if (mesh.material === road) mesh.renderOrder = 1;
+  }
+  reflect = puddles(world, renderer, road, reflections);
+  if (phone) await yieldToMenu();
+  updateLeaves = overgrowth(world, loader, detailMap("bark"));
+  thaw(world, reflections);
+  if (phone) await yieldToMenu();
+  updateVerge = margins(world, freightEdges, loader, litter(world));
+  interior(world, metalWear, metalRelief, oxideMap);
+  surfaces.itemEnd("landscape");
 }
-const reflect = puddles(world, renderer, road, reflections);
+const yardReady = buildYard();
 const rubber = 0x12171b;
 let model;
 const props = group(world);
@@ -1270,11 +1414,11 @@ for (const b of blocks)
     contact(floorShadows, b.x, b.z, b.w * 2.7 + 1.5, b.d * 2.7 + 1.5);
 combine(floorShadows);
 floorShadows.children[0].castShadow = false;
+let updateContacts;
 function addShadows() {
-  for (const f of [...foes, localCaster]) {
-    f.shadow = group(world);
-    contact(f.shadow, 0, 0, 1.55, 0.97);
-  }
+  const players = [...pool, localCaster];
+  for (const f of players) f.shadow = { position: new T.Vector3(), visible: false };
+  updateContacts = groundContacts(world, players, slabHeight, blocks);
 }
 for (const m of mats.values()) {
   if (m.map || m === glass) continue;
@@ -1395,7 +1539,7 @@ function deployBot(f) {
   f.protectedUntil = trial?.range ? 0 : elapsed + spawnShield;
   f.vacant = false;
   f.recordPlan = null;
-  remoteKit(f, "scarl");
+  remoteKit(f, "scarl", 0, f.idx);
   f.netLife = null;
   f.root.scale.setScalar(1);
   f.p = f.root.position;
@@ -1450,6 +1594,7 @@ let lockAfterKit = false, recoverLock = false;
 function openKit(pad = false) {
   if (!active || respawn || !hp || keys.Tab || motion.vault || loading || swapTime ||
       (network && network.latest?.state.build === undefined)) return;
+  touch.hide();
   // Keep the walk input live while the other hand works on the weapon.
   keys = Object.fromEntries(Object.entries(keys).filter(([code]) => kitMovement(code)));
   fire = aim = false;
@@ -1465,11 +1610,12 @@ function openKit(pad = false) {
 function closeKit() {
   if (!fittings.active) return;
   fittings.hide(false);
+  touch.restore();
   sounds.handling(weapon,"draw");
   rec.event("returnToPlay");
   if (lockAfterKit && !document.pointerLockElement) {
     recoverLock = true;
-    document.body.requestPointerLock()?.catch(() => {});
+    document.body.requestPointerLock?.()?.catch(() => {});
   }
 }
 function equip(index) {
@@ -1479,6 +1625,7 @@ function equip(index) {
   weapon = network ? network.player.kits[slot] : localKit(slot);
   const id = kits.findIndex((k) => k.art === weapon.art);
   model = models[id];
+  model.wear(operatorSuit(currentOperator));
   models.forEach((m) => m.show(m === model));
   model.reset();
   model.fit(weapon.fittings);
@@ -1716,7 +1863,7 @@ function reset(boot = false) {
   lastYaw = yaw;
   pitch = -0.025;
   hp = operator.hp;
-  resetLoadout(!boot && options.mode !== 2 ? lobbySlot(false) : 0);
+  resetLoadout(!boot && !roomMatch() ? lobbySlot(false) : 0);
   ended = aim = fire = false;
   score = cool = loading = kick = zoom = elapsed = blood = feedback = 0;
   lastHit = -10;
@@ -1728,7 +1875,7 @@ function reset(boot = false) {
   }
   resetStats(actors, operator.name);
   recordLife = 0;
-  if (!boot && !trial && options.mode !== 2)
+  if (!boot && !trial && !roomMatch())
     rec.start(
       {
         online: false,
@@ -1873,7 +2020,7 @@ function updateMatchMenu() {
     setLabel("matchClock", clockText(Math.max(0, Math.ceil(game.duration - game.seconds))));
   }
   $("matchScore").hidden = !game;
-  const canChange = !!match && !trial && !labRun && (!network || !!game);
+  const canChange = !!match && !trial && (!network || !!game);
   $("respawnKit").hidden = !canChange;
   if (!canChange) return;
   const current = snapshot ? snapshot.actors[snapshot.id].operator : currentOperator;
@@ -1904,6 +2051,7 @@ function matchLabel(game) {
   return modes[game?.mode]?.label ?? (game?.tdm ? "Team deathmatch" : game ? "Hardpoint" : "Elimination");
 }
 function pause() {
+  touch.hide();
   fittings.hide(true);
   recoverLock = false;
   $("captureMouse").hidden = true;
@@ -1967,6 +2115,18 @@ function returnToLobby() {
   $("play").textContent = "Deploy";
   $("return").hidden = true;
 }
+// The server can deploy a guest long after the last user activation.
+// Unlock the sound context on Ready, then retry after an OS interruption.
+function resumeEffects() {
+  audio ??= new AudioContext();
+  if (audio.state !== "running") audio.resume().catch(() => {});
+}
+$("start").addEventListener("click", (e) => {
+  if (e.isTrusted && e.target.closest("#launch, #roomAction")) resumeEffects();
+}, true);
+window.addEventListener("pointerup", (e) => {
+  if (e.isTrusted && active && audio && audio.state !== "running") resumeEffects();
+}, true);
 $("play").onclick = () => {
   $("play").blur();
   if ($("play").disabled) return;
@@ -1979,8 +2139,7 @@ $("play").onclick = () => {
   inLobby = false;
   $("start").classList.remove("lobby");
   $("inGame").hidden = false;
-  audio ??= new AudioContext();
-  audio.resume();
+  resumeEffects();
   if (!master) {
     master = audio.createGain();
     master.gain.value = +$("vol").value / 100;
@@ -2009,7 +2168,7 @@ $("play").onclick = () => {
     model.deploy();
     sounds.play(14, 0.45, 1.02);
   }
-  if (!trial && options.mode === 2 && !network) {
+  if (roomMatch() && !network) {
     $("connection").hidden = false;
     setLabel("connection", "Connecting…");
     network = new Connection(
@@ -2022,7 +2181,7 @@ $("play").onclick = () => {
         $("kicker").textContent =
           "Local server offline · Run npm run server and retry";
       },
-      party?.playing ? party.bridge() : labRoom?.(options.operator),
+      party?.playing ? party.bridge() : labRoom?.(options, soloSettings(options)),
       {
         consent,
         frame: (f, checkpoint) => rec.snapshot(f, sceneMap(), checkpoint),
@@ -2034,9 +2193,10 @@ $("play").onclick = () => {
   }
   active = true;
   $("start").style.display = "none";
+  if (touch.deploy()) return;
 
   // A guest may have readied up long before the host started the match.
-  document.body.requestPointerLock()?.catch(() => {
+  document.body.requestPointerLock?.()?.catch(() => {
     if (active && party?.playing && !document.pointerLockElement) {
       recoverLock = true;
       $("captureMouse").hidden = false;
@@ -2053,12 +2213,16 @@ document.onpointerlockchange = () => {
 onblur = () => {
   if (active) pause();
 };
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden && active && touch.enabled) pause();
+});
 onmousemove = (e) => {
   if (active && !recoverLock && !fittings.active && !respawn && !keys.Tab) {
+    if (touch.enabled && e instanceof MouseEvent) return;
     rec.mouse(e.movementX, e.movementY);
     model.look(e.movementX, e.movementY);
-    const sensitivity = +$(e.pad ? "stickSens" : "sens").value / 100;
-    const ads = +$(e.pad ? "stickAds" : "ads").value / 100;
+    const sensitivity = +$(e.touch ? "touchSens" : e.pad ? "stickSens" : "sens").value / 100;
+    const ads = +$(e.touch ? "touchAds" : e.pad ? "stickAds" : "ads").value / 100;
     const gain = 0.0022 * sensitivity * T.MathUtils.lerp(1, ads, zoom);
     yaw -= e.movementX * gain;
     pitch = T.MathUtils.clamp(
@@ -2070,10 +2234,10 @@ onmousemove = (e) => {
 };
 oncontextmenu = (e) => e.preventDefault();
 onmousedown = (e) => {
-  if (fittings.active) return;
+  if (fittings.active || (touch.enabled && e instanceof MouseEvent)) return;
   if (recoverLock && active && e.isTrusted && !document.pointerLockElement) {
     audio?.resume();
-    document.body.requestPointerLock()?.catch(()=>{});
+    document.body.requestPointerLock?.()?.catch(()=>{});
     return;
   }
   if (active && !respawn && !keys.Tab && [0, 2].includes(e.button))
@@ -2094,7 +2258,7 @@ onmousedown = (e) => {
   }
 };
 onmouseup = (e) => {
-  if (fittings.active) return;
+  if (fittings.active || (touch.enabled && e instanceof MouseEvent)) return;
   if (active && [0, 2].includes(e.button))
     rec.edge(e.button ? "aim" : "fire", false);
   if (!e.button) fire = false;
@@ -2103,7 +2267,7 @@ onmouseup = (e) => {
 window.addEventListener(
   "wheel",
   (e) => {
-    if (!active || fittings.active || !e.deltaY) return;
+    if (e.defaultPrevented || !active || fittings.active || !e.deltaY) return;
     e.preventDefault();
     switchSlot(1 - slot);
   },
@@ -2115,6 +2279,7 @@ function gameplayCode(e) {
   return e.key?.toLowerCase() === "z" ? "KeyZ" : e.code;
 }
 onkeydown = (e) => {
+  if (e.defaultPrevented) return;
   if ($("exitDialog").open) return;
   if (fittings.active && !kitMovement(e.code)) return fittings.key(e);
   if (active && e.code === "KeyB" && !e.ctrlKey && !e.metaKey && !e.altKey) {
@@ -2265,7 +2430,7 @@ function shoot() {
   const struck = new Map();
   let surface,
     marks = 0;
-  pattern(profile, radius, (x, y) => {
+  function pellet(x, y) {
     // Camera-local slopes make dispersion independent of FOV and aspect.
     ray.ray.origin.copy(camera.position);
     ray.ray.direction
@@ -2295,7 +2460,8 @@ function shoot() {
     tally.amount += hitValue(weapon, hit.distance, critical, focus);
     tally.critical ||= critical;
     struck.set(f, tally);
-  });
+  }
+  traceVolley(ray, () => pattern(profile, radius, pellet));
   if (surface) {
     if (!struck.size)
       sounds.play(
@@ -2378,10 +2544,11 @@ function onlineUpdate(dt) {
   const fresh = net.reconcile();
   if (fresh) {
     // Let the server handle the normal draw time, once on initial deployment.
-    if (joining && !labRun && lobbySlot(!!party?.playing) && !net.player.slot)
+    if (joining && !net.room?.checkpoint?.takeover && lobbySlot(!!party?.playing) && !net.player.slot)
       net.key("Digit2");
-    if (roster[current.operator] && currentOperator !== current.operator && !labRun) {
+    if (roster[current.operator] && currentOperator !== current.operator) {
       fittings.hide(true);
+      if (active) touch.restore();
       setOperator(current.operator);
       net.build = loadoutCode();
       equip(net.player.slot);
@@ -2521,7 +2688,13 @@ function onlineUpdate(dt) {
       f.root.visible = f.shadow.visible = f.body.visible = f.spotted = false;
       continue;
     }
-    const resetPose = f.netLife !== remote.life;
+    const kit = roster[v.operator];
+    const held = (v.slot ? kit?.secondary : kit) ?? roster[0];
+    // Unassigned bots retain the pool's varied uniforms.
+    const changedSuit = remoteKit(
+      f, held.art, v.fittings, kit ? v.operator : f.idx,
+    );
+    const resetPose = changedSuit || f.netLife !== remote.life;
     if (resetPose) {
       f.spark.clear();
       f.netLife = remote.life;
@@ -2548,12 +2721,9 @@ function onlineUpdate(dt) {
       s = Math.sin(angle);
     f.yaw = angle;
     f.root.rotation.set(0, angle, 0);
-    const kit = roster[v.operator];
-    const held = (v.slot ? kit?.secondary : kit) ?? roster[0];
     const reloadAt = v.loading
       ? 1 - v.loading / reloadDuration(held, v.reloadMotion?.shells ?? held.mag)
       : 0;
-    remoteKit(f, held.art, v.fittings);
     f.stagger = Math.max(0, f.stagger - dt);
     f.animate(
       dt,
@@ -2986,7 +3156,7 @@ function flagHud(points) {
     "ABC"[nearest] + " / " + points[nearest].name + "  " + objectiveDistance(points[nearest]);
   setLabel("flagHint", (here ? here.name : target) + "   ·   First to " + match.limit);
 }
-function teamHud() {
+function teamHud(sceneCamera, scope) {
   const { zone, owner, index, remaining } = match;
   const individual = match.mode === "ffa";
   const points = match.points;
@@ -3019,8 +3189,11 @@ function teamHud() {
       const label = markers[f.slot - 1];
       projected.copy(f.p);
       projected.y += 2.13;
-      projected.project(camera);
+      let visible = true;
+      if (scope) visible = scope.projectMarker(projected, sceneCamera);
+      else projected.project(sceneCamera);
       label.hidden =
+        !visible ||
         f.hp <= 0 ||
         projected.z > 1 ||
         projected.z < -1 ||
@@ -3034,8 +3207,8 @@ function teamHud() {
     }
 }
 let lastBoard = -Infinity;
-function hud(now) {
-  if (match) teamHud();
+function hud(now, sceneCamera, scope) {
+  if (match) teamHud(sceneCamera, scope);
   setLabel(
     "timer",
     match
@@ -3114,7 +3287,8 @@ function hud(now) {
     $("hit").style.opacity = Math.min(1, hitTime / (hitDuration * 0.45));
   } else $("hit").style.opacity = 0;
   $("focusDot").hidden = !(
-    (weapon.sidearm || weapon.profile.pellets > 1) &&
+    (weapon.sidearm || weapon.art === "shotgun") &&
+    !stationChoice(weapon.fittings ?? 0, 2) &&
     zoom > 0.81 &&
     !loading &&
     !swapTime &&
@@ -3140,9 +3314,10 @@ function hud(now) {
         ? "Reloading"
         : !ammo
           ? reserve
-            ? "R   Reload"
+            ? touch.enabled ? "Reload" : "R   Reload"
             : stowed.ammo || stowed.reserve
-              ? (slot ? "1" : "2") + "   Switch to " + stowed.item.weapon
+              ? (touch.enabled ? "Tap ammo to swap to " : (slot ? "1" : "2") + "   Switch to ") + stowed.item.weapon
+              : touch.enabled ? ""
               : match
                 ? "Out of ammo — Enter to redeploy"
                 : "Out of ammo — Enter to restart"
@@ -3298,7 +3473,7 @@ let wallPose = 0,
   last = performance.now(),
   bank = 0,
   lastYaw = 0;
-const pollController = controller({
+const input = {
   field: fittings,
   openKit,
   key(code, down) {
@@ -3311,8 +3486,10 @@ const pollController = controller({
     if (down) window.onmousedown(event);
     else window.onmouseup(event);
   },
-  look(movementX, movementY) {
-    window.onmousemove({ movementX, movementY, pad: true });
+  look(movementX, movementY, source) {
+    if (source === "touch")
+      window.onmousemove({ movementX: movementX / .0022, movementY: movementY / .0022, touch: true });
+    else window.onmousemove({ movementX, movementY, pad: true });
   },
   move(x, z) {
     keys.stickX = x;
@@ -3321,19 +3498,31 @@ const pollController = controller({
   swap: () => switchSlot(1 - slot),
   pause,
   skip: endFinale,
+};
+const touch = touchControls(input, phone);
+const pollController = controller({
+  ...input,
+  move(x, z) {
+    if (!touch.walking) input.move(x,z);
+  },
 });
 function frame(now) {
+  if ($("graphicsIssue").open) return;
   const wallDelta = (now - last) / 1000;
   const dt = Math.min(0.05, wallDelta);
   last = now;
   pollController(dt, now, active, finale);
   if (inLobby && !active) {
-    portrait(
-      party?.preview ?? options.operator,
-      dt,
-      now * 0.001,
-      party?.preview != null,
-    );
+    // Animate the showcase independently of menu navigation and gamepad input.
+    if (!document.hidden && present(now, 20)) {
+      portrait(
+        party?.preview ?? options.operator,
+        Math.min(0.1, (now - renderTime) / 1000),
+        now * 0.001,
+        party?.preview != null,
+      );
+      renderTime = now;
+    }
     requestAnimationFrame(frame);
     return;
   }
@@ -3344,12 +3533,17 @@ function frame(now) {
   }
   // Keep the last scene under the pause/report DOM. Resizing invalidates it.
   if (!active && pausedFrame && !finale) {
+    present(now, 0);
     requestAnimationFrame(frame);
     return;
   }
   gunLight.tick(finale ? dt * .22 : dt);
   if (active) update(dt);
+  if (touch.enabled)
+    touch.update(!!respawn, !ammo && !reserve && !stowed.ammo && !stowed.reserve, !match && !network);
   const display = fittings.tick(dt);
+  const limit = +$("frameLimit").value;
+  const draw = present(now, active || finale ? limit : 0);
   if (finale) {
     localCaster.root.visible = localCaster.shadow.visible = false;
     const replayDelta = Math.min(0.16, Math.max(0.001, wallDelta));
@@ -3358,18 +3552,20 @@ function frame(now) {
     const progress = finale.step(replayDelta);
     const lens = finale.lens;
     $("finale").style.setProperty("--progress", progress);
+    if (!draw && progress < 1) {
+      requestAnimationFrame(frame);
+      return;
+    }
+    renderTime = now;
     world.updateMatrixWorld();
+    updateContacts();
     refreshSun();
-    cull.begin(lens);
-    drawScene(
-      world,
-      lens,
-      now * 0.001,
-      +$("quality").value > 1,
-      0,
-      dt,
-    );
-    cull.end();
+    cull.begin(lens, 0, renderer.domElement.height);
+    try {
+      drawScene(world, lens, now * 0.001, +$("quality").value > 1, 0, dt);
+    } finally {
+      cull.end();
+    }
     if (progress >= 1) endFinale();
     requestAnimationFrame(frame);
     return;
@@ -3445,16 +3641,25 @@ function frame(now) {
       raise,
     );
     localCaster.shadow.position.set(x, floor + motion.ground, z);
-    localCaster.shadow.rotation.y = yaw;
-    localCaster.shadow.scale.z = 1 + 1.5 * motion.proneWeight;
     localCaster.shadow.visible = motion.grounded;
   } else localCaster.root.visible = false;
   for (const f of foes) {
     f.shadow.position.copy(f.root.position);
     f.rig.position.y = slabHeight(f.root.position.x, f.root.position.z);
-    f.shadow.position.y += f.rig.position.y;
+    const p=f.shadow.position;
+    p.y = f.rig.position.y + (p.y > 0 ? surfaceHeight(blocks,p.x,p.z,.25,p.y+.01) : 0);
     f.shadow.visible = f.root.visible;
   }
+  // Input, simulation, view-model animation, audio and replay sampling stay
+  // on the browser clock. Only skip the expensive rendering work.
+  if (active && (!network || network.latest))
+    rec.sample(elapsed, readRecording);
+  if (!draw && active) {
+    requestAnimationFrame(frame);
+    return;
+  }
+  const renderDelta = Math.min(0.1, Math.max(0, (now - renderTime) / 1000));
+  renderTime = now;
   animateAir(now * 0.001);
   updateGantry(now * 0.001);
   updateMist(now * 0.001);
@@ -3463,70 +3668,70 @@ function frame(now) {
   reflections.waterTime.value = now * 0.001;
   // Reuse one transform update across the depth, mirror and main passes.
   world.updateMatrixWorld();
+  updateContacts();
   refreshSun();
-  reflect(camera, +$("quality").value > 1, cull);
-  hands.environmentRotation.y = skyYaw - yaw;
-  hud(now);
-  cull.begin(camera);
-  const acquisition =
-    weapon.scoped && !respawn ? T.MathUtils.smoothstep(zoom, 0.617, 0.738) : 0;
-  const eyeRelief = acquisition
-    ? T.MathUtils.smoothstep(zoom, 0.706, 0.945)
-    : 0;
-  const aperture = acquisition * (0.31 + 0.69 * eyeRelief);
-  const scoped = aperture >= 0.92;
-  const showWeapon = !scoped && !respawn && hands.visible;
-  if (showWeapon) model.aperture?.(renderer, aperture);
-  if (showWeapon) lightWeapon(hands, camera, lightGrid);
-  if (showWeapon && display) {
-    hands.children[0].intensity = T.MathUtils.lerp(hands.children[0].intensity, 2.45, display * 0.45);
-    hands.environmentIntensity += 0.19 * display;
-  }
-  const radiance = drawScene(
-    world,
-    camera,
-    now * 0.001,
-    +$("quality").value > 1,
-    active
-      ? (tuning ? tuning.blur / 100 : +$("blur").value) * (1 - 0.82 * zoom)
-      : 0,
-    dt,
-    lens,
-    tuning,
-    showWeapon ? hands : null,
-    view,
-    eyeRelief,
-    display,
-    model.capture,
-    zoom,
+  const showWeapon = !respawn && hands.visible;
+  const scope = showWeapon ? model.scope : null;
+  const sceneCamera = scope?.prepare(camera, view, zoom, weapon.fov, model.shouldered) ?? camera;
+  const high = +$("quality").value > 1;
+  const scale = worldBudget.begin(
+    (high && $("resolution").value === "adaptive") ||
+      (world.userData.mobile && ["auto","adaptive"].includes($("resolution").value)),
+    active && showWeapon && !display && !scope?.bell.w && !document.hidden,
+    renderDelta,
+    limit,
+    world.userData.mobile,
   );
-  cull.end();
+  let radiance;
+  try {
+    const focused = !display && scope?.bell.w > .994 && model.shouldered > .96;
+    reflect(sceneCamera, high, cull, focused);
+    hands.environmentRotation.y = skyYaw - yaw;
+    hud(now, sceneCamera, scope);
+    if (showWeapon) lightWeapon(hands, camera, lightGrid);
+    if (showWeapon && display) {
+      hands.children[0].intensity = T.MathUtils.lerp(hands.children[0].intensity, 2.45, display * 0.45);
+      hands.environmentIntensity += 0.19 * display;
+    }
+    radiance = drawScene(
+      world,
+      sceneCamera,
+      now * 0.001,
+      high,
+      active
+        ? (tuning ? tuning.blur / 100 : +$("blur").value) * (1 - 0.82 * zoom)
+        : 0,
+      renderDelta,
+      lens,
+      tuning,
+      showWeapon ? hands : null,
+      view,
+      scope,
+      display,
+      showWeapon ? model.shouldered : 0,
+      cull,
+      scale,
+    );
+  } finally {
+    worldBudget.end();
+  }
   if (fittings.active) fittings.draw(model, view, display);
   const ring = $("scope");
-  ring.hidden = acquisition === 0;
-  if (acquisition > 0) {
-    ring.style.opacity = String(acquisition);
-    ring.style.setProperty("--cant", `${-model.cant}rad`);
-    ring.style.setProperty("--eye-x", `${-model.lag.yaw * 74}vmin`);
-    ring.style.setProperty("--eye-y", `${-model.lag.pitch * 74}vmin`);
-    ring.style.setProperty("--pupil", String(Math.max(0.12, aperture)));
-    ring.style.setProperty(
-      "--resolve",
-      String(0.18 * acquisition + 0.82 * eyeRelief),
-    );
-    ring.style.setProperty("--blackout", String(0.23 * (1 - acquisition)));
+  ring.hidden = !scope || zoom < 0.745 || model.shouldered < 0.745;
+  if (!ring.hidden) {
+    ring.style.opacity = String(T.MathUtils.smoothstep(zoom, 0.745, 0.92));
+    ring.style.left = scope.aim.x * 100 + "%";
+    ring.style.top = (1 - scope.aim.y) * 100 + "%";
     $("focusArc").style.strokeDashoffset = String(1 - scopeFocus);
     $("scope").classList.toggle("ready", scopeFocus >= 1);
   }
-  if (active && (!network || network.latest))
-    rec.sample(elapsed, readRecording);
-  drawVisor({
+  if (!touch.enabled) drawVisor({
     display,
     radiance,
     mapTime,
     yaw,
     pitch,
-    dt,
+    dt: renderDelta,
     motion,
     zoom,
     operator,
@@ -3550,7 +3755,14 @@ function frame(now) {
 }
 $("play").disabled = true;
 $("play").textContent = "Loading sector…";
-Promise.all([
+const finishLobby = phone && loadingLobby(resumeEffects);
+function openPrivateLobby(ready) {
+  return privateLobby(options, () => {
+    pause();
+    returnToLobby();
+  }, () => $("play").click(), ready);
+}
+const sectorReady = Promise.all([
   loadingAssets,
   skyReady,
   yardDetail(props, renderer, (m) =>
@@ -3561,6 +3773,9 @@ Promise.all([
   import.meta.env.DEV && labRun
     ? import("../bot-lab/play.js").then((m) => m.prepare(labRun))
     : null,
+  // The static yard can be indexed during the download. Models and actors
+  // have their own transforms and won't exist until the assets finish.
+  yardReady.then(() => prepareShots(yard)),
 ])
   .then(async ([, , , [, depths, , reflections], devModule, room]) => {
     projectNorthLight(depths,windowFilm.image);
@@ -3572,7 +3787,6 @@ Promise.all([
       ),
     );
     populate();
-    indexShots(yard, props, cast);
     addShadows();
     applyLighting(world);
     reset(true);
@@ -3582,7 +3796,12 @@ Promise.all([
     // Compile with the same single muzzle light used during play. Six lights
     // produce unused shader variants and stall on the first flash and casing.
     models.forEach((rig) => rig.show(true, rig === model));
-    portrait = await showcase(renderer, world, camera, hands, view);
+    [portrait] = await Promise.all([
+      showcase(renderer, world, camera, hands, view,
+        world.userData.mobile ? drawScene.mobilePasses(world.userData.mobileLight) :
+          +$("quality").value > 1 ? drawScene.linearPasses : []),
+      prepareShots(props, cast),
+    ]);
     models.forEach((rig) => rig.show(rig === model));
     progress("Preparing reflections", 98);
     captureHall(renderer, world, reflections);
@@ -3591,6 +3810,8 @@ Promise.all([
     refreshSun = cacheSun(renderer, sun, cast, [...pool, localCaster]);
     world.userData.sunCached = !sun.shadow.autoUpdate;
     cull = createCulling(world, pool, yard, occluders);
+    siteLevels.then(cull.install);
+    operatorLevels.then((levels) => setActorDetail(world, cast, pool, localCaster, levels));
     world.matrixWorldAutoUpdate = cast.matrixWorldAutoUpdate = false;
     if (localTools)
       editor = devModule.workshop({
@@ -3609,21 +3830,18 @@ Promise.all([
     $("boot").remove();
     showNotice();
     $("play").disabled = false;
-    party = privateLobby(
-      options,
-      () => {
-        pause();
-        returnToLobby();
-      },
-      () => $("play").click(),
-    );
+    if (!phone) party = openPrivateLobby();
     $("play").textContent = "Deploy";
+    if (phone) finishLobby();
     requestAnimationFrame(frame);
+    return true;
   })
   .catch((error) => {
     console.error(error);
-    $("status").textContent = "Unable to load sector. Refresh to retry.";
+    if ($("status")) $("status").textContent = "Unable to load sector. Refresh to retry.";
+    graphicsError("Unable to load Sector 07", "Check your connection, then reload to try again.");
   });
+if (phone) party = openPrivateLobby(sectorReady);
 
 function updateZone(interior) {
   setLabel(

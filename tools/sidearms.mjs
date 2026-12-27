@@ -23,7 +23,14 @@ try {
         body:
           (await response.text()) +
           `
-window.qaSide={freeze(){for(const f of foes)f.delay=200},get ready(){return slot===1&&!swapTime},get zoom(){return zoom},get ammo(){return ammo},get reserve(){return reserve},get loading(){return loading}};`,
+window.qaSide={freeze(){for(const f of foes)f.delay=200},get ready(){return slot===1&&!swapTime},
+  aligned(){
+    const pin=hands.getObjectByName("Front insert");
+    if (!pin) return false;
+    pin.geometry.computeBoundingBox();
+    const p=pin.geometry.boundingBox.getCenter(new T.Vector3()).applyMatrix4(pin.matrixWorld).project(view);
+    return Math.hypot(p.x*view.aspect,p.y) < .004;
+  },get zoom(){return zoom},get ammo(){return ammo},get reserve(){return reserve},get loading(){return loading}};`,
       });
     },
   );
@@ -47,7 +54,8 @@ window.qaSide={freeze(){for(const f of foes)f.delay=200},get ready(){return slot
     await p.waitForFunction(() => window.qaSide.zoom > 0.97);
     await shot("Zoom");
     assert(await p.isHidden("#scope"));
-    assert(await p.isVisible("#focusDot"));
+    await p.waitForFunction(() => window.qaSide.aligned());
+    assert(await p.isHidden("#focusDot"));
     await p.mouse.up({ button: "right" });
     await p.mouse.down();
     await p.waitForTimeout(500);

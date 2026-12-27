@@ -1,4 +1,4 @@
-import { createRecorder } from "./recorder.js";
+import { canRecord, createRecorder } from "./recorder.js";
 import { list, remove, download, shouldUpload } from "./storage.js";
 import { unpack } from "./codec.js";
 import { modes } from "../multiplayer/rules.js";
@@ -26,10 +26,13 @@ export function library(onChange) {
       saved === null &&
       !localStorage.getItem("ridge.replayNotice.v2." + target);
   } catch {}
+  // The phone can join a plain HTTP room on Wi-Fi. Replay IDs and checksums
+  // still require the secure browser APIs, even for local-only recordings.
+  const supported = canRecord();
   const canUpload = () =>
-    allowed && !config.underage && !navigator.globalPrivacyControl;
+    supported && allowed && !config.underage && !navigator.globalPrivacyControl;
   const config = {
-    enabled: prefs.enabled ?? true,
+    enabled: supported && (prefs.enabled ?? true),
     online: !prefs.underage && (prefs.online ?? true),
     underage: prefs.underage === true,
     uploadURL: "",
@@ -50,6 +53,7 @@ export function library(onChange) {
     note = message ?? "";
     if (dialog.open) refresh();
   });
+  $("recEnable").disabled = !supported;
   $("recEnable").checked = config.enabled;
   // Zero is the previous "Until upload" value. Remember the chosen capacity
   // separately so switching local saving back on restores it.
@@ -65,7 +69,9 @@ export function library(onChange) {
     if (!config.enabled || !canUpload()) config.uploadURL = "";
     // A previous local-only choice survives upgrades and retention changes.
     const sharing = config.enabled ? !!config.uploadURL : canUpload();
-    $("recDescription").textContent = sharing
+    $("recDescription").textContent = !supported
+      ? "Replays require a modern browser on HTTPS or localhost."
+      : sharing
       ? "Record solo and multiplayer matches. Saved and new eligible replays upload automatically to help train bots."
       : "Save your solo and multiplayer replays in this browser.";
     if (config.labURL && !sharing)
@@ -113,7 +119,7 @@ export function library(onChange) {
       return;
     }
     config.underage = next.underage === true;
-    $("recEnable").checked = next.enabled === true;
+    $("recEnable").checked = supported && next.enabled === true;
     config.online = next.online === true;
     config.uploadURL =
       canUpload() && next.uploadURL === endpoint ? endpoint : "";

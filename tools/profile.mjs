@@ -19,16 +19,12 @@ try {
       const response = await r.fetch();
       const code = (await response.text())
         .replaceAll("requestAnimationFrame(frame);", "")
-        .replace("  refreshSun();", "  if(!window.hudOnly)refreshSun();")
+        .replaceAll("  refreshSun();", "  if(!window.hudOnly)refreshSun();")
         .replace(
-          "  const radiance = drawScene(",
-          "  const radiance = window.hudOnly ? undefined : drawScene(",
+          "  radiance = drawScene(",
+          "  radiance = window.hudOnly ? undefined : drawScene(",
         )
-        .replace("  reflect(camera,", "  if(!window.hudOnly)reflect(camera,")
-        .replace(
-          "if (!scoped && !respawn) renderer.render",
-          "if (!scoped && !respawn && !window.hudOnly) renderer.render",
-        );
+        .replace("  reflect(sceneCamera,", "  if(!window.hudOnly)reflect(sceneCamera,");
       await r.fulfill({
         response,
         body:

@@ -1,10 +1,13 @@
 // Run with npm run dev and npm run server. One rendered host and two socket
 // clients in a new private room. The optional jitter is applied on receive only.
+// --4v4 fills the other five spots with bots. --shotgun uses Flint's pump.
 import { chromium } from "playwright";
 import { Client } from "colyseus.js";
 import assert from "node:assert/strict";
 import { maskOf } from "../multiplayer/player.js";
 
+const fill = process.argv.includes("--4v4") ? 4 : 2;
+const shotgun = process.argv.includes("--shotgun");
 const browser = await chromium.launch({ channel: "chrome" });
 const clients = [],
   errors = [];
@@ -94,6 +97,8 @@ try {
           row={now,remote:0,markMs:0,alive:hp>0};
           renderFrame(now);
           row.cpu=performance.now()-t;
+          row.shots=shots;
+          row.weapon=weapon.art;
           row.tick=network?.displayTick;
           rows.push(row);
         }
@@ -134,12 +139,17 @@ try {
     if (await page.isVisible("#noticeDone")) await page.click("#noticeDone");
     if (mode === "solo") {
       await page.click('#mode [data-mode="hardpoint"]');
+      if (shotgun) await page.click("#operator button:nth-child(4)");
       await page.click("#play");
     } else {
       await page.click("#privateLobby");
       await page.fill("#partyName", "Host");
       await page.click("#joinRoom");
-      await page.click('#rule-fill button[data-value="2"]');
+      await page.click(`#rule-fill button[data-value="${fill}"]`);
+      if (shotgun) {
+        await page.click("#partyOperators button:nth-child(4)");
+        await page.waitForSelector('#partyOperators button:nth-child(4)[aria-pressed="true"]');
+      }
       const id = new URL(await page.inputValue("#inviteLink")).searchParams.get(
         "room",
       );
@@ -168,6 +178,10 @@ try {
         await page.keyboard.down(key);
         await page.waitForTimeout(420);
         await page.keyboard.up(key);
+        if (shotgun && (i === 1 || i === 3)) {
+          await page.mouse.up();
+          await page.mouse.down();
+        }
         if (i === 5) await page.mouse.up();
         if (i === 6) await page.keyboard.press("r");
       }
@@ -181,8 +195,14 @@ try {
         );
       const marked = live.filter((r) => r.remote);
       assert(live.length > 20);
-      if (mode === "squad") assert.equal(live[0].seats, 4);
+      if (mode === "squad") assert.equal(live[0].seats, fill * 2);
+      if (shotgun) assert.equal(live[0].weapon, "shotgun");
       console.log(mode, skip ? "own" : "all", {
+        weapon: live[0].weapon,
+        shots: rows.at(-1).shots - rows[0].shots,
+        seats: live[0].seats,
+        fps: +(1000 * gaps.length / (rows.at(-1).now - rows[0].now)).toFixed(1),
+        worst: pct(gaps, 1),
         frames: rows.length,
         live: live.length,
         frame50: pct(gaps, 0.5),

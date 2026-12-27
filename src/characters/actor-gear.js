@@ -1,7 +1,8 @@
 import * as T from "three";
-import { createActor, viewAssets, weaponProp } from "../assets.js";
+import { createActor, operatorSuit, viewAssets, weaponProp } from "../assets.js";
 import { mountParts } from "../weapons/field-parts.js";
 import { applyLighting } from "../render/irradiance.js";
+import { indexShots } from "../render/shot-trace.js";
 import { kits } from "../game/loadouts.js";
 
 // Layer 0 is the eye, 2 the moving sun casters, 3 the water-only view.
@@ -15,8 +16,35 @@ function actorLayers(root, local) {
   });
 }
 
-export function remoteKit(f, art, fittings = 0) {
-  if (f.prop?.name !== "Gun_" + art) {
+// A network seat can change operators on respawn. Keep its transform, gun
+// and flash emitter, but only attach the selected skeleton to the scene.
+function selectSuit(f, index) {
+  const suit = operatorSuit(index);
+  const previous = f.animate;
+  if (previous.suit === suit) return false;
+  f.suits ??= new Map();
+  f.suits.set(previous.suit, previous);
+  previous.actor.removeFromParent();
+  const cached = f.suits.get(suit);
+  if (cached) {
+    f.rig.add(cached.actor);
+    f.animate = cached;
+  } else {
+    const next = createActor(f.rig, index, f.body);
+    next.spill.value = previous.spill.value;
+    actorLayers(next.actor, false);
+    applyLighting(next.actor);
+    indexShots(next.actor);
+    f.animate = next;
+  }
+  return true;
+}
+
+export function remoteKit(f, art, fittings = 0, index) {
+  const changedSuit = index !== undefined && selectSuit(f, index);
+  // Two operators can share a sidearm. Start the new pose from the
+  // pristine gun even if the previous owner was midway through a reload.
+  if (changedSuit || f.prop?.name !== "Gun_" + art) {
     const mesh = weaponProp(art);
     f.animate.equip(viewAssets(art).rig, mesh);
     f.weaponTime = 1;
@@ -27,16 +55,19 @@ export function remoteKit(f, art, fittings = 0) {
     f.spark?.attach(mesh);
     f.body.add(mesh);
   }
-  if (f.fitted === fittings) return;
+  if (f.parts && f.fitted === fittings) return changedSuit;
+  // Pooled bots already hold a rifle on first deployment, while local
+  // actors start empty. Both need the factory window even at code zero.
+  f.parts ??= mountParts(
+    kits.find((k) => k.art === art),
+    f.prop,
+    viewAssets(art).optic,
+  );
+  f.parts.set(fittings);
   f.fitted = fittings;
-  if (fittings || f.parts) {
-    f.parts ??= mountParts(
-      kits.find((k) => k.art === art),
-      f.prop,
-    );
-    f.parts.set(fittings);
-  }
+  f.prop.userData.sightAxis = f.parts.axis;
   actorLayers(f.prop, f.local);
+  return changedSuit;
 }
 
 // Use the same articulated suit as seen by another client. This actor never
@@ -119,5 +150,9 @@ export function playerBody(cast) {
       weapon.sidearm && !ammo,
     );
   }
-  return { root, update };
+  return {
+    root,
+    update,
+    get animate() { return current?.animate; },
+  };
 }

@@ -66,13 +66,14 @@ async function client(index) {
  return f&&{tick:f.tick,id:f.id,room:network.room.roomId,ack:f.ack,
  me:f.actors[f.id],predicted:pos.toArray(),ammo,slot,shots,respawn,blood,build:f.state.build,
  kit:fittings.active, sight:weapon.fov, optic:foes.find(v=>v.prop.getObjectByName("prism"))?.recordId,
- humans:f.actors.filter(a=>a.operator>=0),remote:foes.filter(a=>f.actors[a.recordId]?.operator>=0).map(a=>[a.stats.name,a.p.x,a.p.z,a.p.eye,a.prop.name,a.body.rotation.y]),active};
+ humans:f.actors.filter(a=>a.operator>=0),remote:foes.filter(a=>f.actors[a.recordId]?.operator>=0).map(a=>[a.stats.name,a.p.x,a.p.z,a.p.eye,a.prop.name,a.body.rotation.y,a.animate.suit]),active};
  };`,
       });
     },
   );
   await page.goto("http://127.0.0.1:5173");
   await page.waitForSelector("#play:enabled", { timeout: 90000 });
+  if (await page.isVisible("#noticeDone")) await page.click("#noticeDone");
   await page.click("#operator button:nth-child(" + index + ")");
   await page.getByRole("button", { name: "Local 4v4" }).click();
   return page;
@@ -95,6 +96,9 @@ try {
   console.log("Joined", first.room, first.id, second.id);
   assert.equal(first.room, second.room);
   assert.notEqual(first.me.team, second.me.team);
+  // Both clients use the same local pool order, but see different operators.
+  assert.equal(first.remote[0][6], "gray");
+  assert.equal(second.remote[0][6], "rook");
   // Live bots can shoot the inspector and correctly cancel the check.
   // Give the remaining seats to idle clients for the gesture and input tests.
   for (let i = 0; i < 6; i++) {

@@ -7,6 +7,11 @@ const browser = await chromium.launch({
 try {
   const p = await browser.newPage({ viewport: { width: 1280, height: 720 } });
   const errors = [];
+  let closeRequests = 0;
+  p.on("request", (r) => {
+    if (new URL(r.url()).pathname.endsWith("/concrete_road_barrier_02_close.bin"))
+      closeRequests++;
+  });
   p.on("pageerror", (e) => errors.push(e.message));
   p.on("console", (m) => {
     if (m.type() === "error" || /Trying to use \d+ texture units/.test(m.text()))
@@ -26,6 +31,100 @@ try {
             )
             .replaceAll("requestAnimationFrame(frame);", "") +
           `
+ window.linearPrograms=()=>drawScene.linearPasses.map(([pass])=>
+   renderer.properties.get(pass.children[0].material).currentProgram?.id);
+ window.testClose=()=>{
+  const cam=new T.PerspectiveCamera(70,16/9,.025,250);
+  cam.position.set(-1.6,1.65,12.76);
+  cam.rotation.set(-.285,1.08,0,"YXZ");
+  const sizes=()=>{
+    const list=[];
+    props.traverseVisible(o=>{
+      if(o.isInstancedMesh&&o.material?.userData.stone)list.push(o.geometry.index.count/3);
+    });
+    return list;
+  };
+  let during;
+  try{
+    cull.begin(cam,0,900);
+    during=sizes();
+  }finally{cull.end()}
+  return [during,sizes()];
+ };
+ window.testUploads=()=>{
+  const arms=[],normal=[];
+  const channelCount={full:0,packed:0,unexpected:0};
+  for(const art of ["scarl","mp5a5","shotgun","vss","kestrel","onyx"]){
+    viewAssets(art).rig.traverse(o=>{
+      if(o.material?.normalMap?.format===T.RGFormat)channelCount.unexpected++;
+      if(o.material?.name!=="arms")return;
+      arms.push(o.material.map.source);
+      normal.push(o.material.normalMap.source);
+    });
+  }
+  for(const f of pool.slice(0,4))f.root.traverse(o=>{
+    if(!o.isSkinnedMesh || !o.material.normalMap)return;
+    const format=o.material.normalMap.format;
+    if(o.material.name==="operator"){
+      if(format===T.RGFormat)channelCount.packed++;
+      else channelCount.unexpected++;
+    }
+    if(o.material.name==="Skin"||o.material.name==="Eyes"){
+      if(format===T.RGBAFormat)channelCount.full++;
+      else channelCount.unexpected++;
+    }
+  });
+  const a=texture("assets/rusty_metal_sheet_diff",1);
+  const b=texture("assets/rusty_metal_sheet_diff",3);
+  const surfaceFormats=[metalRelief,wall.normalMap,road.normalMap,sheet.normalMap,sheet.roughnessMap];
+  props.traverse(o=>{
+    const m=o.material;
+    if(m?.userData.stone)surfaceFormats.push(m.roughnessMap);
+    if(m?.metalnessMap?.format===T.RGFormat && m.metalness>0)channelCount.unexpected++;
+  });
+  return {arms:arms.length,maps:new Set(arms).size,normals:new Set(normal).size,channelCount,
+    surfaceRG:surfaceFormats.length>5 && surfaceFormats.every(t=>t?.format===T.RGFormat),
+    tiled:a.source===b.source && a.repeat.x===1 && b.repeat.x===3,
+    sky:world.environment===hands.environment && world.environment?.isPMREMTexture && world.environment?.name};
+ };
+ window.testRespawn=()=>{
+  const old=renderer.render, draws=[];
+  const saved=$("resolution").value;
+  const preset=$("quality").value;
+  try{
+    renderer.render=function(scene,eye){
+      if(scene===world && eye===camera){
+        const target=this.getRenderTarget();
+        draws.push([target.width,target.height]);
+      }
+      return old.call(this,scene,eye);
+    };
+    operator=roster[0]; equip(0);
+    zoom=0; aim=false;
+    $("resolution").value="auto";
+    $("quality").value="1.45";
+    resize();
+    renderer.setSize(2560,1440,false);
+    frame(last+1000/60);
+    $("resolution").value="adaptive";
+    resize();
+    renderer.setSize(2560,1440,false);
+    for (const t of [0,2,0]) {
+      respawn=t;
+      frame(last+1000/60);
+    }
+    $("resolution").value="1440";
+    resize();
+    frame(last+1000/60);
+    return {draws,error:renderer.getContext().getError()};
+  }finally{
+    renderer.render=old;
+    respawn=0;
+    $("resolution").value=saved;
+    $("quality").value=preset;
+    resize();
+  }
+ };
  window.testRender=()=>{
   const map=sun.shadow.map;
   const width=Math.floor(map.width/3),height=Math.floor(map.height/3);
@@ -140,13 +239,13 @@ try {
     preset("1");pass();
     preset("0.75");pass();
     preset("1.45");pass();
-    // Live scope copy needs the world colour before the rifle is drawn.
+    // The lens camera must leave the main MSAA pass contiguous.
     operator=roster[2]; equip(0);
     zoom=.7;pass();
-    zoom=1;pass();
-    // Cross the high-DPI allocation boundary with a live S–12. The small
-    // colour copy must follow the framebuffer format in both directions.
-    zoom=.4;
+    model.reset();zoom=1;pass();
+    // Cross the high-DPI allocation boundary with a live S–12. The
+    // ocular must survive both resizes while the main HDR format changes.
+    model.reset();zoom=.8;
     const regular=pass();
     renderer.setSize(2560,1440,false);
     pass();
@@ -175,6 +274,75 @@ try {
     key.updateMatrices=update;
     gl.blitFramebuffer=blit;
   }
+};
+// A subpixel cornea can contribute a single invalid sample at the edge
+// of a moving lid. Read the actual world buffer before film response
+// turns this into a 64-pixel patch of black through the bloom pyramid.
+window.testDistantActors=()=>{
+  const canvas=renderer.getContext();
+  if(!renderer.extensions.has("EXT_color_buffer_float"))return null;
+  $("quality").value="1.45";
+  resize();
+  operator=roster[0]; equip(0);
+  model.reset();zoom=1;
+  motion.reset(0,19);pos.set(0,1.65,19);
+  yaw=lastYaw=0;pitch=-.034;room=hallAt(pos.x,pos.z);updateZone(room);
+  pausedFrame=false;cast.visible=true;
+  const actors=pool.slice(0,4);
+  let eyes=0, reduced=0, shadows=0;
+  const palettes=new Set(), sources=[];
+  for(const f of pool)f.root.visible=false;
+  for(const f of actors){
+    const skins=new Set();
+    f.root.traverse(o=>{
+      if(!o.isSkinnedMesh)return;
+      skins.add(o.skeleton);
+      const source=o.geometry;
+      sources.push([o,source]);
+      o.onAfterRender=(_renderer,_scene,eye,g)=>{
+        if(eye===sun.shadow.camera)shadows++;
+        if(eye!==camera)return;
+        if(o.material.name==="Eyes")eyes++;
+        if(o.material.name==="operator" && g.index.count<source.index.count)
+          reduced++;
+      };
+    });
+    const [palette]=skins;
+    if(skins.size!==1 || palettes.has(palette)) throw Error("Operator skeleton ownership");
+    palettes.add(palette);
+    f.root.visible=f.body.visible=true;
+    f.root.rotation.set(0,0,0);
+    f.spark.clear();
+    remoteKit(f,"scarl");
+    f.animate(0);
+  }
+  const draw=renderer.render;
+  let hdr,nonFinite=0,frames=0;
+  const w=canvas.drawingBufferWidth,h=canvas.drawingBufferHeight;
+  const band=new Uint16Array(4*w*144);
+  renderer.render=function(scene,eye){
+    if(scene===world&&eye===camera)hdr=renderer.getRenderTarget();
+    return draw.apply(this,arguments);
+  };
+  try{
+    for(let i=0;i<24;i++){
+      for(const [j,f] of actors.entries()){
+        const x=(j-1.5)*2.1+.017*i,z=6.9-.76*j+.033*i;
+        f.root.position.set(x,0,z);
+        f.root.rotation.y=Math.atan2(-x,19-z)+.015*i-.18;
+        f.animate(1/60);
+      }
+      frame(last+1000/60);
+      if(sources.some(([o,g])=>o.geometry!==g||!o.visible))
+        throw Error("Operator detail leaked into the next simulation step");
+      if(!hdr||hdr.texture.type!==T.HalfFloatType||hdr.width!==w)
+        throw Error("Missing HDR actor pass");
+      renderer.readRenderTargetPixels(hdr,0,Math.floor(h/2)-48,w,144,band);
+      for(const sample of band)if((sample&0x7c00)===0x7c00)nonFinite++;
+      frames++;
+    }
+    return {frames,eyes,reduced,shadows,nonFinite,error:canvas.getError()};
+  } finally {renderer.render=draw}
 };`,
       });
     },
@@ -182,6 +350,25 @@ try {
   await p.goto("http://127.0.0.1:5173");
   await p.waitForSelector("#play:enabled", { timeout: 60000 });
   assert.deepEqual(await p.evaluate(() => window.liveRooms), []);
+  const warm = await p.evaluate(() => window.linearPrograms());
+  assert.equal(warm.length, 2);
+  assert(warm.every(Number.isInteger), "Zoom and reconstruction must be ready at deployment");
+  const uploads = await p.evaluate(() => window.testUploads());
+  assert(uploads.arms >= 6);
+  assert.equal(uploads.maps, 1);
+  assert.equal(uploads.normals, 1);
+  assert.equal(uploads.channelCount.unexpected, 0);
+  assert(uploads.channelCount.full >= 8);
+  assert(uploads.channelCount.packed >= 4);
+  assert(uploads.surfaceRG);
+  assert(uploads.tiled);
+  assert.equal(uploads.sky, "sky");
+  await p.waitForFunction(() => window.testClose()[0].includes(23822));
+  const [detail, restored] = await p.evaluate(() => window.testClose());
+  console.log("Barrier triangles by distance", detail, "after rendering", restored);
+  assert(detail.some((n) => n < 4048));
+  assert.deepEqual(restored, [4048]);
+  assert.equal(closeRequests, 1);
   const stations = await p.evaluate(() => {
     return Object.entries(window.bakedRooms).map(([name, value]) => ({
       name,
@@ -226,11 +413,30 @@ try {
   if (reference.resolves === 2) {
     assert.equal(high.resolves, 1);
     assert.equal(again.resolves, 1);
-    assert.equal(live.resolves, 2);
+    assert.equal(live.resolves, 1);
   }
   assert(balanced.programs <= high.programs + 1);
   assert(low.programs <= balanced.programs);
   assert(again.programs <= balanced.programs);
+  const transition = await p.evaluate(() => window.testRespawn());
+  assert.equal(transition.error, 0);
+  assert.deepEqual(await p.evaluate(() => window.linearPrograms()), warm,
+    "First zoom and Adaptive must reuse their preloaded programs");
+  assert.equal(transition.draws.length, 5);
+  const [auto, playing, respawn, redeployed, fixed] = transition.draws;
+  assert.deepEqual(auto, fixed);
+  assert(playing[0] < fixed[0] && playing[1] < fixed[1]);
+  assert.deepEqual(playing, respawn);
+  assert.deepEqual(playing, redeployed);
+  assert.deepEqual(fixed, [2560, 1440]);
+  const faces = await p.evaluate(() => window.testDistantActors());
+  if (faces) {
+    console.log("Distant operators", faces);
+    assert.deepEqual(faces, {
+      frames: 24, eyes: 96, reduced: 96, shadows: 96, nonFinite: 0, error: 0,
+    });
+  }
+  assert.deepEqual(errors, []);
 } finally {
   await browser.close();
 }

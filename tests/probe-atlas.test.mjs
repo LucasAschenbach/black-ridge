@@ -7,6 +7,9 @@ import {
   stops,
   factor,
   unpackProbe,
+  unpackSky,
+  skySize,
+  skyLevels,
 } from "../src/render/probe-atlas.js";
 
 test("reflection levels leave independent codec guards around each face", () => {
@@ -81,6 +84,41 @@ test("decoding preserves cube order, mip orientation and overbright energy to ha
             assert.ok(Math.abs(linear[k] - channel * unit) <= unit * 0.5);
           }
         }
+    }
+  }
+  cube.dispose();
+});
+
+test("the prefiltered sky uses all six base faces and roughness levels through 8px", () => {
+  const layout = probeLayout(skySize);
+  const pixels = new Uint8ClampedArray(layout.width * layout.height * 4);
+  for (const [level, { size, faces }] of layout.layers.entries()) {
+    for (const [i, [x, y]] of faces.entries()) {
+      pixels.set([i * 43, level * 37, 255], 4 * (y * layout.width + x));
+      pixels[4 * ((y + size - 1) * layout.width + x + size - 1)] = 121;
+    }
+  }
+  const cube = unpackSky(layout, pixels);
+  assert.ok(cube.isPMREMTexture && cube.isCompressedCubeTexture);
+  assert.equal(cube.format, T.RGBAFormat);
+  assert.equal(cube.generateMipmaps, false);
+  assert.equal(cube.image.length, 6);
+  assert.equal(cube.type, T.HalfFloatType);
+  const half = (code) =>
+    T.DataUtils.toHalfFloat((2 ** ((stops * code) / 255) - 1) / factor);
+  for (const [i, face] of cube.image.entries()) {
+    assert.equal(face.mipmaps.length, skyLevels);
+    assert.equal(face.mipmaps.at(-1).width, 8);
+    for (const [level, { width, height, data }] of face.mipmaps.entries()) {
+      assert.equal(width, skySize >> level);
+      assert.equal(width, height);
+      assert.equal(data.length, width * height * 4);
+      assert.deepEqual(
+        [...data.slice(0, 4)],
+        [half(i * 43), half(level * 37), half(255), 0x3c00],
+      );
+      assert.equal(data.at(-4), half(121));
+      assert.equal(data.at(-1), 0x3c00);
     }
   }
   cube.dispose();

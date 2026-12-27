@@ -1,4 +1,5 @@
 import { weaponCues } from "./weapon-cues.js";
+import { loadSample } from "./samples.js";
 
 // The close recordings and the replies from the space are mixed separately.
 // A softer muzzle report can still have a clearly audible action at the ear.
@@ -278,11 +279,7 @@ export function weaponAudio(ctx, destination, reflections) {
   const ready = Promise.all(
     Object.entries(weaponCues).map(async ([bank, cues]) => {
       try {
-        const response = await fetch(`/audio/weapons/${bank}.ogg`);
-        if (!response.ok) throw Error(`HTTP ${response.status}`);
-        const bankAudio = await ctx.decodeAudioData(
-          await response.arrayBuffer(),
-        );
+        const bankAudio = await loadSample(ctx, `weapons/${bank}.ogg`);
         const rate = bankAudio.sampleRate;
         const channel = bankAudio.getChannelData(0);
         for (const [name, takes] of Object.entries(cues)) {

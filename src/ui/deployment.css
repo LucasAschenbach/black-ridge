@@ -220,7 +220,7 @@ body:has(#start.lobby:not([style*="display: none"])) > canvas { filter:contrast(
   width:calc(18 * var(--u));
   height:calc(18 * var(--u));
 }
-#hud #start.lobby :is(#operator,#partyOperators) button canvas {
+#hud #start.lobby :is(#operator,#partyOperators) button .crewPhoto {
   transform:none;
   transition:opacity .16s ease;
   right:-5%;

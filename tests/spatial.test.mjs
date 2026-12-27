@@ -3,6 +3,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import * as T from "three";
 import { createCulling } from "../src/render/rendering.js";
+import { staticBatch } from "../src/render/static-batch.js";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import {
   spatialGeometry,
   spatialInstances,
@@ -12,6 +14,51 @@ import {
 const all = { intersectsBox: () => true };
 const none = { intersectsBox: () => false };
 const right = { intersectsBox: (b) => b.max.x > 6 };
+
+test("static batches preserve indexed and loose faces, normals, tangent signs and UVs", () => {
+  const group = new T.Group();
+  group.position.set(6, -7, 8);
+  group.rotation.set(.1, -.4, .87);
+  const box = new T.BoxGeometry();
+  box.computeTangents();
+  const color = new Uint8Array(box.attributes.position.count * 3);
+  for (let i = 0; i < color.length; i++) color[i] = i * 41;
+  box.setAttribute("color", new T.BufferAttribute(color, 3, true));
+  const original = box.attributes.position.array.slice();
+  const meshes = [box, box.toNonIndexed(), box].map((geometry, i) => {
+    const mesh = new T.Mesh(geometry);
+    mesh.scale.set(2, 1 + .2 * i, .05);
+    mesh.rotation.set(.3 * i, -.3, -.9);
+    mesh.position.set(i + .2, -.4, 12 - i);
+    group.add(mesh);
+    return mesh;
+  });
+  group.updateMatrixWorld(true);
+  const inverse = group.matrixWorld.clone().invert();
+  const expected = mergeGeometries(meshes.map((mesh) => {
+    const g = mesh.geometry.clone();
+    if (!g.index) g.setIndex(Array.from({ length: g.attributes.position.count }, (_, i) => i));
+    return g.applyMatrix4(new T.Matrix4().multiplyMatrices(inverse, mesh.matrixWorld));
+  }));
+  const result = staticBatch(meshes, inverse);
+  assert.deepEqual(result.index.array, expected.index.array);
+  for (const [name, attr] of Object.entries(expected.attributes)) {
+    assert.deepEqual(result.attributes[name].array, attr.array);
+    assert.equal(result.attributes[name].normalized, attr.normalized);
+  }
+  assert.deepEqual(box.attributes.position.array, original);
+});
+
+test("static batches use wide indices across the 16-bit restart boundary", () => {
+  const triangle = new T.BufferGeometry();
+  triangle.setAttribute("position", new T.BufferAttribute(new Float32Array(9), 3));
+  const first = new T.Mesh(new T.BufferGeometry());
+  first.geometry.setAttribute("position", new T.BufferAttribute(new Float32Array(65535 * 3), 3));
+  assert.equal(first.geometry.attributes.position.count, 65535);
+  const batch = staticBatch([first, new T.Mesh(triangle)], new T.Matrix4());
+  assert.ok(batch.index.array instanceof Uint32Array);
+  assert.deepEqual(Array.from(batch.index.array.slice(-3)), [65535, 65536, 65537]);
+});
 
 function slab(min, max) {
   return new T.Box3(new T.Vector3(...min), new T.Vector3(...max));
