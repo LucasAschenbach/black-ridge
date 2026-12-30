@@ -255,8 +255,14 @@ try {
   };
   await checkSize(1200, 720);
   await p.click("#settings .settingsActions button");
+  await p.click("#privateLobby");
+  await p.fill("#partyName", "Ridge_07");
+  await p.click("#soloTab");
   await p.reload();
   await p.waitForSelector("#play:enabled");
+  await p.click("#privateLobby");
+  assert.equal(await p.inputValue("#partyName"), "Ridge_07");
+  await p.click("#soloTab");
   assert.equal(await p.textContent("#identity"), "Vale");
   assert.equal(await p.evaluate(() => window.qaLobby.blur), "0");
   assert(await p.isChecked("#hudSway"));
@@ -281,6 +287,10 @@ try {
     () => Number(document.getElementById("mag").textContent) === 15,
   );
   await p.waitForSelector("#life:visible");
+  await p.keyboard.down("Tab");
+  await p.waitForSelector("#liveStats .statrow.self");
+  assert.match(await p.textContent("#liveStats .statrow.self strong"), /^Ridge_07 /);
+  await p.keyboard.up("Tab");
   await shot("movement");
   for (const [curve, sway, name] of [
     [true, false, "projection"],

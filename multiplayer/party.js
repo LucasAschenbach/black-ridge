@@ -5,6 +5,25 @@ import { modeCard, showLoadout } from "../src/ui/deployment.js";
 import { choices, modes, difficulty, callsign, needsOpponent } from "./rules.js";
 
 const $ = (id) => document.getElementById(id);
+
+// Standings render names in HTML, so validate stored values just like room input.
+export function savedCallsign() {
+  try {
+    return callsign(localStorage.getItem("ridge.name"));
+  } catch {
+    return null;
+  }
+}
+
+function rememberCallsign(name) {
+  if (!name) return;
+  try {
+    localStorage.setItem("ridge.name", name);
+  } catch {
+    // Storage may be unavailable in private browsing.
+  }
+}
+
 // Only the explicit action button commits. Escape, gamepad Back and server
 // transitions close the dialog without carrying an action into a later round.
 export function confirmExit(title, message, label, action) {
@@ -363,7 +382,7 @@ export function privateLobby(options, back, deploy, sectorReady) {
         $("teamPing").textContent =
           metrics.ping == null ? "Checking ping…" : metrics.ping + " ms ping";
       });
-      if (!token) localStorage.setItem("ridge.name", name);
+      if (!token) rememberCallsign(name);
       sessionStorage.setItem(tokenKey(room.roomId), room.reconnectionToken);
       address(room.roomId);
       $("roomCode").value = room.roomId;
@@ -470,10 +489,11 @@ export function privateLobby(options, back, deploy, sectorReady) {
   $("soloTab").onclick = () => {
     if (!busy) leaveRoom(true);
   };
+  $("partyName").onchange = () => rememberCallsign(callsign($("partyName").value.trim()));
   trigger.onclick = () => {
     if (!panel.hidden) return;
     $("partyName").value =
-      localStorage.getItem("ridge.name") || roster[options.operator].name;
+      savedCallsign() || roster[options.operator].name;
     note("");
     entry();
     select(true);

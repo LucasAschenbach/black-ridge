@@ -28,7 +28,7 @@ import { besideApronCover } from "./world/service-cover.js";
 import { tankFarm } from "./world/transfer.js";
 import { closingView } from "./ui/finale.js";
 import { soundtrack } from "./audio/soundtrack.js";
-import { confirmExit, operatorCards, privateLobby } from "../multiplayer/party.js";
+import { confirmExit, operatorCards, privateLobby, savedCallsign } from "../multiplayer/party.js";
 import { Connection } from "../multiplayer/client.js";
 import {
   advanceFocus,
@@ -1705,7 +1705,7 @@ function advanceSwap(dt) {
     sounds.handling(weapon, "draw");
   }
 }
-let recordLife = 0, nextSoloOperator;
+let recordLife = 0, nextSoloOperator, soloCallsign;
 function redeploy() {
   const { x, z } = match.mode === "ffa"
     ? individualSpawn(0, human.stats.deaths, actors)
@@ -1717,7 +1717,7 @@ function redeploy() {
   if (nextSoloOperator != null) {
     setOperator(nextSoloOperator);
     nextSoloOperator = undefined;
-    human.stats.name = operator.name;
+    human.stats.name = soloCallsign ?? operator.name;
   }
   hp = operator.hp;
   resetLoadout();
@@ -1895,7 +1895,8 @@ function reset(boot = false) {
     f.lives = 0;
     deployBot(f);
   }
-  resetStats(actors, operator.name);
+  soloCallsign = trial || roomMatch() ? null : savedCallsign();
+  resetStats(actors, soloCallsign ?? operator.name);
   recordLife = 0;
   if (!boot && !trial && !roomMatch())
     rec.start(
