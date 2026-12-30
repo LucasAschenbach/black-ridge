@@ -12,6 +12,13 @@ try {
     errors.push(e.message);
     console.error(e.message);
   });
+  // Exercise replay sampling during the countdown, keeping the test replay local.
+  await p.addInitScript(() => {
+    localStorage.setItem("ridge.recording.v1", JSON.stringify({ enabled: true }));
+  });
+  await p.context().route("**/*.brg", (r) =>
+    r.request().method() === "PUT" ? r.abort() : r.fallback(),
+  );
   await p.route(
     (u) => u.pathname === "/src/main.js",
     async (r) => {
@@ -26,6 +33,17 @@ try {
  get eye(){return pos.y},
  get limits(){return [match.duration,match.limit]},
  get state(){return [actors.filter(a=>!a.team).length,actors.filter(a=>a.team).length,hp,match.seconds]},
+ get recording(){return rec.active},
+ get lineup(){
+   const {actors} = readRecording();
+   return actors.map((a,i)=>{
+     const f=foes[i-1];
+     if(!f)return [a.operator];
+     const gun=f.arsenal;
+     return [a.operator, f.animate.suit===operatorSuit(a.operator), f.prop.name==="Gun_"+gun.held.art,
+       a.slot===gun.slot, a.ammo===gun.ammo[gun.slot]];
+   });
+ },
  counts:[],
  fall(){const play=sounds.countdown;sounds.countdown=n=>{this.counts.push(n);play(n)};hp=0;respawn=3;foes[0].hp=0;},
  get lives(){return foes[0].lives},
@@ -142,9 +160,23 @@ try {
   assert.match(await p.getAttribute("#rules", "aria-description"), /1 min · First to 5/);
   assert.equal(await p.textContent('#tdmDuration [aria-pressed=true]'), "1 min");
   assert.equal(await p.textContent('#tdmLimit [aria-pressed=true]'), "5");
+  await p.click('#mode [data-mode="ffa"]');
+  await p.click("#operator button:nth-child(3)");
+  await p.click("#difficulty button:last-child");
+  await p.click("#play");
+  await p.waitForFunction(
+    () => window.qa.recording && window.qa.state[3] > 0.3,
+  );
+  const [hero, ...bots] = await p.evaluate(() => window.qa.lineup);
+  assert.equal(hero[0], 2);
+  assert.deepEqual(
+    bots.map(([op]) => op),
+    [3, 0, 1, 2, 0, 1, 2],
+  );
+  for (const [, ...checks] of bots) assert(checks.every(Boolean));
   assert.deepEqual(errors, []);
   console.log(
-    "Hardpoint and offline Team Deathmatch, team sizes, redeployment, rotation, pause, victory and restart passed",
+    "Hardpoint, Team Deathmatch, redeployment, rotation, pause, victory, restart and Free for All replay loadouts passed",
   );
 } finally {
   await browser.close();

@@ -96,6 +96,29 @@ The preview shows sources and counts for compatible completed matchups across al
 - **Dataset** lists the current dataset, splits, late starts and endings. Inspect a clip to compare actual controls against the selected model given the human's sequence. This is a reconstruction of the policy inputs. The assumed facing of a target marker is illustrative. The scrubber counts aligned decisions, skipping gaps.
 - **Training** shows the selected run’s settings, progress, metrics and W&B link. For self-play, hover a graph to read the same raw update across all six plots. The smoothing control changes the trailing average. Fixed-opponent scores appear under **Evaluation**.
 
+## Inspect scripted opponents
+
+In **Simulation**, select **0 · All scripted** or choose a scripted seat in a mixed match. **Next tactic** advances to the next plan or phase for that seat. Pause, step back or use **Stop search** at any time. **Follow map** keeps the area ahead of the selected player in view. A dashed line shows the destination, a crosshair marks the spot being watched and a solid ray shows current visual contact. **Agent view** hides everyone except the scripted bot and its current visible target. These diagnostics stay in Bot Lab.
+
+| Callsign | Operator | Style | Behavior to look for |
+| --- | --- | --- | --- |
+| Kestrel | Flint | Hunter | Rushes a distracted opponent with the B–6, draws the K–15 for a longer exchange and looks for cover against a held angle. |
+| Knox | Flux | Hunter | Closes quickly, follows the last sighting and checks a plausible exit with the VX–9. A nearer threat can interrupt the chase. |
+| Haze, Atlas | Rook | Trickster | Fires a burst with the AR–7, slips behind cover and peeks again if nobody follows. |
+| Sable | Flux | Flanker | Uses a sighting or a delayed teammate report to move wide, then cuts back toward a second firing angle. |
+| Lynx | Flint | Flanker | Takes a side route to get within shotgun range. |
+| Reed, Echo | Vale | Sentry | Stops to focus the S–12, watches busy approaches and draws the K–15 at close range. |
+
+For a quick example, use **Full match**, **Regular**, **0 · All scripted**. In Team Deathmatch with seed 7, watch Haze in seat 1 withdraw around 15 seconds. Timing depends on the game revision.
+
+The inspector shows the operator, held weapon, magazine and any reload, switch or full focus. The two magazines are independent. Scripted bots use the operator's health, pace, weapon intervals, spread, falloff and reload rules. After four seconds without damage they recover 18 HP per second up to the operator's maximum. Veteran uses stock weapon damage. Regular and Recruit scale damage by 18/22 and 10/22 respectively. A scripted shot checks a simplified torso with aim error and weapon spread. It cannot score a headshot. Interpret accuracy separately from the player and neural hit tests.
+
+Beyond 34 m, acquiring an opponent requires an unobstructed view near the center of the bot's gaze, up to 56 m. When a visible opponent holds an angle, an approaching bot can cross behind nearby cover and reappear from another direction. A hit or a passing round supplies a bearing. A near miss has a short delay and angular uncertainty. The bot must see a target to fire. Solo replays include the operator, weapon slot, magazine, reload, switch and shot target. Older recordings retain their original data.
+
+The callsigns keep their styles. Pace, handedness, range and patience vary each match. Two separate encounters showing an opponent advancing or retreating can change how a bot responds. These tendencies and a few approximate lane locations fade over time. They survive respawns within the match. Exact sightings and unfinished plans reset on death. A replacement player starts with a clean slate for that seat.
+
+The inspector shows the plan, its current action and age, relevant tendencies and a short explanation when the plan ends. Objective duties, incoming fire and blocked routes can interrupt a plan. Hardpoint keeps a defender on the hill. In Domination, Sentries favor holding secure flags when assignments are otherwise close. For a headless Hardpoint trace, run `npm run simulate -- --trace 7 1` with the seed and seat number of interest. That diagnostic runs at 20 Hz and uses a different lineup from Bot Lab.
+
 ## Data and policy contract
 
 `training/interface.js` defines the ordered 48-feature observation and 17 outputs. The feature builder uses own state, relative objective information, visible actors, a four-second sighting memory, an audio cue and static geometry. Model inputs exclude the omniscient debugging frame. Live vision uses a bounded field of view and collision checks, while historical examples use the recorded camera visibility. The live sound approximation covers gunfire. Recorded sound cues can also include footsteps.

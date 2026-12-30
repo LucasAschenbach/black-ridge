@@ -6,6 +6,7 @@ import {
   gunshot,
   zones,
   hardpoint,
+  domination,
   teamDeathmatch,
   clearPath,
   orders,
@@ -369,4 +370,81 @@ test("deathmatch ends on time with either team leading or tied", () => {
     assert.equal(game.finished, true);
     assert.deepEqual(game.scores, [Number(team === 0), Number(team === 1)]);
   }
+});
+
+test("a rear hit turns a pushing bot toward the impact, without live shooter tracking", () => {
+  const world = { open: () => true, blocks: [] };
+  function run(hiddenX) {
+    const bot = { idx: 0, team: 0, slot: 0, p: { id: 0 } };
+    const shooter = { idx: 1, team: 1, hp: 100, p: { id: 1, x: 0, z: -9 } };
+    const actors = [bot, shooter];
+    resetBot(bot, { x: 0, z: 0 }, world.open, () => 0.5);
+    resetStats(actors);
+    bot.yaw = 0;
+    bot.order = { x: 0, z: 14, radius: 2, urgency: 1 };
+    bot.hp -= damage(shooter, bot, 22, 0);
+    shooter.p.x = hiddenX;
+    const frames = [];
+    for (let i = 0; i < 60; i++) {
+      const { plan, action } = runBot(bot, actors, world, 1 / 60, {
+        reaction: 0.5,
+      });
+      if (plan.seen) return frames;
+      assert(!action);
+      frames.push([bot.yaw, bot.p.x, bot.p.z]);
+    }
+    return frames;
+  }
+  const a = run(-1),
+    b = run(1);
+  assert(a.length > 10 && a.length < 60);
+  assert.deepEqual(a.slice(0, 10), b.slice(0, 10));
+  assert(Math.abs(a[9][1]) > 0.1 && a[9][2] > 0);
+});
+
+test("Domination reassigns the nearest available bot and accounts for a human cap", () => {
+  const game = domination(),
+    open = () => true;
+  const bots = [0, 1].map((slot) => ({
+    team: 0,
+    slot,
+    brain: {},
+    hp: 100,
+    p: { x: slot ? 13 : -14, z: 0 },
+  }));
+  const human = { team: 0, hp: 100, p: { x: 0, z: 0 } };
+  const actors = [...bots, human];
+  game.tick(0.1, actors);
+  orders(game, actors, open);
+  assert.deepEqual(
+    bots.map((b) => b.order.index),
+    [0, 2],
+  );
+  // Lose the middle defender. Public capture progress should prompt a
+  // response, but no opponent coordinates are included in the decision.
+  human.hp = 0;
+  game.points[0].owner = game.points[1].owner = 0;
+  game.points[1].capturing = 1;
+  game.points[1].progress = 1;
+  game.seconds += 1;
+  orders(game, actors, open);
+  assert.deepEqual(
+    bots.map((b) => b.order.index),
+    [1, 2],
+  );
+});
+
+test("a sole Hardpoint defender stays when the current point can end the match", () => {
+  const game = hardpoint({ limit: 60 });
+  const actors = [0, 1].map((slot) => ({
+    team: 0,
+    slot,
+    brain: {},
+    hp: 100,
+    p: { x: slot * -12, z: 0 },
+  }));
+  game.tick(58, actors);
+  orders(game, actors, () => true);
+  assert(actors[0].order.anchor && actors[0].order.urgent);
+  assert(actors.every((a) => !a.order.early));
 });

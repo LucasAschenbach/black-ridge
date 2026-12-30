@@ -109,12 +109,12 @@
           >
           <label
             >Neural seats<select id="count">
-              <option>1</option>
+              <option value="0">0 · All scripted</option>
+              <option selected>1</option>
               <option>2</option>
               <option>3</option>
               <option>4</option>
               <option value="8">4v4 vs. BC</option>
-              <option>0</option>
             </select></label
           >
           <label
@@ -147,6 +147,7 @@
               <div class="layers">
                 <select id="camera" aria-label="Camera">
                   <option value="map">Tactical map</option>
+                  <option value="follow">Follow map</option>
                   <option value="orbit">3D orbit</option>
                   <option value="pov">First person</option>
                 </select>
@@ -188,6 +189,7 @@
               ><select id="actor" aria-label="Select actor"></select>
             </div>
             <div id="inspect"></div>
+            <button id="nextTactic" hidden>Next tactic ↦</button>
           </aside>
         </div>
       </section>

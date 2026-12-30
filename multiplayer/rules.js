@@ -23,10 +23,30 @@ export const choices = {
   fill: [0, 1, 2, 3, 4],
   difficulty: [0, 1, 2],
 };
+// A common multiplier on the held weapon preserves the old difficulty
+// ratios. Veteran uses stock damage. The victim's controller is irrelevant.
 export const difficulty = [
-  { label: "Recruit", reaction: 0.98, accuracy: 0.62, rate: 1.35, impact: 10 },
-  { label: "Regular", reaction: 0.51, accuracy: 1.1, rate: 0.86, impact: 18 },
-  { label: "Veteran", reaction: 0.32, accuracy: 1.3, rate: 0.68, impact: 22 },
+  {
+    label: "Recruit",
+    reaction: 0.98,
+    accuracy: 0.62,
+    rate: 1.35,
+    damageScale: 10 / 22,
+  },
+  {
+    label: "Regular",
+    reaction: 0.51,
+    accuracy: 1.1,
+    rate: 0.86,
+    damageScale: 18 / 22,
+  },
+  {
+    label: "Veteran",
+    reaction: 0.32,
+    accuracy: 1.3,
+    rate: 0.68,
+    damageScale: 1,
+  },
 ];
 export function configure(settings, key, value) {
   if (

@@ -91,7 +91,9 @@ export function spatial(canvas) {
       g.visible =
         !b.vacant &&
         b.hp > 0 &&
-        (id === n ? !first : !limited || a.obs?.visible.includes(n));
+        (id === n
+          ? !first
+          : !limited || a.obs?.visible.includes(n) || a.scripted?.target === n);
       g.position.set(b.x, b.y, b.z);
       g.rotation.y = b.yaw;
       g.scale.y = (b.eye - b.y) / 1.65;

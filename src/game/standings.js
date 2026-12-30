@@ -31,9 +31,21 @@ export function damage(source, target, amount, time, game) {
     t = target.stats;
   if (target.hp <= 0 || source.team === target.team) return 0;
   const actual = Math.min(amount, target.hp);
+  // The damage indicator gives a bearing at impact, never range or identity.
+  if (actual > 0 && actual < target.hp && target.brain && source.p) {
+    target.recovering = 4;
+    target.brain.impact?.(
+      Math.atan2(source.p.x - target.p.x, source.p.z - target.p.z),
+    );
+  }
   s.damage += actual;
   target.contributors.set(source, time);
   if (actual === target.hp) {
+    source.brain?.confirmed?.(target.p?.id ?? target.idx);
+    if (source.brain && source.arsenal) {
+      const gun = source.arsenal;
+      gun.reserve[gun.slot] += Math.ceil(gun.held.mag / 2);
+    }
     if ((game?.tdm || game?.mode === "ffa") && !game.finished) {
       game.scores[source.team]++;
       if (game.scores[source.team] >= game.limit) game.finished = true;

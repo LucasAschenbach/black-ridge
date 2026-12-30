@@ -3,7 +3,7 @@ import { zones } from "../src/game/match.js";
 const blue = "#61d5f1",
   red = "#ff7876",
   gold = "#ffac52";
-export function draw(canvas, frames, i, id, layers) {
+export function draw(canvas, frames, i, id, layers, follow = false) {
   const f = frames[i],
     selected = f.actors[id],
     obs = selected.obs;
@@ -15,9 +15,24 @@ export function draw(canvas, frames, i, id, layers) {
   canvas.height = h * dpi;
   const ctx = canvas.getContext("2d");
   ctx.scale(dpi, dpi);
-  const k = Math.min((w - 22) / 63, (h - 46) / 50);
-  const X = (x) => w / 2 + (x + 3) * k,
-    Y = (z) => (h + 28) / 2 + z * k;
+  const k = follow
+    ? Math.min((w - 32) / 28, (h - 54) / 27)
+    : Math.min((w - 22) / 63, (h - 46) / 50);
+  // Frame the space ahead using only the selected actor's facing, including
+  // while blind. A short trailing average also works when seeking backwards.
+  let cx = -3,
+    cz = 0;
+  if (follow) {
+    cx = cz = 0;
+    for (let n = 0; n < 10 && n <= i; n++) {
+      const p = frames[i - n].actors[id];
+      if (p.life !== selected.life) break;
+      cx += (p.x + 5.75 * Math.sin(p.yaw) - cx) / (n + 1);
+      cz += (p.z + 5.75 * Math.cos(p.yaw) - cz) / (n + 1);
+    }
+  }
+  const X = (x) => w / 2 + (x - cx) * k,
+    Y = (z) => (h + 28) / 2 + (z - cz) * k;
   function circle(x, z, r, color, fill = true) {
     ctx.beginPath();
     ctx.arc(X(x), Y(z), r, 0, Math.PI * 2);
@@ -86,13 +101,30 @@ export function draw(canvas, frames, i, id, layers) {
       label(memory.x, memory.z, "?", gold);
     }
   }
+  const bot = selected.scripted;
+  if (layers.rays && bot?.target != null) {
+    const target = f.actors[bot.target];
+    line(selected.x, selected.z, target.x, target.z, gold + "aa", 1.5);
+  }
+  if (bot?.goal) {
+    ctx.save();
+    ctx.setLineDash([5, 5]);
+    line(selected.x, selected.z, bot.goal.x, bot.goal.z, gold, 1.5);
+    ctx.restore();
+    circle(bot.goal.x, bot.goal.z, 3.5, gold);
+  }
   const pick = [];
-  for (const a of f.actors) {
+  // Draw the inspected seat last, even in a crowded doorway.
+  for (let offset = 1; offset <= f.actors.length; offset++) {
+    const a = f.actors[(id + offset) % f.actors.length];
     const n = a.idx,
       focus = n === id;
-    if (a.vacant || (!focus && layers.fog && !obs?.visible.includes(n)))
+    if (
+      a.vacant ||
+      (!focus && layers.fog && !obs?.visible.includes(n) && bot?.target !== n)
+    )
       continue;
-    const c = focus ? gold : a.team ? red : blue;
+    const c = focus ? gold : f.game.mode === "ffa" || a.team ? red : blue;
     if (layers.paths && (!layers.fog || focus)) {
       for (let j = Math.max(i - 80, 1); j <= i; j++) {
         const b = frames[j - 1].actors[n],
@@ -120,6 +152,16 @@ export function draw(canvas, frames, i, id, layers) {
     ctx.restore();
     circle(a.x, a.z, 9, c);
     label(a.x, a.z, String(n), "#10191e", 13);
+  }
+  if (bot?.watch) {
+    const { x, z } = bot.watch;
+    ctx.lineWidth = 1.5;
+    circle(x, z, 12, gold, false);
+    for (const sign of [-1, 1]) {
+      const d = sign / k;
+      line(x + 10 * d, z, x + 17 * d, z, gold, 2);
+      line(x, z + 10 * d, x, z + 17 * d, gold, 2);
+    }
   }
   canvas.onclick = (e) => {
     const nearest = pick.sort(

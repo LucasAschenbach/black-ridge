@@ -266,6 +266,14 @@ output {
 #inspect {
   padding: 16px;
 }
+#simulation aside {
+  display: flex;
+  flex-direction: column;
+}
+#nextTactic {
+  margin: auto 16px 16px;
+  width: calc(100% - 32px);
+}
 .tile {
   padding: 16px;
 }

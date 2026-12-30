@@ -70,9 +70,7 @@ test("sighting reports expire and motion breaks tracking", () => {
   );
   ai.steer(home, 0, player, true, false, 0.1, rules);
   const moved = ai.steer(home, 0, { x: 2, z: 12 }, true, false, 0.04, rules);
-  assert(moved.tracking < 0.3);
-  assert(ai.cadence(1) < 0.25);
-  assert(ai.cadence(1) > 1);
+  assert(moved.heading > 0 && moved.heading < Math.atan2(2, 12));
 });
 
 test("the last observed motion predicts briefly, then stops at a wall", () => {
@@ -173,4 +171,55 @@ test("reacquiring a familiar opponent still needs aim time and the advantage fad
     fresh = delay(12, 2);
   assert(quick > 1 && quick < fresh);
   assert.equal(delay(60, 1), fresh);
+});
+
+test("a close footfall gets a full look behind without revealing a target", () => {
+  const ai = make();
+  ai.hear(0, -4, 4, true);
+  const order = { x: 0, z: 12, radius: 2, urgency: 1 };
+  const plan = ai.steer(
+    home,
+    0,
+    player,
+    false,
+    false,
+    0.05,
+    rules,
+    null,
+    order,
+  );
+  assert(plan.vz > 0 && Math.abs(plan.heading) > 3);
+  assert(!plan.seen && !plan.canAct);
+});
+
+test("confirmed eliminations clear only that opponent's track", () => {
+  const ai = make();
+  const one = { id: 1, x: 1, z: 8 };
+  const two = { id: 2, x: -1, z: 4 };
+  for (const p of [one, two]) ai.steer(home, 0, p, true, false, 0.05, rules);
+  ai.confirmed(2);
+  const plan = ai.steer(home, 0, home, false, false, 0.05, rules);
+  assert.deepEqual(plan.destination, { x: 1, z: 8 });
+  assert(!plan.canAct);
+});
+
+test("a wounded bot can break off a push for cover unless the last seconds matter", () => {
+  function outcome(urgent) {
+    const order = { x: 0, z: 12, radius: 2, urgency: 1, urgent };
+    return make().steer(
+      home,
+      0,
+      player,
+      true,
+      true,
+      0.1,
+      rules,
+      () => true,
+      order,
+      undefined,
+      35,
+    );
+  }
+  assert.equal(outcome(false).mode, "relocate");
+  assert.equal(outcome(true).mode, "contest");
 });

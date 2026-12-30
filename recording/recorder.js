@@ -168,7 +168,7 @@ export function createRecorder(config, notice) {
                   neuralSeats: f.actors
                     .filter((a) => a.agent)
                     .map((a) => a.idx),
-                  operators: f.actors.map((a) => a.operator),
+                  operators: f.actors.map((a) => a.botOperator ?? a.operator),
                 },
                 operator: f.actors[f.id].operator,
                 share: !!(config.uploadURL || config.labURL),

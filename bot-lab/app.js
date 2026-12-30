@@ -17,6 +17,7 @@ let index,
   at = 0,
   seat = 0,
   playing = false,
+  finding = false,
   last,
   bank = 0,
   tab = "leaderboard";
@@ -25,6 +26,7 @@ const layers = {
   rays: true,
   fog: false,
   select: (n) => {
+    if (finding) pause();
     $("actor").value = n;
     seat = n;
     render();
@@ -133,8 +135,15 @@ function config() {
   };
 }
 function pause() {
+  finding = false;
   playing = false;
   $("play").textContent = "▶ Play";
+}
+function architecture(actor) {
+  const net = Array.isArray(env.model)
+    ? env.model[actor.team % env.model.length]
+    : env.model;
+  return net?.architecture === "LSTM" ? "LSTM" : "GRU";
 }
 function reset() {
   if (!index) return;
@@ -153,7 +162,10 @@ function reset() {
           new Option(
             (a.team ? "Bravo " : "Alpha ") +
               a.idx +
-              (env.controllers.has(a.idx) ? " · GRU" : ""),
+              " · " +
+              (env.controllers.has(a.idx)
+                ? architecture(a)
+                : a.brain.personality.style),
             a.idx,
           ),
       ),
@@ -180,16 +192,87 @@ function seek(n) {
   if (frames[at].game.finished) pause();
   render();
 }
+// Use the same timeline and simulation state as playback. Cap each batch
+// so the inspector remains responsive even with several neural opponents.
+function findTactic() {
+  const until = performance.now() + 10;
+  while (at < 6000 && !frames[at].game.finished) {
+    const previous = frames[at].actors[seat].scripted;
+    if (frames.length === at + 1) {
+      env.step();
+      frames.push(env.frameData());
+    }
+    const next = frames[++at].actors[seat].scripted;
+    if (
+      next.elapsed != null &&
+      (previous.elapsed == null ||
+        previous.phase !== next.phase ||
+        previous.elapsed > next.elapsed)
+    ) {
+      finding = false;
+      break;
+    }
+    if (performance.now() >= until) break;
+  }
+  if (frames[at].game.finished || at === 6000) finding = false;
+  seek(at);
+}
+$("nextTactic").onclick = () => {
+  const start = !finding;
+  pause();
+  finding = start;
+  render();
+};
+
+const styleNotes = {
+  Hunter: "Closes the gap and checks a likely exit after losing sight.",
+  Trickster: "Shoots, slips behind cover and waits for a chase.",
+  Flanker: "Looks for another angle on a sighting or a teammate’s report.",
+  Sentry: "Holds corners and watches lanes used in earlier encounters.",
+};
+const phases = {
+  rush: "Sprinting into range",
+  press: "Closing the gap",
+  pursue: "Last sighting",
+  cutoff: "Checking exit",
+  sweep: "Looking around",
+  withdraw: "Breaking sight",
+  peek: "Peeking out",
+  ambush: "Holding the angle",
+  cross: "Moving wide",
+  intercept: "Cutting in",
+  close: "Closing behind cover",
+  angle: "Finding a firing angle",
+  check: "Checking the sightline",
+  position: "Moving to cover",
+  guard: "Watching busy lane",
+};
+const outcomes = {
+  threat: "New threat",
+  timeout: "Time limit",
+  cold: "Trail went cold",
+  objective: "Objective priority",
+  contact: "Contact regained",
+  checked: "Area checked",
+  angle: "New angle reached",
+  hurt: "Under fire",
+  blocked: "Route blocked",
+  cover: "Taking cover",
+  kill: "Target eliminated",
+  left: "Target left",
+};
+const title = (s) => (s ? s[0].toUpperCase() + s.slice(1) : "Waiting");
 function render() {
   if (!env || tab !== "simulation") return;
   const frame = frames[at],
     a = frame.actors[seat],
     g = frame.game;
   const cam = $("camera").value;
-  $("map").hidden = cam !== "map";
-  $("spatial").hidden = cam === "map";
-  $("rays").hidden = $("paths").hidden = cam !== "map";
-  if (cam === "map") draw($("map"), frames, at, seat, layers);
+  const map = cam === "map" || cam === "follow";
+  $("map").hidden = !map;
+  $("spatial").hidden = map;
+  $("rays").hidden = $("paths").hidden = !map;
+  if (map) draw($("map"), frames, at, seat, layers, cam === "follow");
   else {
     scene3D ??= spatial($("spatial"));
     scene3D(frame, seat, cam === "pov", layers.fog);
@@ -227,6 +310,17 @@ function render() {
     v +
     "</span></div>";
   const x = a.obs?.x;
+  const bot = a.scripted;
+  const operator = roster[a.botOperator];
+  const held = a.slot ? operator?.secondary : operator;
+  const jump = $("nextTactic");
+  jump.hidden = !bot;
+  jump.disabled = g.finished || at === 6000;
+  jump.textContent = finding
+    ? "Stop search"
+    : jump.disabled
+      ? "End of match"
+      : "Next tactic ↦";
   const probs = a.action?.probabilities;
   const controls = [
     "Forward",
@@ -247,7 +341,7 @@ function render() {
   ];
   $("inspect").innerHTML =
     "<h2>" +
-    (a.agent ? "GRU policy" : "Scripted bot") +
+    (a.agent ? architecture(a) + " policy" : a.stats.name + " · " + bot.style) +
     "</h2>" +
     row("Health", Math.round(a.hp) + " HP") +
     row("Kills / deaths", a.stats.kills + " / " + a.stats.deaths) +
@@ -289,11 +383,80 @@ function render() {
                   .join(" / "),
               )
             : "<p>Step forward to inspect the first decision.</p>")
-        : row("Intent", a.intent ?? "Waiting") +
-          "<p>Select a GRU seat to inspect the learned policy.</p>");
+        : "<small>Scripted bot</small>" +
+          row("Operator", operator.name + " · " + held.weapon) +
+          row(
+            "Magazine",
+            bot.ammo +
+              " / " +
+              held.mag +
+              (bot.swap
+                ? " · Switching"
+                : a.loading
+                  ? " · Reloading"
+                  : bot.focus >= 1
+                    ? " · Focused"
+                    : ""),
+          ) +
+          row("Plan", title(a.intent)) +
+          row("Action", phases[bot.phase] ?? title(bot.phase)) +
+          (bot.elapsed != null
+            ? row("Plan age", bot.elapsed.toFixed(1) + " s")
+            : "") +
+          (bot.read
+            ? row(
+                "Opponent",
+                bot.read === "camp"
+                  ? "Suspected camper"
+                  : bot.read === "hold"
+                    ? "Holding an angle"
+                    : bot.read === "push"
+                      ? "Often pushes"
+                      : "Often falls back",
+              )
+            : "") +
+          (bot.outcome
+            ? row(
+                title(bot.outcome.kind) +
+                  (bot.outcome.paused ? " paused" : " ended"),
+                outcomes[bot.outcome.reason],
+              )
+            : "") +
+          row(
+            "Cue",
+            bot.target != null
+              ? "Sight · " + bot.target
+              : bot.alerted
+                ? "Incoming fire"
+                : bot.read === "camp"
+                  ? "Remembered firing position"
+                  : bot.phase === "guard" || bot.phase === "position"
+                    ? "Past encounters"
+                    : bot.phase === "cutoff" || bot.phase === "sweep"
+                      ? "Predicted exit"
+                      : bot.source === "sight"
+                        ? "Last sighting"
+                        : bot.source
+                          ? title(bot.source)
+                          : "None",
+          ) +
+          "<p>" +
+          styleNotes[bot.style] +
+          "</p>" +
+          (map && (bot.goal || bot.watch)
+            ? '<p class="muted">' +
+              [
+                bot.goal && "Dashed line · destination",
+                bot.watch && "Crosshair · watch point",
+              ]
+                .filter(Boolean)
+                .join("<br>") +
+              "</p>"
+            : ""));
 }
 function loop(now) {
-  if (playing) {
+  if (finding) findTactic();
+  else if (playing) {
     bank += Math.min(100, now - last) * +$("speed").value;
     if (bank >= 50) {
       seek(at + Math.floor(bank / 50));
@@ -305,6 +468,7 @@ function loop(now) {
 }
 $("play").onclick = () => {
   if (playing) return pause();
+  if (finding) pause();
   if (frames[at].game.finished) seek(0);
   playing = true;
   bank = 0;

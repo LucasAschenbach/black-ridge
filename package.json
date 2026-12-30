@@ -4,7 +4,7 @@
   "description": "A browser FPS with solo bot matches and private 4v4 rooms in Sector 07.",
   "main": "src/main.js",
   "scripts": {
-    "test": "node --test tests/workshop.test.mjs tests/combat.test.mjs tests/movement.test.mjs tests/bots.test.mjs tests/match.test.mjs tests/soundtrack.test.mjs && node tests/check.mjs && node tests/lobby.test.mjs && node tests/hardpoint.test.mjs",
+    "test": "node --test tests/workshop.test.mjs tests/combat.test.mjs tests/movement.test.mjs tests/bots.test.mjs tests/bot-plans.test.mjs tests/bot-positioning.test.mjs tests/bot-weapons.test.mjs tests/match.test.mjs tests/soundtrack.test.mjs && node tests/check.mjs && node tests/lobby.test.mjs && node tests/hardpoint.test.mjs",
     "simulate": "node tools/simulate.mjs",
     "dev": "vite --host 127.0.0.1",
     "build": "vite build",
@@ -14,7 +14,7 @@
     "test:field-kit": "node tools/field-kit.test.mjs",
     "test:workshop": "node tools/workshop.test.mjs",
     "test:private": "node multiplayer/private.test.mjs && node multiplayer/party.test.mjs",
-    "test:unit": "node --test tests/spatial.test.mjs tests/actor-detail.test.mjs tests/site-detail.test.mjs tests/reconstruct.test.mjs tests/mobile.test.mjs tests/shot-trace.test.mjs tests/worklights.test.mjs tests/ground-contacts.test.mjs tests/probe-atlas.test.mjs tests/sun-film.test.mjs tests/muzzle-light.test.mjs tests/attachments.test.mjs tests/weapon-motion.test.mjs tests/workshop.test.mjs tests/combat.test.mjs tests/movement.test.mjs tests/bots.test.mjs tests/match.test.mjs tests/soundtrack.test.mjs multiplayer/simulation.test.mjs recording/recording.test.mjs recording/cloud.test.mjs",
+    "test:unit": "node --test tests/spatial.test.mjs tests/actor-detail.test.mjs tests/site-detail.test.mjs tests/reconstruct.test.mjs tests/mobile.test.mjs tests/shot-trace.test.mjs tests/worklights.test.mjs tests/ground-contacts.test.mjs tests/probe-atlas.test.mjs tests/sun-film.test.mjs tests/muzzle-light.test.mjs tests/attachments.test.mjs tests/weapon-motion.test.mjs tests/workshop.test.mjs tests/combat.test.mjs tests/movement.test.mjs tests/bots.test.mjs tests/bot-plans.test.mjs tests/bot-positioning.test.mjs tests/bot-weapons.test.mjs tests/match.test.mjs tests/soundtrack.test.mjs multiplayer/simulation.test.mjs recording/recording.test.mjs recording/cloud.test.mjs",
     "test:recording": "node recording/pipeline.test.mjs && node recording/browser.test.mjs",
     "collect": "node tools/collect-recordings.mjs",
     "verify": "npm run test:unit && npm run build",

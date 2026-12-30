@@ -34,6 +34,9 @@ try {
             `
       window.qa={blocks,
        holdTarget(){
+        // This check deliberately stands in the open through a screenshot,
+        // a kill and a full reload. Isolate the weapon from live crossfire.
+        for(const f of foes)f.delay=100;
         const target=foes[0];
         target.p.set(target.x,0,target.z);
         const steer=target.brain.steer.bind(target.brain);

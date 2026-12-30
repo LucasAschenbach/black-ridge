@@ -10,7 +10,7 @@ export const versions = {
   map: "sector07",
   observation: 1,
   action: 1,
-  policy: "classical-v2",
+  policy: "classical-v5",
 };
 
 export function recordingMeta(mode) {
@@ -66,7 +66,7 @@ export function entity(v) {
     id: v.idx,
     team: v.team,
     life: v.life,
-    operator: v.operator,
+    operator: v.botOperator ?? v.operator,
     human: +(v.operator >= 0 && !v.agent),
     vacant: +!!v.vacant,
     x: v.x,

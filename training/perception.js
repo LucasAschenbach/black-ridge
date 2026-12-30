@@ -94,7 +94,7 @@ export function extras(p, visible, state, g, time, sound) {
   features.push(
     (g.scores[p.team] - g.scores[1 - p.team]) / g.limit,
     1 - g.seconds / g.duration,
-    +g.tdm,
+    +!!g.tdm,
     sound ? (sound.shot ? 1 : -1) : 0,
   );
   return features.map((v) => Math.max(-3, Math.min(3, v)));

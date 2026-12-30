@@ -15,16 +15,47 @@ try {
     if (e.type() === "error") console.log(e.text().slice(0, 200));
   });
   const base = "http://127.0.0.1:5190";
+  // Keep synthetic test matches out of the replay archive.
+  await p.context().route("**/*.brg", (r) =>
+    r.request().method() === "PUT" ? r.abort() : r.fallback(),
+  );
   const privateFile = await p.request.get(base + "/.bot-lab/datasets/current");
   assert(!privateFile.ok());
   await p.goto(base + "/bot-lab/");
   await p.click("#ranking");
   await p.getByRole("button", { name: "Simulation", exact: true }).click();
   await p.waitForSelector("#inspect h2", { timeout: 10000 });
-  assert.equal(await p.innerText("#inspect h2"), "GRU policy");
+  assert.match(await p.innerText("#inspect h2"), /^(GRU|LSTM) policy$/);
+  await p.selectOption("#count", "0");
+  await p.selectOption("#mode", "tdm");
+  await p.selectOption("#actor", "1");
+  assert.equal(await p.innerText("#inspect h2"), "Haze · Trickster");
+  assert.match(await p.innerText("#inspect"), /Rook · AR–7/);
+  assert.match(await p.innerText("#inspect"), /30 \/ 30/);
+  await p.selectOption("#camera", "follow");
+  assert(await p.isVisible("#map"));
+  await p.click("#nextTactic");
+  await p.waitForFunction(() =>
+    document.querySelector("#nextTactic").textContent.includes("Next"),
+  );
+  assert.match(await p.innerText("#inspect"), /Plan age/);
+  const tactic = await p.inputValue("#scrub");
+  assert(+tactic > 0);
+  await p.click("#back");
+  await p.click("#nextTactic");
+  await p.waitForFunction(
+    (t) => document.querySelector("#scrub").value === t,
+    tactic,
+  );
+  await p.selectOption("#mode", "hardpoint");
+  await p.selectOption("#camera", "map");
   await p.selectOption("#count", "8");
+  assert(await p.isHidden("#nextTactic"));
   assert.equal(
-    await p.locator("#actor option").filter({ hasText: "GRU" }).count(),
+    await p
+      .locator("#actor option")
+      .filter({ hasText: /GRU|LSTM/ })
+      .count(),
     8,
   );
   await p.click("#next");

@@ -44,6 +44,26 @@ test("seeded spread, movement, damage and death replay exactly across branches",
     assert.deepEqual(a.step({ 0: action(0.01) }), b.step({ 0: action(0.01) }));
   assert.deepEqual(a.frameData(), b.frameData());
 });
+test("scripted tactics replay in the inspector and stay out of network snapshots", () => {
+  const env = new Environment({ seed: 7, seats: [], mode: "tdm" });
+  const hunter = env.sim.actors[0];
+  for (let i = 0; i < 300 && hunter.plan?.intent !== "hunt"; i++) env.step();
+  const frame = env.frameData().actors[0];
+  assert.equal(frame.scripted.style, "Hunter");
+  assert.equal(frame.intent, "hunt");
+  assert.equal(frame.scripted.phase, hunter.plan.mode);
+  assert(frame.scripted.elapsed >= 0);
+  assert(env.sim.snapshot().actors.every((a) => !a.scripted && !a.intent));
+  const saved = structuredClone(frame);
+  const replay = Environment.restore(env.save());
+  assert.deepEqual(replay.frameData(), env.frameData());
+  for (let i = 0; i < 120; i++) {
+    env.step();
+    replay.step();
+  }
+  assert.deepEqual(replay.frameData(), env.frameData());
+  assert.deepEqual(frame, saved);
+});
 test("an old sighting decays independently of hidden position", () => {
   const e = new Environment({ scenario: "duel" });
   const c = e.controllers.get(0);
@@ -199,6 +219,9 @@ test("adaptive inputs describe both kits and rules without changing stock matche
   assert.equal(standard.sim.game.radius, 3.25);
   const [a, b] = e.sim.actors;
   Object.assign(a.p, { x: 0, z: 0 });
+  e.sim.hurt(a, b, 500);
+  assert.equal(b.hp, 100);
+  b.protectedUntil = 0;
   e.sim.hurt(a, b, 500);
   assert.equal(e.sim.game.scores[0], 4);
   assert(e.sim.game.finished);

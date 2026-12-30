@@ -10,6 +10,7 @@ import {
   runBot,
   footstep,
   gunshot,
+  passingShot,
   traversable,
   surfaceHeight,
   spawnShield,
@@ -83,7 +84,7 @@ export class Simulation {
     a.protectedUntil = this.game.seconds + spawnShield;
     a.plan = null;
     a.inspect = undefined;
-    a.death = a.stagger = a.pitch = 0;
+    a.pitch = 0;
     a.lastHit = -999;
     a.contributors.clear();
     a.p.eye = 1.65;
@@ -91,6 +92,7 @@ export class Simulation {
       resetBot(a, p, open, this.random);
       return;
     }
+    a.death = a.stagger = 0;
     // Keep the seat, score and input sequence across a loadout change.
     if (a.nextOperator != null) {
       a.operator = a.nextOperator;
@@ -100,6 +102,7 @@ export class Simulation {
     a.queue = [];
     a.idleTicks = 0;
     a.brain = null;
+    a.arsenal = null;
     a.hp = a.player.kits[0].hp;
     a.player.reset(p.x, p.z);
     Object.assign(a.p, p);
@@ -119,12 +122,15 @@ export class Simulation {
     a.vacant = true;
     a.hp = 0;
     a.brain = null;
+    a.arsenal = null;
   }
   replace(a, index) {
     a.vacant = false;
     for (const other of this.actors) {
       other.contributors.delete(a);
       if (other.target === a) other.target = null;
+      // Habits belong to the previous occupant, even if the seat ID is reused.
+      other.brain?.replaced(a.idx);
     }
     resetStats([a]);
     if (this.game.mode === "ffa") this.game.scores[a.idx] = 0;
@@ -214,6 +220,8 @@ export class Simulation {
             critical = point.y > v.box.max.y - 0.28;
           }
         }
+        if (kit.profile.pellets === 1)
+          passingShot(a, this.actors, blocks, ray.direction.x, ray.direction.y, ray.direction.z, closest);
         if (!target || sceneryOccludes(ray, closest)) {
           // The server owns dispersion and hit tests. Clients have the actual
           // render meshes, so send just the unobstructed path to scenery.
@@ -252,7 +260,7 @@ export class Simulation {
       }
       if (defending(this.game, a)) a.stats.held += step;
       if (!a.player) {
-        const { action, target, hit, plan } = runBot(
+        const { action, target, amount, plan } = runBot(
           a,
           this.actors,
           world,
@@ -265,7 +273,7 @@ export class Simulation {
           a.protectedUntil = 0;
           this.events.push({ kind: "shot", from: a.idx });
         }
-        if (hit) this.hurt(a, target, target.player ? this.rules.impact : 22);
+        if (amount) this.hurt(a, target, amount);
         continue;
       }
       if (this.tick - a.lastHit > 240)
@@ -354,6 +362,7 @@ export class Simulation {
         team: a.team,
         life: a.life,
         operator: a.operator ?? -1,
+        ...(a.brain && { botOperator: a.arsenal.operator }),
         x: a.p.x,
         z: a.p.z,
         y: a.player?.motion.height ?? 0,
@@ -365,12 +374,12 @@ export class Simulation {
         low: a.player
           ? Math.max(a.player.motion.crouch, a.player.motion.skid)
           : 0,
-        slot: a.player?.slot ?? 0,
+        slot: a.player?.slot ?? a.arsenal?.slot ?? 0,
         ...(a.player?.build && {
           fittings: forSlot(a.player.build, a.player.slot),
         }),
-        loading: a.player?.loading ?? 0,
-        reloadMotion: a.player?.reloadMotion,
+        loading: a.player?.loading ?? a.arsenal?.loading ?? 0,
+        reloadMotion: a.player?.reloadMotion ?? a.arsenal?.reloadMotion,
         ...(a.inspect && a.hp > 0 && { inspect: a.inspect }),
         ...(a.player?.slot && !a.player.ammo[1] && { slideOpen: true }),
         hp: a.hp,

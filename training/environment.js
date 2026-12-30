@@ -350,7 +350,26 @@ export class Environment {
       const c = this.controllers.get(a.idx),
         b = this.sim.actors[a.idx];
       if (c) Object.assign(a, { agent: true, obs: c.obs, action: c.action });
-      else a.intent = b.plan?.intent;
+      else if (b.brain) {
+        // Local inspector only. Keep plans out of game snapshots and policy inputs.
+        const plan = b.hp > 0 ? b.plan : null;
+        a.intent = plan?.intent;
+        a.scripted = {
+          style: b.brain.personality.style,
+          ammo: b.arsenal.ammo[b.arsenal.slot],
+          swap: b.arsenal.swap,
+          focus: b.arsenal.focus,
+          alerted: plan?.alerted,
+          phase: plan?.mode,
+          source: plan?.source,
+          elapsed: plan?.planTime,
+          read: plan?.read,
+          outcome: plan?.planTime == null ? b.brain.outcome() : undefined,
+          goal: plan?.destination,
+          watch: plan?.watch,
+          target: plan?.seen ? b.target?.idx : undefined,
+        };
+      }
     }
     return frame;
   }

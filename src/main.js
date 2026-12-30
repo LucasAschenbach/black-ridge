@@ -75,6 +75,7 @@ import {
   runBot,
   footstep,
   gunshot,
+  passingShot,
   clearPath,
   traversable,
   surfaceHeight,
@@ -261,6 +262,11 @@ function readRecording() {
           id: f.idx,
           human: 0,
           team: f.team,
+          operator: f.arsenal.operator,
+          slot: f.arsenal.slot,
+          ammo: f.arsenal.ammo[f.arsenal.slot],
+          loading: f.arsenal.loading,
+          swap: f.arsenal.swap,
           life: f.lives,
           hp: f.hp,
           x: f.p.x,
@@ -1500,6 +1506,9 @@ const human = {
     team: 0,
     idx: -1,
     p: pos,
+    get yaw() {
+      return yaw + pi;
+    },
     get hp() {
       return hp;
     },
@@ -1535,11 +1544,17 @@ function visibleHostile(f) {
   const { x, y, z } = sightPoint.set(f.p.x, f.p.eye, f.p.z).project(camera);
   return Math.abs(x) <= 1 && Math.abs(y) <= 1 && Math.abs(z) <= 1;
 }
+// Stagger entry into the one-life solo fight. Only the first patrol
+// starts on the open lane. Keep the workshop's target positions intact.
+const eliminationPosts = {
+  1: { x: 10, z: 0 },
+  2: { x: -13, z: 10 },
+  4: { x: -8, z: -12 },
+};
 function deployBot(f) {
   f.protectedUntil = trial?.range ? 0 : elapsed + spawnShield;
   f.vacant = false;
   f.recordPlan = null;
-  remoteKit(f, "scarl", 0, f.idx);
   f.netLife = null;
   f.root.scale.setScalar(1);
   f.p = f.root.position;
@@ -1555,9 +1570,16 @@ function deployBot(f) {
   f.slot = f.team ? f.idx : f.idx - 3;
   const start = match?.mode === "ffa"
     ? individualSpawn(f.team, f.lives, actors)
-    : match ? spawn(f.team, f.slot, f.lives) : f;
+    : match ? spawn(f.team, f.slot, f.lives)
+    : trial ? f : eliminationPosts[f.idx] ?? f;
   resetBot(f, start, open);
-  if (!match) f.yaw = Math.atan2(-f.x, 19 - f.z);
+  // Preserve the stationary workshop dummies and their calibration health.
+  if (trial?.range) {
+    f.hp = 100;
+    remoteKit(f, "scarl", 0, f.idx);
+  } else remoteKit(f, f.arsenal.held.art, 0, f.arsenal.operator);
+  f.reloadAt = 0;
+  if (trial?.range) f.yaw = Math.atan2(-f.x, 19 - f.z);
   f.root.rotation.set(0, f.yaw, 0);
   f.root.visible = f.body.visible = true;
   f.spark.clear();
@@ -2444,6 +2466,11 @@ function shoot() {
     ray.far = hit?.distance ?? Infinity;
     const cover = ray.intersectObjects(impactSurfaces, true)[0];
     ray.far = Infinity;
+    if (profile.pellets === 1) {
+      const dir = ray.ray.direction;
+      passingShot(human, actors, blocks, dir.x, dir.y, dir.z,
+        cover?.distance ?? hit?.distance);
+    }
     if (cover && marks < 3) {
       surface ??= cover;
       impacts.hit(cover, marks++ > 0);
@@ -2481,6 +2508,7 @@ function shoot() {
 }
 function confirmHit(f, amount, critical, point) {
   f.hp -= damage(human, f, amount, elapsed, match);
+  rec.event("hit", -1, { target: f.idx, critical: +critical, dead: +!f.hp });
   if (trial?.range) editor.report(amount, pos.distanceTo(point), f.hp);
   actorReaction(f, true);
   const kind = critical ? "critical" : f.hp <= 0 ? "kill" : "hit";
@@ -2688,11 +2716,12 @@ function onlineUpdate(dt) {
       f.root.visible = f.shadow.visible = f.body.visible = f.spotted = false;
       continue;
     }
-    const kit = roster[v.operator];
+    const suit = v.botOperator ?? v.operator;
+    const kit = roster[suit];
     const held = (v.slot ? kit?.secondary : kit) ?? roster[0];
     // Unassigned bots retain the pool's varied uniforms.
     const changedSuit = remoteKit(
-      f, held.art, v.fittings, kit ? v.operator : f.idx,
+      f, held.art, v.fittings, kit ? suit : f.idx,
     );
     const resetPose = changedSuit || f.netLife !== remote.life;
     if (resetPose) {
@@ -2997,7 +3026,7 @@ function update(dt) {
     }
     const previousX = p.x,
       previousZ = p.z;
-    const { plan, target, action, hit, gap } = runBot(
+    const { plan, target, action, amount, gap } = runBot(
       f,
       actors,
       arena,
@@ -3005,6 +3034,9 @@ function update(dt) {
       rules,
     );
     if (rec.active) f.recordPlan = decision(plan);
+    const gun = f.arsenal;
+    if (f.prop.name !== "Gun_" + gun.held.art)
+      remoteKit(f, gun.held.art, 0, gun.operator);
     f.root.rotation.y = f.yaw;
     const lateral = plan.vx * Math.cos(f.yaw) - plan.vz * Math.sin(f.yaw);
     f.lean = T.MathUtils.damp(
@@ -3020,6 +3052,17 @@ function update(dt) {
       seen = clearPath(p, pos, blocks);
     f.clear = seen;
     const facing = f.root.rotation.y;
+    const reloadAt = gun.loading
+      ? 1 - gun.loading / reloadDuration(gun.held, gun.reloadMotion.shells)
+      : 0;
+    f.pan = (-x * Math.cos(yaw) + z * Math.sin(yaw)) / Math.max(0.1, d);
+    f.distance = d;
+    if (gun.loading && d < 13)
+      reloadCues(
+        gun.held, f.reloadAt, reloadAt, gun.reloadMotion.shells, gun.reloadMotion.chamber,
+        (event, gain) => sounds.nearbyHandling(gun.held, event, f, gain),
+      );
+    f.reloadAt = reloadAt;
     const vx = (p.x - previousX) / Math.max(0.001, dt),
       vz = (p.z - previousZ) / Math.max(0.001, dt);
     // Only defer skeletal sampling. Movement, contacts and sound stay at
@@ -3039,8 +3082,11 @@ function update(dt) {
         0,
         0,
         0,
-        0,
+        reloadAt,
         action ? 0 : f.weaponTime,
+        gun.reloadMotion,
+        undefined,
+        gun.slot && !gun.ammo[1],
       );
       f.poseTime = 0;
     }
@@ -3048,12 +3094,12 @@ function update(dt) {
       f.idx,
       Math.hypot(p.x - previousX, p.z - previousZ),
       d,
-      (-x * Math.cos(yaw) + z * Math.sin(yaw)) / Math.max(0.1, d),
+      f.pan,
       seen,
       p,
       Math.hypot(vx, vz),
     );
-    if (action) rec.event("shot", f.idx);
+    if (action) rec.event("shot", f.idx, { target: target.idx, slot: gun.slot });
     if (action) f.revealedUntil = elapsed + 1.15;
     f.spotted =
       !f.team ||
@@ -3064,24 +3110,21 @@ function update(dt) {
       f.protectedUntil = 0;
       f.spark.trigger();
       f.weaponTime = 0;
-      sounds.other(
-        d,
-        seen,
-        f.idx,
-        (-x * Math.cos(yaw) + z * Math.sin(yaw)) / Math.max(0.1, d),
-      );
-      if (hit && target !== human && !protectedAt(target, elapsed)) {
-        target.hp -= damage(f, target, 22, elapsed, match);
+      sounds.other(d, seen, f.idx, f.pan, gun.held.art);
+      if (amount && target !== human && !protectedAt(target, elapsed)) {
+        target.hp -= damage(f, target, amount, elapsed, match);
+        rec.event("hit", f.idx, { target: target.idx, dead: +!target.hp });
         target.stagger = 0.12;
         actorReaction(target, clearPath(target.p, pos, blocks));
       }
       if (
-        hit &&
+        amount &&
         target === human &&
         !protectedAt(human, elapsed) &&
         elapsed - lastHit > (options.difficulty === 0 ? 0.21 : 0.125)
       ) {
-        hp -= damage(f, human, rules.impact, elapsed, match);
+        hp -= damage(f, human, amount, elapsed, match);
+        rec.event("hit", f.idx, { target: -1, dead: +!hp });
         playerHitSound(hp <= 0);
         lastHit = elapsed;
         incoming = Math.atan2(-x, z);
