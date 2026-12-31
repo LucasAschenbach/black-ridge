@@ -29,13 +29,14 @@ const weapons = {
     fallbackShot: "vssShot",
     action: "vssBolt",
     handling: "vss",
-    level: 1.14,
-    remoteLevel: 0.91,
-    actionLevel: 0.145,
-    actionDelay: 0.076,
-    tail: 0.438,
-    echo: "ridgeTail",
-    casing: 0.056,
+    level: 1.1,
+    remoteLevel: 0.79,
+    actionLevel: 0.265,
+    // The bolt sample peaks 5 ms in, as actionStroke closes at 80 ms.
+    actionDelay: 0.075,
+    tail: 0.218,
+    echo: "vssTail",
+    casing: 0.041,
     weight: 0.91,
   },
   shotgun: {
@@ -426,8 +427,14 @@ export function weaponAudio(ctx, destination, reflections) {
   }
 
   function report(profile, options) {
-    const name = clips.has(profile.shot) ? profile.shot : profile.fallbackShot;
-    return play(name, options);
+    if (play(profile.shot, options)) return true;
+    // The original suppressed take in the shared bank has a hotter low end.
+    if (!profile.fallbackShot) return false;
+    return play(profile.fallbackShot, {
+      ...options,
+      level: options.level * 0.5,
+      lowpass: Math.min(options.lowpass || 4800, 4800),
+    });
   }
 
   return {
@@ -443,29 +450,27 @@ export function weaponAudio(ctx, destination, reflections) {
         rate,
         level: profile.level * random(0.9, 1.06) * (1 - 0.037 * rapid),
         pan: random(-0.03, 0.03),
-        send: (profile.tail * (profile.echo ? 2.12 : 2.92)) / (1 + rapid * 0.12),
+        send: (profile.tail * 2.92) / (1 + rapid * 0.12),
         returns: reflections?.(),
       });
       if (!played) return false;
-      // Yard decay comes from the response of the outdoor recording after
-      // its report, mixed from two positions rather than repeating the shot.
-      const ridge = clips.has(profile.echo);
-      if (!indoors || ridge) {
-        const tail = ridge ? profile.echo : "yardTail";
-        const leak = indoors ? 0.55 : 1;
+      // Two staggered, panned reflections give the yard width. Indoors
+      // the same dry shot feeds the turbine hall impulse on its own.
+      if (!indoors) {
+        const tail = profile.echo ?? "yardTail";
         play(tail, {
-          level: (leak * profile.tail) / (1 + rapid * 0.17),
+          level: profile.tail / (1 + rapid * 0.17),
           rate: rate * random(0.89, 1.06),
           pan: random(-0.57, -0.23),
-          delay: random(0.041, 0.071) + (indoors ? 0.14 : 0),
-          lowpass: indoors ? 1880 : ridge ? 7400 : 4100,
+          delay: random(0.041, 0.071),
+          lowpass: 4100,
         });
         play(tail, {
-          level: (0.62 * leak * profile.tail) / (1 + rapid * 0.17),
+          level: (0.62 * profile.tail) / (1 + rapid * 0.17),
           rate: rate * random(0.86, 0.98),
           pan: random(0.32, 0.71),
           delay: random(0.092, 0.15),
-          lowpass: indoors ? 1530 : ridge ? 4680 : 2410,
+          lowpass: 2410,
         });
       }
       if (profile === weapons.shotgun) {
@@ -477,7 +482,7 @@ export function weaponAudio(ctx, destination, reflections) {
           rate: profile.weight * random(0.97, 1.12),
           level: profile.actionLevel * random(0.86, 1.12),
           pan: 0.09,
-          delay: (profile.actionDelay ?? 0) + random(0.018, 0.025),
+          delay: profile.actionDelay ?? random(0.018, 0.025),
           send: 0.18,
         });
         // Sample fewer casing contacts during bursts to avoid ringing in the mix.
@@ -504,8 +509,17 @@ export function weaponAudio(ctx, destination, reflections) {
         lowpass: cutoff,
         send: profile.tail * (clear ? 2.55 : 1.65),
       });
+      if (played && profile === weapons.vss && distance < 13) {
+        play(profile.action, {
+          level: level * profile.actionLevel * (1 - distance / 13) ** 2,
+          rate: profile.weight * rate,
+          delay: profile.actionDelay,
+          pan,
+          lowpass: cutoff,
+        });
+      }
       if (played && !indoors) {
-        play(clips.has(profile.echo) ? profile.echo : "yardTail", {
+        play(profile.echo ?? "yardTail", {
           level: level * profile.tail * (clear ? 0.9 : 0.62),
           rate: rate * random(0.89, 1.04),
           pan: pan * 0.41 + random(-0.33, 0.33),

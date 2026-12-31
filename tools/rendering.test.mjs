@@ -257,23 +257,118 @@ try {
     // as well as browser warnings, including on GPUs with a larger limit.
     const samplerTypes = new Set([gl.SAMPLER_2D,gl.SAMPLER_3D,gl.SAMPLER_CUBE,
       gl.SAMPLER_2D_SHADOW,gl.SAMPLER_2D_ARRAY]);
-    const skinSlots = [];
+    const skinSlots = [], weaponSlots = [], pavingSlots = [];
     for (const {program} of renderer.info.programs) {
       const count = gl.getProgramParameter(program,gl.ACTIVE_UNIFORMS);
-      let slots = 0, skin = false;
+      let slots = 0, skin = false, weaponSun = false, paving = false;
       for (let i=0;i<count;i++) {
         const u = gl.getActiveUniform(program,i);
         if (samplerTypes.has(u.type)) slots+=u.size;
         if (u.name === "skinPores") skin = true;
+        if (u.name === "staticSun") weaponSun = true;
+        if (u.name === "paving") paving = true;
       }
       if (skin) skinSlots.push(slots);
+      if (weaponSun) weaponSlots.push(slots);
+      if (paving) pavingSlots.push(slots);
     }
-    return {paired,metrics,handUpdates,resizeError,skinSlots};
+    return {paired,metrics,handUpdates,resizeError,skinSlots,weaponSlots,pavingSlots};
   } finally {
     world.userData.sunCached=cached;
     key.updateMatrices=update;
     gl.blitFramebuffer=blit;
   }
+};
+// In West Transfer the flat concrete face fills the frame. The first
+// person depth must not cast a contact halo on this wall. Inspect the AO
+// before exposure, grading and film grain. G=0 marks a weapon sample.
+window.wallShade=()=>{
+  operator=roster[0]; equip(0);
+  weapon=fitKit(weapon,9);model.fit(9);
+  zoom=0; wallPose=1;
+  motion.reset(-25,-23.105);pos.set(-25,1.65,-23.105);
+  yaw=lastYaw=-.034;pitch=-.04;
+  const draw=renderer.render;
+  let air;
+  renderer.render=function(scene){
+    const mat=scene.children[0]?.material;
+    if(mat?.uniforms?.depthStride && mat.fragmentShader.includes("occlusion(coord)"))
+      air=this.getRenderTarget();
+    return draw.apply(this,arguments);
+  };
+  try{
+    frame(last+1000/60);
+    const {width:w,height:h}=air;
+    const hdr=air.texture.type===T.HalfFloatType;
+    const pixels=hdr?new Uint16Array(w*h*4):new Uint8Array(w*h*4);
+    renderer.readRenderTargetPixels(air,0,0,w,h,pixels);
+    let rim=0, shaded=0;
+    for(let i=w;i<w*(h-1);i++){
+      const g=4*i+1;
+      if(!pixels[g] || (pixels[g-4]&&pixels[g+4]&&pixels[g-4*w]&&pixels[g+4*w]))continue;
+      rim++;
+      if(pixels[g+1]<(hdr?0x3b80:239)) shaded++;
+    }
+    return {rim,shaded};
+  }finally{renderer.render=draw}
+};
+// Freeze the pose under a Freight skylight and render just the visible
+// sleeves with the real atlas and with two constant depth controls. This
+// detects the whole arm being lit from one reading at the eye.
+window.sleeveLight=()=>{
+  operator=roster[1];equip(0);
+  weapon=fitKit(weapon,9);model.fit(9);
+  zoom=wallPose=0;model.reset();
+  const W=384,H=216,target=new T.WebGLRenderTarget(W,H);
+  const constant=depth=>{
+    const tex=new T.DataTexture(new Uint8Array(32*32).fill(depth),32,32,T.RedFormat);
+    tex.needsUpdate=true;
+    return tex;
+  };
+  const sky=constant(255), roof=constant(0);
+  const samples=[];
+  try {
+    for (const x of [-12.91,-11.05,-10.85]) {
+      motion.reset(x,6);pos.set(x,1.65,6);
+      yaw=lastYaw=-.6;pitch=-.08;
+      room=hallAt(pos.x,pos.z);updateZone(room);
+      frame(last+34);
+      const up=hands.children[1].position.clone().applyQuaternion(camera.quaternion).y;
+      const hidden=new Set();
+      let atlas;
+      hands.traverseVisible(o=>{
+        if(o.material?.name==="arms")atlas=renderer.properties.get(o.material).uniforms.staticSun;
+        else if(o.material?.colorWrite)hidden.add(o.material);
+      });
+      const original=atlas.value;
+      const capture=depth=>{
+        atlas.value=depth;
+        renderer.setRenderTarget(target);renderer.clear();
+        renderer.render(hands,view);
+        const rgba=new Uint8Array(W*H*4);
+        renderer.readRenderTargetPixels(target,0,0,W,H,rgba);
+        return rgba;
+      };
+      try {
+        for(const m of hidden)m.colorWrite=false;
+        const normal=capture(original), lit=capture(sky), dark=capture(roof);
+        let open=0, shade=0;
+        for(let i=1;i<normal.length;i+=4){
+          const gain=lit[i]-dark[i];
+          if(gain<8)continue;
+          const light=(normal[i]-dark[i])/gain;
+          if(light>.8)open++;
+          if(light<.2)shade++;
+        }
+        samples.push({x,up,open,shade});
+      } finally {
+        atlas.value=original;
+        for(const m of hidden)m.colorWrite=true;
+        renderer.setRenderTarget(null);
+      }
+    }
+    return samples;
+  } finally {sky.dispose();roof.dispose();target.dispose()}
 };
 // A subpixel cornea can contribute a single invalid sample at the edge
 // of a moving lid. Read the actual world buffer before film response
@@ -351,8 +446,8 @@ window.testDistantActors=()=>{
   await p.waitForSelector("#play:enabled", { timeout: 60000 });
   assert.deepEqual(await p.evaluate(() => window.liveRooms), []);
   const warm = await p.evaluate(() => window.linearPrograms());
-  assert.equal(warm.length, 2);
-  assert(warm.every(Number.isInteger), "Zoom and reconstruction must be ready at deployment");
+  assert.equal(warm.length, 3);
+  assert(warm.every(Number.isInteger), "Zoom, reconstruction and near blur must be ready at deployment");
   const uploads = await p.evaluate(() => window.testUploads());
   assert(uploads.arms >= 6);
   assert.equal(uploads.maps, 1);
@@ -395,12 +490,14 @@ window.testDistantActors=()=>{
   assert(new Set(r.operatorPixels.slice(0, 3)).size === 3);
   assert(r.reduced && r.restored);
   assert.equal(r.error, 0);
-  const { paired, metrics, handUpdates, resizeError, skinSlots } = await p.evaluate(() =>
+  const { paired, metrics, handUpdates, resizeError, skinSlots, weaponSlots, pavingSlots } = await p.evaluate(() =>
     window.testPipelines(),
   );
   console.table(metrics);
-  console.log({ paired, handUpdates, resizeError, skinSlots });
+  console.log({ paired, handUpdates, resizeError, skinSlots, weaponSlots, pavingSlots });
   assert.ok(skinSlots.length && Math.max(...skinSlots) <= 16, "Operator texture budget");
+  assert.ok(weaponSlots.length && Math.max(...weaponSlots) <= 16, "First-person texture budget");
+  assert.ok(pavingSlots.length && Math.max(...pavingSlots) <= 16, "Road texture budget");
   assert.equal(handUpdates, 2);
   assert.deepEqual(errors, []);
   for (const sample of metrics) {
@@ -436,6 +533,14 @@ window.testDistantActors=()=>{
       frames: 24, eyes: 96, reduced: 96, shadows: 96, nonFinite: 0, error: 0,
     });
   }
+  const wall = await p.evaluate(() => window.wallShade());
+  console.log("Wall next to view model", wall);
+  assert(wall.rim > 100 && wall.shaded < 0.02 * wall.rim, "Weapon halo on a flat wall");
+  const sleeves = await p.evaluate(() => window.sleeveLight());
+  console.table(sleeves);
+  assert(sleeves.every((s) => s.up > 0.9999), "The sky should stay overhead when pitching");
+  assert(sleeves.some((s) => s.open > sleeves[0].open + 20 && s.shade > 20),
+    "A skylight should split the sleeve as the player crosses the hall");
   assert.deepEqual(errors, []);
 } finally {
   await browser.close();

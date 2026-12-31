@@ -187,7 +187,7 @@ export function cacheSun(renderer, sun, cast, pool) {
     for (const [mesh, material] of original) mesh.material = material;
     renderer.setRenderTarget(previous);
   }
-  return () => {
+  function refresh() {
     renderer.setRenderTarget(map);
     if (patches.count) renderer.render(restore, shadow.camera);
     patches.count = 0;
@@ -205,7 +205,11 @@ export function cacheSun(renderer, sun, cast, pool) {
       cast.overrideMaterial = null;
     }
     renderer.setRenderTarget(null);
-  };
+  }
+  // The unmodified atlas contains the level without the local body proxy.
+  // The full-resolution arms receive its shadows and cast their own.
+  refresh.staticDepth = backup.depthTexture;
+  return refresh;
 }
 
 // Keep separate lists of visible geometry for the mirror and the eye.

@@ -41,13 +41,31 @@ class Actor(Policy):
         return (self.head(states), states) if return_state else self.head(states)
 
 
-def distributions(logits, std):
-    b = logits[..., 2:]
+class Camera(Categorical):
+    """Keep replay actions in rad/s while PPO scores discrete choices."""
+
+    def __init__(self, logits, bins):
+        self.bins = bins
+        super().__init__(logits=logits.unflatten(-1, bins.shape))
+
+    def sample(self, sample_shape=t.Size()):
+        indices = super().sample(sample_shape)
+        return self.bins[t.arange(2), indices]
+
+    def log_prob(self, value):
+        indices = (value.unsqueeze(-1) - self.bins).abs().argmin(-1)
+        return super().log_prob(indices)
+
+
+def distributions(logits, std, bins=None):
+    b = logits[..., -15:]
     paired = b[..., PAIRS]
     # Conditional independent Bernoullis given that at most one key is down.
     cat = t.stack([t.zeros_like(paired), paired, b[..., [i + 1 for i in PAIRS]]], -1)
     return (
-        Normal(logits[..., :2], std),
+        Normal(logits[..., :2], std)
+        if bins is None
+        else Camera(logits[..., :-15], bins),
         Categorical(logits=cat),
         Bernoulli(logits=b[..., SINGLE]),
     )
@@ -122,6 +140,7 @@ def optimize(actor, critic, optimizers, rows, bootstrap, c):
     data["adv"] = (adv - adv[valid].mean()) / scale
     pi, vf = optimizers
     std = t.tensor(c["aim_std"])
+    bins = getattr(actor, "camera_bins", None)
     metrics = []
     # Critic batches contain whole games. Actor batches contain intact sequences.
     length = c["sequence"]
@@ -159,7 +178,7 @@ def optimize(actor, critic, optimizers, rows, bootstrap, c):
                 seq["input"][:, ids], seq["hidden"][:1, ids], seq["reset"][:, ids], True
             )
             out = out[mask]
-            ds = distributions(out, std)
+            ds = distributions(out, std, bins)
             delta = logprob(ds, take("action")) - take("lp")
             ratio = delta.exp()
             kl = (ratio - 1 - delta).mean()
@@ -170,7 +189,7 @@ def optimize(actor, critic, optimizers, rows, bootstrap, c):
             policy = -t.minimum(ratio * take("adv"), bounded * take("adv")).mean()
             anchor = sum(
                 kl_divergence(p, q).sum(-1).mean()
-                for p, q in zip(ds, distributions(take("prior"), std))
+                for p, q in zip(ds, distributions(take("prior"), std, bins))
             )
             entropy = sum(d.entropy().sum(-1).mean() for d in ds[1:])
             objective = policy + c["anchor_kl"] * anchor - c["entropy"] * entropy

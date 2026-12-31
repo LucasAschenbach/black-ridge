@@ -2,7 +2,7 @@
 import * as T from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { blocks } from "../multiplayer/simulation.js";
-import { zones } from "../src/game/match.js";
+import { zones, dominationZones } from "../src/game/match.js";
 export function spatial(canvas) {
   const renderer = new T.WebGLRenderer({ canvas, antialias: true });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
@@ -42,6 +42,12 @@ export function spatial(canvas) {
   }
   const ring = mesh(new T.RingGeometry(3.1, 3.25, 64), 0xffb052);
   ring.rotation.x = -Math.PI / 2;
+  const points = dominationZones.map((zone) => {
+    const point = mesh(ring.geometry, 0xffb052);
+    point.rotation.x = ring.rotation.x;
+    point.position.set(zone.x, 0.04, zone.z);
+    return point;
+  });
   const actors = Array.from({ length: 8 }, (_, i) => {
     const g = new T.Group(),
       color = i % 2 ? 0xff686a : 0x50d4ea;
@@ -82,7 +88,16 @@ export function spatial(canvas) {
     eye.position.set(a.x, a.eye, a.z);
     eye.rotation.set(a.pitch, a.yaw - Math.PI, 0, "YXZ");
     const zone = zones[frame.game.index];
-    ring.visible = !frame.game.tdm;
+    ring.visible =
+      !frame.game.tdm && frame.game.mode !== "ffa" && !frame.game.points;
+    points.forEach((ring, i) => {
+      const p = frame.game.points?.[i];
+      ring.visible = !!p;
+      if (p)
+        ring.material.color.setHex(
+          p.contested ? 0xffb052 : ([0x50d4ea, 0xff686a][p.owner] ?? 0xa9b5b9),
+        );
+    });
     ring.position.set(zone.x, 0.04, zone.z);
     halo.visible = !first && a.hp > 0;
     halo.position.set(a.x, 0.03, a.z);
@@ -94,6 +109,10 @@ export function spatial(canvas) {
         (id === n
           ? !first
           : !limited || a.obs?.visible.includes(n) || a.scripted?.target === n);
+      const friendly = frame.game.mode === "ffa" ? n === id : b.team === 0;
+      for (const [index, part] of g.children.entries())
+        if (index !== 2)
+          part.material.color.setHex(friendly ? 0x50d4ea : 0xff686a);
       g.position.set(b.x, b.y, b.z);
       g.rotation.y = b.yaw;
       g.scale.y = (b.eye - b.y) / 1.65;

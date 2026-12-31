@@ -217,17 +217,17 @@ try {
   for (const [name, peak, min] of weapons.contacts)
     assert(peak > min && peak < 0.99, name + " peak " + peak);
   console.log("Weapon mix", weapons);
-  // Keep the scout's low end and outdoor decay audible, even after the
-  // mix compressor. Force the sample picker through all four dry takes.
+  // Render every S–12 take through the game compressor. Compare the
+  // same rifle outdoors, indoors and at another player's position.
   const shots = await page.evaluate(async () => {
     const { weaponAudio } = await import("/src/audio/weapon-audio.js");
     const { kits } = await import("/src/game/loadouts.js");
     const { weaponCues } = await import("/src/audio/weapon-cues.js");
     const rate = 44100;
     const count = weaponCues.sniper.sniperShot.length;
-    // Let the longest pitched ridge return die out before the next shot.
-    const spacing = 5.5;
-    const ctx = new OfflineAudioContext(2, rate * spacing * count, rate);
+    const scout = kits.find((k) => k.art === "vss");
+    const spacing = 1.6;
+    const ctx = new OfflineAudioContext(2, rate * spacing * (count + 5), rate);
     let time = 0;
     const clock = new Proxy(ctx, {
       get(target, key) {
@@ -236,47 +236,96 @@ try {
         return typeof v === "function" ? v.bind(target) : v;
       },
     });
-    const lows = ctx.createBiquadFilter();
-    lows.type = "lowpass";
-    lows.frequency.value = 205;
-    const fx = weaponAudio(clock, lows);
-    lows.connect(ctx.destination);
+    const fx = weaponAudio(clock, ctx.destination);
     if (!(await fx.ready).every(Boolean)) throw Error("Missing rifle reports");
+    const start = (i) => 0.35 + spacing * i;
     const prior = Math.random;
     try {
+      // Rotate to the next take each time.
       Math.random = () => 0.24;
+      fx.room(false);
       for (let i = 0; i < count; i++) {
-        time = 0.05 + spacing * i;
-        fx.shot(kits.find((k) => k.art === "vss"));
+        time = start(i);
+        fx.shot(scout);
       }
+      time = start(count) - 0.35;
+      fx.room(true);
+      time = start(count);
+      fx.shot(scout);
+      time = start(count + 1) - 0.35;
+      fx.room(false);
+      time = start(count + 1);
+      fx.other("vss", 3, true, 0.75, 0.56);
+      time = start(count + 2);
+      fx.other("vss", 3, false, 0.75, 0.56 * 0.55);
+      time = start(count + 3);
+      fx.other("vss", 24, true, 0.75, 0.2);
+      time = start(count + 4);
+      fx.shot("scarl");
     } finally {
       Math.random = prior;
     }
-    const pcm = (await ctx.startRendering()).getChannelData(0);
-    function rms(start, length) {
-      const frame = pcm.subarray(
-        Math.round(start * rate),
-        Math.round((start + length) * rate),
-      );
+    const mix = await ctx.startRendering();
+    function rms(i, offset, length, ear = 0) {
+      const t = start(i) + offset;
+      const frame = mix
+        .getChannelData(ear)
+        .subarray(Math.round(t * rate), Math.round((t + length) * rate));
       return Math.sqrt(frame.reduce((n, x) => n + x * x, 0) / frame.length);
     }
-    return Array.from({ length: count }, (_, i) => [
-      rms(spacing * i + 0.06, 0.106),
-      rms(spacing * i + 0.56, 0.34),
-      rms(spacing * i + 2.45, 0.45),
-      rms(spacing * i + 5.2, 0.2),
-    ]);
+    // Check the body of the report independently of the high-frequency crack.
+    function bass(i) {
+      const alpha = 1 - Math.exp((-2 * Math.PI * 180) / rate);
+      const first = Math.round(start(i) * rate);
+      const frame = mix.getChannelData(0).subarray(first, first + rate / 10);
+      let low = 0,
+        energy = 0;
+      for (const x of frame) {
+        low += alpha * (x - low);
+        energy += low * low;
+      }
+      return Math.sqrt(energy / frame.length);
+    }
+    return {
+      yard: Array.from({ length: count }, (_, i) => ({
+        attack: rms(i, 0, 0.1),
+        bass: bass(i),
+        reflection: rms(i, 0.115, 0.115),
+        decay: rms(i, 0.26, 0.16),
+        next: rms(i, scout.interval, 0.22),
+      })),
+      hall: rms(count, 0.26, 0.16),
+      nearLeft: rms(count + 1, 0, 0.1),
+      nearRight: rms(count + 1, 0, 0.1, 1),
+      blocked: rms(count + 2, 0, 0.1, 1),
+      far: rms(count + 3, 0, 0.1, 1),
+      rifle: rms(count + 4, 0, 0.1),
+    };
   });
-  for (const [attack, echo, tail, silence] of shots) {
-    assert(attack > 0.135, "S–12 missing pressure");
+  console.log("S–12 RMS", shots);
+  assert.equal(shots.yard.length, 4);
+  for (const { attack, bass, reflection, decay, next } of shots.yard) {
     assert(
-      echo > 0.006 && echo < attack * 0.32,
-      "S–12 outdoor return outside mix range",
+      attack > shots.rifle * 1.1 && attack < shots.rifle * 1.75,
+      "S–12 attack relative to AR–7",
     );
-    assert(tail > 0.00055 && tail < echo * 0.27, "S–12 ridge echo should recede");
-    assert(silence < 0.00001, "S–12 decay leaked into the next cue");
+    assert(bass > attack * 0.45 && bass < attack * 0.8, "S–12 low end");
+    assert(
+      reflection > attack * 0.1 && reflection < attack * 0.42,
+      "S–12 yard return",
+    );
+    assert(
+      decay < reflection * 0.6 && decay < shots.hall * 0.85,
+      "S–12 should linger longer indoors",
+    );
+    assert(
+      next < attack * 0.07 && next < decay * 0.55,
+      "S–12 echo masking the next shot",
+    );
   }
-  console.log("S–12 low-band RMS", shots);
+  assert(shots.nearRight > shots.nearLeft * 2, "S–12 shot panning");
+  for (const level of [shots.blocked, shots.far])
+    assert(level > 0.001 && level < shots.nearRight * 0.6, "S–12 attenuation");
 } finally {
   await browser.close();
 }

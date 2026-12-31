@@ -21,13 +21,147 @@ const escape = (v) =>
     .replaceAll("<", "&lt;")
     .replaceAll(">", "&gt;")
     .replaceAll('"', "&quot;");
+function mechanics(run, tests, foes) {
+  const human = run.config.calibration?.human;
+  if (!human) return "";
+  const latest = tests.at(-1);
+  const columns = [["Recordings", (k) => human[k]]];
+  if (latest)
+    for (const [key, name] of Object.entries(foes))
+      columns.push(["vs " + name, (k) => latest["mechanics_" + key + "/" + k]]);
+  const value = (get, key, unit = "") => {
+    const n = get(key);
+    return Number.isFinite(n)
+      ? unit === "%"
+        ? pct(n)
+        : +n.toFixed(1) + unit
+      : "—";
+  };
+  const observations = [
+    ["Fresh contacts", "contacts"],
+    ["Trigger within 1 s", "trigger_count"],
+    ["Median time to trigger", "trigger_ms", " ms"],
+    ["Initial yaw error", "preaim_deg", "°"],
+    ["Time to turn halfway", "half_turn_ms", " ms"],
+    ["Tracking yaw error", "tracking_yaw_deg", "°"],
+    ["Turned toward hit / trials", "hit_turns", "", "hit_trials"],
+    ["Time to turn 15° after hit", "hit_turn_ms", " ms"],
+    ["Turn speed · p95", "active_speed_p95", "°/s"],
+    ["Turn ≥45° in 500 ms", "yaw_45_in_500ms", "%"],
+    ["First shot · under 10°", "near_first_accuracy", "%", "near_first_shots"],
+    [
+      "First shot · 10° or more",
+      "wide_first_accuracy",
+      "%",
+      "wide_first_shots",
+    ],
+  ];
+  return (
+    '<div class="panel"><h2>Human mechanics</h2><p>' +
+    (latest
+      ? "Update " + latest.update + " across all modes."
+      : "Bot measurements arrive at the first full evaluation.") +
+    ' Timings start at camera contact or impact and include only responses inside the measurement window. First-shot rates show shot counts in parentheses. A dash means no estimate.</p><div style="overflow:auto">' +
+    table(
+      ["Measure", ...columns.map(([label]) => label)],
+      observations.map(([label, key, unit, count]) => [
+        label,
+        ...columns.map(([, get]) => {
+          const text = value(get, key, unit);
+          if (!count || get(count) == null || text === "—") return text;
+          return (
+            text + (unit === "%" ? " (" + get(count) + ")" : " / " + get(count))
+          );
+        }),
+      ]),
+    ) +
+    "</div></div>"
+  );
+}
 function benchmark(run) {
   const tests = run.history.filter((x) => "eval/tdm_points" in x);
   const v2 = !!run.config.warm_start;
-  if (!tests.length)
+  if (!tests.length && !run.config.strategic)
     return run.config.eval_pairs
       ? "<p>Fixed-opponent evaluation is pending. You can run local trials below.</p>"
       : "";
+  if (run.config.strategic) {
+    const modes = ["hardpoint", "tdm", "elimination"];
+    if (run.config.multimode) modes.push("ffa", "domination");
+    const reference =
+      run.config.multimode || run.config.comparison_sha
+        ? escape(run.config.comparison_variant)
+        : "FiLM";
+    const foes = {
+      baseline: reference,
+      novel: reference + " · held-out",
+      initial: "LSTM · imitation",
+      eval: "Scripted",
+    };
+    return (
+      '<div class="panel"><h2>Playing strength by mode</h2><p>' +
+      run.config.eval_pairs +
+      " paired seeds per mode. Sides swap and draws earn half a point." +
+      (run.config.multimode
+        ? " FFA scores compare individual placements across rival policies."
+        : "") +
+      "</p>" +
+      table(
+        [
+          "Update",
+          "Opponent",
+          "Hardpoint",
+          "TDM",
+          "Elimination",
+          ...(run.config.multimode ? ["FFA", "Domination"] : []),
+        ],
+        tests.flatMap((r) =>
+          Object.entries(foes).map(([key, label]) => [
+            r.update,
+            label,
+            ...modes.map((m) => pct(r[key + "/" + m + "_points"])),
+          ]),
+        ),
+      ) +
+      "</div>" +
+      mechanics(run, tests, foes) +
+      '<div class="panel"><h2>Responses across checkpoints</h2><p>Base pass measures ignored visible enemies. Route change compares the same start with and without two prior deaths in one lane. Clearance and forward progress show the difference in metres after three seconds.</p><div style="overflow:auto">' +
+      table(
+        [
+          "Update",
+          "Mode",
+          "Base pass",
+          "Field pass",
+          "Oriented",
+          "Found shooter",
+          "Route changed ≥1 m",
+          "Clearance Δ",
+          "Progress Δ",
+        ],
+        run.history
+          .filter((r) => "encounter/tdm_route_changed" in r)
+          .flatMap((r) =>
+            modes.slice(0, 2).map((m) => {
+              const get = (k) => r["encounter/" + m + "_" + k];
+              return [
+                r.update,
+                m === "tdm" ? "TDM" : "HP",
+                ...[
+                  "base_ignored",
+                  "field_ignored",
+                  "shot_turned",
+                  "shot_saw",
+                  "route_changed",
+                ].map((k) => pct(get(k))),
+                get("route_clearance").toFixed(2),
+                get("route_progress").toFixed(2),
+              ];
+            }),
+          ),
+      ) +
+      "</div></div>"
+    );
+  }
   const r = tests.at(-1),
     ref =
       r["baseline/tdm_points"] != null
@@ -130,7 +264,95 @@ function benchmark(run) {
     ""
   );
 }
+function encounters(run, index) {
+  if (!run.encounters)
+    return run.config.feedback
+      ? '<div class="panel"><h2>Opponent encounters</h2><p>No encounter report yet.</p></div>'
+      : "";
+  const peers = [
+    run,
+    ...index.runs.filter((r) => r.id !== run.id && r.encounters),
+  ];
+  const rows = peers.flatMap((r) =>
+    ["hardpoint", "tdm"].map((mode) => {
+      const { epoch, stats } = r.encounters;
+      const label = escape(r.config.variant || r.id) + " · " + epoch;
+      const link = '<a href="#evaluation/' + r.id + '">' + label + "</a>";
+      const get = (k) => stats["encounter/" + mode + "_" + k];
+      return {
+        lead: [
+          r === run ? "<strong>" + label + "</strong>" : link,
+          mode === "tdm" ? "TDM" : "HP",
+        ],
+        get,
+      };
+    }),
+  );
+  function panel(title, description, head, fields) {
+    return (
+      '<div class="panel"><h2>' +
+      title +
+      "</h2><p>" +
+      description +
+      '</p><div style="overflow:auto">' +
+      table(
+        ["Checkpoint", "Mode", "Trials", ...head],
+        rows.map(({ lead, get }) => [
+          ...lead,
+          get(fields[0].split("_")[0] + "_n"),
+          ...fields.map((k) => pct(get(k))),
+        ]),
+      ) +
+      "</div></div>"
+    );
+  }
+  return (
+    panel(
+      "Visible opponents",
+      "A pass means walking past a nearby opponent without aiming at them, shooting toward them or hitting them within two seconds. Lower is better. Base and midfield use the same seeds and approach angles.",
+      [
+        "Base pass",
+        "Field pass",
+        "Base hit",
+        "Field hit",
+        "Base aimed",
+        "Field aimed",
+      ],
+      [
+        "base_ignored",
+        "field_ignored",
+        "base_hit",
+        "field_hit",
+        "base_aligned",
+        "field_aligned",
+      ],
+    ) +
+    panel(
+      "Response to damage",
+      "A flank shot after 2.75–4 seconds of play is paired with the same sound without damage. Over the next second we measure an extra 15° toward the shooter, a path change of at least 0.5 m, ducking and reaching cover. A path change alone may be ineffective.",
+      [
+        "Oriented",
+        "Path changed",
+        "Ducked",
+        "Cover",
+        "Saw after hit",
+        "Saw after miss",
+        "Hit back",
+      ],
+      [
+        "shot_turned",
+        "shot_shifted",
+        "shot_low",
+        "shot_cover",
+        "shot_saw",
+        "shot_sawMiss",
+        "shot_returned",
+      ],
+    )
+  );
+}
 function robustness(run, index) {
+  if (run.config.feedback) return "";
   const read = (r) =>
     r.last?.["robust/tdm_points"] != null ? r.last : r.diagnostic;
   const scores = read(run);
@@ -209,13 +431,15 @@ function evaluation(rows, model, index, run) {
       : "Train a model first.";
     return;
   }
+  const recurrent = model.architecture === "LSTM" ? "LSTM" : "GRU";
   const matches = rows.filter(
-    (r) => r.scenario === "match" && r.kind === "GRU",
+    (r) => r.scenario === "match" && r.kind === recurrent,
   );
   const groups = [
     ...new Set(rows.map((r) => (r.scenario === "match" ? r.mode : r.scenario))),
   ];
   el.innerHTML =
+    encounters(run, index) +
     robustness(run, index) +
     benchmark(run) +
     '<div class="panel"><div class="row"><h2>Policy vs. scripted baseline</h2><button id="runEval">Run 42 trials</button></div><p>Seat 0 changes controller. Three paired seeds per scenario. Full matches run for 60 seconds, drills for 12 seconds. Each row shows a mean.</p></div>' +
@@ -246,7 +470,7 @@ function evaluation(rows, model, index, run) {
             "Yaw / step",
           ],
           groups.flatMap((g) =>
-            ["GRU", "Scripted"].map((kind) => {
+            [recurrent, "Scripted"].map((kind) => {
               const a = rows.filter(
                 (r) =>
                   (r.scenario === "match" ? r.mode : r.scenario) === g &&
@@ -254,7 +478,7 @@ function evaluation(rows, model, index, run) {
               );
               return [
                 g,
-                kind === "GRU" ? "<u>GRU</u>" : kind,
+                kind === recurrent ? "<u>" + recurrent + "</u>" : kind,
                 ...[
                   "kills",
                   "deaths",
@@ -289,7 +513,7 @@ function evaluation(rows, model, index, run) {
           ],
           board.map((r) => {
             const game = r.evaluation.filter(
-              (v) => v.kind === "GRU" && v.scenario === "match",
+              (v) => v.kind !== "Scripted" && v.scenario === "match",
             );
             const test = r.last?.best_epoch ? r.last : null;
             return [
@@ -402,17 +626,19 @@ function training(run, model, index) {
   const steps = run.history.filter((r) => r.update);
   const last = steps.at(-1);
   const used = last?.["train/budget_used"] ?? last?.["train/decisions"] ?? 0;
+  const epoch = h.at(-1)?.epoch ?? c.start_epoch ?? 0;
+  const stopped = test && epoch < c.epochs && c.patience;
   const progress = c.budget
     ? used / c.budget
     : last
       ? last.update / c.updates
-      : h.length / c.epochs;
+      : epoch / c.epochs;
   const config = [
-    ["Architecture", c.architecture],
+    ["Architecture", c.strategic ? "LSTM · MAPPO" : c.architecture],
     ["Seed", c.seed],
     ["Hidden units", c.hidden],
     ["Learning rate", c.learning_rate],
-    ["Sequence", c.sequence],
+    ["Sequence", c.sequence ?? c.sequence_length],
     ["Horizon", c.horizon],
     ["Arenas", c.envs],
     ["PPO epochs", last ? c.epochs : null],
@@ -422,7 +648,7 @@ function training(run, model, index) {
  ${run.link?.startsWith("https://") ? `<a href="${escape(run.link)}" target="_blank" rel="noopener">Open W&B ↗</a>` : ""}</div>
  ${changeNote(run, index.runs)}
  <div class="params">${config.map(([k, v]) => `<div><small>${k}</small><div>${escape(v)}</div></div>`).join("")}</div>
- ${Number.isFinite(progress) ? `<div class="row"><progress max="1" value="${progress}"></progress><span>${c.budget ? used.toLocaleString() + " / " + c.budget.toLocaleString() + " decisions" : last ? "Update " + last.update : "Epoch " + h.length} · ${pct(progress)}</span></div>` : ""}</article>`;
+ ${Number.isFinite(progress) ? `<div class="row"><progress max="1" value="${progress}"></progress><span>${c.budget ? used.toLocaleString() + " / " + c.budget.toLocaleString() + " decisions" : last ? "Update " + last.update : (stopped ? "Early stop at epoch " : "Epoch ") + epoch + " of " + c.epochs} · ${pct(progress)}</span></div>` : ""}</article>`;
   if (c.architecture === "MAPPO") {
     if (!last) {
       el.innerHTML += "<p>Waiting for the first update.</p>";

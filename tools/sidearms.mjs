@@ -28,7 +28,10 @@ window.qaSide={freeze(){for(const f of foes)f.delay=200},get ready(){return slot
     const pin=hands.getObjectByName("Front insert");
     if (!pin) return false;
     pin.geometry.computeBoundingBox();
-    const p=pin.geometry.boundingBox.getCenter(new T.Vector3()).applyMatrix4(pin.matrixWorld).project(view);
+    // The top edge of the painted blade, not the centre of the paint, is zero.
+    const p=pin.geometry.boundingBox.getCenter(new T.Vector3());
+    p.y=pin.geometry.boundingBox.max.y;
+    p.applyMatrix4(pin.matrixWorld).project(view);
     return Math.hypot(p.x*view.aspect,p.y) < .004;
   },get zoom(){return zoom},get ammo(){return ammo},get reserve(){return reserve},get loading(){return loading}};`,
       });

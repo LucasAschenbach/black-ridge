@@ -1,5 +1,6 @@
 import { depthFunction, bilateralLight, mobileScattering, sampleDepth } from "./air.js";
 import { mobileAirScale } from "./resolution.js";
+import { weaponCircle, apertureFilter } from "./focus.js";
 import { sunDepth } from "./hall-light.js";
 import { renderView } from "./spatial.js";
 import { reconstruction } from "./reconstruct.js";
@@ -101,6 +102,7 @@ export function cinema(renderer) {
     blurStrength: { value: 0 },
     lens: { value: 0 },
     scopeBell: { value: new T.Vector4() },
+    scopeBlur: { value: 1 },
     displayGun: { value: 0 },
     aimFocus: { value: 0 },
     weaponPower: { value: new T.Vector2() },
@@ -185,7 +187,11 @@ export function cinema(renderer) {
  vec3 surfaceAt(ivec2 cell,ivec2 bounds){
    cell=clamp(cell,ivec2(0),bounds-1);
    vec2 center=vec2(cell)+.5-vec2(bounds)*.5;
-   float z=linearDepth(texelFetch(depthMap,cell,0).r);
+   // The nearest eighth belongs to a different camera. Reconstructing it
+   // as world space puts a false occluder 28 mm from the eye. Use a far
+   // sentinel so it can neither win a slope comparison nor darken a wall.
+   float raw=texelFetch(depthMap,cell,0).r;
+   float z=raw<.126 ? 250. : linearDepth(raw);
    return vec3(center*(pixel.y/focal),-1.)*z;
  }
  float occlusion(vec2 uv){
@@ -202,6 +208,8 @@ export function cinema(renderer) {
  vec3 up=surfaceAt(cell+stepY,bounds)-pos;
  vec3 dx=cell.x>=depthStride && (cell.x>=bounds.x-depthStride || abs(left.z)<abs(right.z)) ? left:right;
  vec3 dy=cell.y>=depthStride && (cell.y>=bounds.y-depthStride || abs(down.z)<abs(up.z)) ? down:up;
+ // A slit between two pieces of the weapon may have no world neighbours.
+ if(max(abs(dx.z),abs(dy.z))>1.05)return 1.;
  vec3 normal=normalize(cross(dx,dy));
  float scale=clamp(.9*focal/(-pos.z*pixel.y),5.,88.);
  vec2 v=vec2(.77,.64);
@@ -332,8 +340,11 @@ export function cinema(renderer) {
   // other side of a silhouette, with a tighter kernel for contact shadows.
   // No history samples remain behind a turning weapon or moving player.
   const resolvedAir = air.clone();
-  resolvedAir.texture.minFilter = resolvedAir.texture.magFilter =
-    T.NearestFilter;
+  // Only the defocused wide camera needs the lower levels. The live
+  // sight and mobile compositor always reconstruct from the base level.
+  resolvedAir.texture.minFilter = T.LinearMipmapLinearFilter;
+  resolvedAir.texture.generateMipmaps = true;
+  resolvedAir.texture.mipmapsAutoUpdate = false;
   // Both projections are live at full zoom. Resizing the main buffers
   // twice per frame to fit the lens would force a GPU allocation each time.
   let lensAir, resolvedLens;
@@ -490,6 +501,47 @@ export function cinema(renderer) {
       }`,
   })));
   const history = reconstruction(renderer,quad,ink.vertexShader,uniforms.reprojection,sceneType,canPack);
+  // Defocus belongs to the surface scattering light, not just the pixel
+  // receiving it. Spread the nearest blur radius a few pixels across each
+  // silhouette. Store fractional coverage alongside the radius so the
+  // exposure of the metal doesn't stop abruptly at the original depth edge.
+  const nearBlur = new T.WebGLRenderTarget(1, 1, {
+    format: T.RGFormat, depthBuffer: false,
+  });
+  uniforms.nearBlur = { value: nearBlur.texture };
+  const aperture = new T.Scene();
+  aperture.add(new T.Mesh(quad, new T.ShaderMaterial({
+    depthTest: false, depthWrite: false,
+    uniforms: {
+      depthMap: uniforms.depthMap, weaponPower: uniforms.weaponPower, pixel: uniforms.pixel,
+    },
+    vertexShader: ink.vertexShader,
+    fragmentShader: `
+      varying vec2 coord;
+      uniform sampler2D depthMap;
+      uniform vec2 pixel;
+      ${weaponCircle}
+      vec2 apertureSample(vec2 uv) {
+        float z=textureLod(depthMap,uv,0.).r;
+        return vec2(weaponPower.x+weaponPower.y*z,1.-step(.126,z));
+      }
+      void main(){
+        vec2 d=vec2(pixel.x/pixel.y,1.)*.0039;
+        vec2 peak=apertureSample(coord);
+        float coverage=peak.y*2.;
+        for(int i=0;i<6;i++) {
+          float a=float(i)*1.04719755;
+          vec2 tap=apertureSample(coord+d*vec2(cos(a),sin(a)));
+          peak.x=max(peak.x,tap.x);
+          coverage+=tap.y;
+        }
+        gl_FragColor=vec4(weaponCircle(peak.x),coverage*.125,0.,1.);
+      }`,
+  })));
+  function halfPeriphery(world, high, scope, cached) {
+    return cached && !scope?.prism && (high || world.userData.mobile) &&
+      scope?.bell.w > .994 && uniforms.aimFocus.value > .96;
+  }
   function compose(buffer, world, view, hands, optic, scope, high, cull, scale=1) {
     uniforms.depthStride.value = 1;
     uniforms.recovery.value = 0;
@@ -502,13 +554,15 @@ export function cinema(renderer) {
       mips = buffer.texture.generateMipmaps;
     const depth = buffer.resolveDepthBuffer;
     const magnify = scope?.bell.w > 0;
-    const lensLight = world.userData.mobileLight ? lightLens : null;
+    const lensLight = high || world.userData.mobileLight ? lightLens : null;
     const auto = renderer.shadowMap.autoUpdate;
     const cached = world.userData.sunCached && !renderer.shadowMap.needsUpdate;
     if (magnify && cached) scope.capture(renderer, buffer, world, high, cull, lensLight);
-    const defocused = cached && (high || world.userData.mobile) &&
-      scope?.bell.w > .994 && uniforms.aimFocus.value > .96;
+    const defocused = halfPeriphery(world, high, scope, cached);
     const reconstruct = cached && scale<1 && !defocused;
+    // Report the actual world pass. A settled sniper lens has its own
+    // full-resolution target and a separate half-size peripheral camera.
+    draw.worldScale = defocused ? 0.5 : reconstruct ? scale : 1;
     uniforms.recovery.value = reconstruct ? Math.min(1, (1-scale)*3.1) : 0;
     try {
       if(reconstruct) {
@@ -612,9 +666,12 @@ export function cinema(renderer) {
  uniform mat4 reprojection,eye;
 
  uniform vec4 scopeBell;
- uniform vec2 weaponPower;
+ uniform float scopeBlur;
+ uniform sampler2D nearBlur;
  uniform float shutter,blurStrength,lens,exposureScale,grainScale,displayGun,aimFocus,recovery;
- vec3 cameraBlur(vec2 p,vec3 base){
+ ${weaponCircle}
+ ${apertureFilter}
+ vec3 cameraBlur(vec2 p,vec3 base,float pupil){
    if(shutter<=0.)return base;
    float z=texture2D(depthMap,p).r;
    if(z<.126)return base;
@@ -643,7 +700,7 @@ export function cinema(renderer) {
       // Neighbouring fragments can leave this loop at a depth edge or the
       // one-pixel speed cutoff. Implicit derivatives there can select the
       // whole-frame mip, tracing a bright ring around the moving object.
-      sum+=weight*textureLod(frame,uv,0.).rgb;
+      sum+=weight*textureLod(frame,uv,log2(max(1.,pupil))).rgb;
       total+=weight;
    }
    return mix(base,sum/total,smoothstep(1.,3.,trace)*mix(.6,1.,blurStrength));
@@ -668,61 +725,75 @@ export function cinema(renderer) {
    base.r=textureLod(frame,p+fringe,0.).r;
    base.b=textureLod(frame,p-fringe,0.).b;
  }
- vec3 scene=cameraBlur(p,base);
  float depth=texture2D(depthMap,p).r;
  float nearField=1.-step(.126,depth);
  // Match the detail band's radius to the source pixel footprint.
  // The weapon, reticle and samples inside the glass stay native.
  float recover=recovery*(1.-nearField)*(1.-through);
- vec3 detail=scene-textureLod(frame,p,1.+.52*recover).rgb;
-
- // A shorter highlight shoulder keeps close weapon finishes out of the
- // sky exposure range. Preserve the muzzle flash above the diffuse range.
- scene*=mix(1.,.72+.28*smoothstep(.42,1.9,scene.g),nearField*(1.-through));
- // Mip-filtered diffusion avoids a sixteen-tap spiral and its star pattern.
-
- vec3 soft=textureLod(frame,p,2.6).rgb;
+ float equipment=nearField;
  vec3 halo=textureLod(frame,p,4.7).rgb;
- // Reuse the HDR pyramid. The gun has a separate projection, so treating
- // its depth as metres of scenery would also blur the reticle.
- float backdrop=displayGun*(1.-nearField);
- if(backdrop>.001){
-   float farBlur=smoothstep(.35,6.8,linearDepth(depth));
-   vec2 spread=vec2(1./pixel.y)*pixel*(.0018+.0025*farBlur);
-   // Three overlapping discs keep defocused lights rounded and avoid a
-   // doubled outline on dark silhouettes beside the in-focus weapon.
-   vec3 diffusion=textureLod(frame,p+spread*vec2(0.,1.),2.46).rgb;
-   diffusion+=textureLod(frame,p+spread*vec2(.866,-.5),2.46).rgb;
-   diffusion+=textureLod(frame,p+spread*vec2(-.866,-.5),2.46).rgb;
-   scene=mix(scene,mix(soft,diffusion/3.,.5+.28*farBlur),backdrop);
-   detail*=1.-backdrop;
- }
+ float pupil=0.;
+ if(displayGun>.001 && nearField<.5)
+   pupil=displayGun*(.0028+.0036*smoothstep(.35,6.8,linearDepth(depth)))/pixel.y;
+ float peripheralShade=0.;
  if(aimFocus>.001){
    float delta=abs(focusPower-1./linearDepth(depth));
    float dist=length(lensRay);
-   // Undo the view-model depth range and measure focus error in
-   // dioptres. The rear guard is nearer than the blade even when they
-   // overlap on screen. Protect the aiming point from foreground spill.
-   float gunPower=weaponPower.x+weaponPower.y*depth;
-   float close=smoothstep(.88,3.8,gunPower);
-   float guard=mix(smoothstep(.027,.068,dist),smoothstep(.006,.035,dist),smoothstep(2.35,3.8,gunPower));
-   float foreground=guard*min(.965,.84*close+.39*smoothstep(.085,.67,dist));
-   float background=.57*smoothstep(.042,.35,delta)*smoothstep(.085,.77,dist);
-   float coc=mix(background,foreground,nearField)*aimFocus*(1.-scopeBell.w);
-   if(coc>.002){
-     float mip=clamp(log2(1./(720.*pixel.y))+1.08+1.94*coc,.6,3.95);
-     vec3 blur=textureLod(frame,p,mip).rgb;
-     scene=mix(scene,blur,coc);
-     detail*=1.-coc;
-   }
+   // Keep the blade tip and the reticle clear. Depth determines softness
+   // everywhere else, including on the far side of the gun's outline.
+   vec2 field=texture2D(nearBlur,p).rg;
+   // The coverage grid expands the footprint over a silhouette. On the
+   // receiver itself use the actual depth at every pixel, including thin
+   // rails and the spacing between the rear sight and its mount.
+   float surface=weaponCircle(weaponPower.x+weaponPower.y*depth);
+   // A narrow hole in the rear guard may reveal another part of the
+   // gun. Occlusion at that edge is the same as against the scenery.
+   float overlap=max(0.,field.r-surface);
+   float close=surface+overlap*smoothstep(.008,.11,overlap);
+   // A nearby rear guard can swing across the aim ray during a turn.
+   // Don't cut a sharp hole into that guard as it crosses the centre.
+   float guard=mix(smoothstep(.011,.041,dist),1.,smoothstep(.66,.83,close));
+   // Once the eye meets the lens, the flat depth of the glass no longer
+   // represents its image. Follow the moving rim into the near metal.
+   float foreground=close*mix(guard,.84*smoothstep(1.,1.43,ring),scopeBell.w);
+   float background=.48*smoothstep(.042,.35,delta)*smoothstep(.085,.77,dist)*(1.-nearField);
+   float peripheral=(scopeBell.w-through)*aimFocus*scopeBlur;
+   peripheralShade=peripheral*(1.-close);
+   float haze=peripheral*mix(.97,.26,close);
+   float coc=max(background*(1.-scopeBell.w),foreground)*aimFocus;
+   // Keep the eye on the actual glass all the way through acquisition.
+   // A narrow prism leaves more peripheral vision than the sniper tube.
+   pupil=max(pupil,max(.0068*coc,.0105*haze)/pixel.y);
+   equipment=mix(nearField,field.g,smoothstep(.1,1.4,pupil));
  }
- // The bell is close to the eye. Retain the contour, soften the
- // nearest metal, and let the peripheral world drop out of focus.
- float peripheral=(scopeBell.w-through)*aimFocus;
- float haze=peripheral*mix(.94,.48,nearField);
- scene=mix(scene,mix(soft,halo,.33*(1.-nearField)),haze);
- detail*=1.-peripheral;
- vec3 light=resolveLight(airMap,p,min(48.,distanceAt(p)));
+ // Change the pupil size itself. Blending a defocused image with the
+ // original leaves a sharp copy of every out-of-focus edge. The detail
+ // band must also stop recovering frequencies that the lens rejected.
+ // Account for integration already provided by the pixel footprint.
+ pupil=sqrt(max(0.,pupil*pupil-.09));
+ vec3 soft=textureLod(frame,p,max(2.6,log2(max(1.,pupil*1.3)))).rgb;
+ vec3 scene=pupil>.0 ? disc(p,pupil) : base;
+ scene=cameraBlur(p,scene,pupil);
+ vec3 detail=(scene-textureLod(frame,p,1.+.52*recover).rgb)
+   *(1.-smoothstep(.05,1.25,pupil));
+ // A shorter highlight shoulder keeps close weapon finishes out of the
+ // sky exposure range. Preserve the muzzle flash above the diffuse range.
+ scene*=mix(1.,.72+.28*smoothstep(.42,1.9,scene.g),equipment*(1.-through));
+ // Depth-aware upsampling is for in-focus surfaces only. Using the
+ // centre pixel's depth after defocus brings back every rung and cable.
+ float z=min(48.,linearDepth(depth));
+ vec3 light=vec3(0.,1.,0.);
+ if(pupil<1.5 && nearField<.5)light=resolveLight(airMap,p,z);
+ if(pupil>0. && equipment<1.){
+   vec4 lit=lightDisc(airMap,p,pupil);
+   float coverage=smoothstep(.0,1.5,pupil);
+   light=mix(light,lit.rba,coverage);
+   z=mix(z,48.*lit.g,coverage);
+ }
+ ${import.meta.env?.DEV ? `#ifdef RANGE_VIEW
+   gl_FragColor=vec4(inspectPixel(pupil,light),1.);
+   return;
+ #endif` : ""}
  // Separate surface texture from broader panel contours. Limit sharpening
  // by scene luminance to prevent bright outlines next to dark silhouettes.
  vec3 lum=vec3(.2126,.7152,.0722);
@@ -735,7 +806,7 @@ export function cinema(renderer) {
  float hall=hallWeight(eye[3].xz);
  // Warm bleed around backlit window edges, a cooler distant veil.
  if(hall>0.){
-   float farField=smoothstep(5.,29.,distanceAt(p));
+   float farField=smoothstep(5.,29.,z);
    vec3 glare=max(vec3(0.),min(soft,vec3(3.))-.82);
    c+=hall*(glare*vec3(.17,.089,.036)+.069*max(halo-.55,vec3(0.)));
    c=mix(c,vec3(.25,.36,.48),.032*farField*hall);
@@ -752,7 +823,7 @@ export function cinema(renderer) {
  c*=exp2((.32+.09*hall)*clamp(log2((luma+.044)/(local+.044)),-.98,1.2));
  c=exposeFilm(c,hall,luma);
  c*=1.-lens*.61*smoothstep(.28,1.,radius);
- c*=1.-.29*peripheral*(1.-nearField);
+ c*=1.-.29*peripheralShade;
  c=mix(c,vec3(dot(c,vec3(.21,.72,.07))),.09*lens);
  
  gl_FragColor=vec4(c,1.);
@@ -854,11 +925,14 @@ export function cinema(renderer) {
     renderer.render(clean, camera);
     return resolved.texture;
   }
-  function lightLens(view, buffer) {
+  function lightLens(view, buffer, high) {
     const ratio = mobileAirScale(buffer.width, buffer.height, 1, true);
     lensAir ??= air.clone();
-    resolvedLens ??= resolvedAir.clone();
-    return lightView(view, buffer, mobileLighting().volume, lensAir, resolvedLens, ratio);
+    resolvedLens ??= air.clone();
+    // Use the same light as the surrounding view. The lens only needs a
+    // small grid for shafts, even on High. Reuse its warmed volume pass.
+    const pass = high ? volume : mobileLighting().volume;
+    return lightView(view, buffer, pass, lensAir, resolvedLens, ratio);
   }
   const draw = (
     world,
@@ -876,7 +950,20 @@ export function cinema(renderer) {
     zoom = 0,
     cull,
     scale = 1,
+    inspector,
   ) => {
+    uniforms.aimFocus.value =
+      T.MathUtils.smoothstep(zoom, 0.23, 0.95) * (1 - displayGun);
+    if (inspector?.geometry) {
+      // Geometry visualizations replace the world and presentation passes.
+      // Never reproject a diagnostic frame when returning to the lit view.
+      tracking = false;
+      history.reset();
+      draw.worldScale = 1;
+      const half = halfPeriphery(world, high, scope, world.userData.sunCached);
+      inspector.draw(renderer, world, view, hands, optic, scope, high, cull, half);
+      return;
+    }
     view.updateMatrixWorld();
     inverse.multiplyMatrices(view.matrixWorld, view.projectionMatrixInverse);
     uniforms.reprojection.value.multiplyMatrices(previous, inverse);
@@ -889,12 +976,12 @@ export function cinema(renderer) {
     renderer.getDrawingBufferSize(size);
     uniforms.exposureScale.value = 2 ** (tuning?.ev ?? 0);
     uniforms.displayGun.value = displayGun;
-    uniforms.aimFocus.value =
-      T.MathUtils.smoothstep(zoom, 0.23, 0.95) * (1 - displayGun);
     uniforms.clock.value = time;
     if (!high) {
+      resolvedAir.texture.mipmapsAutoUpdate = false;
       if (adapted) {
         target.setSize(1, 1);
+        nearBlur.setSize(1, 1);
         periphery.setSize(1, 1);
         air.setSize(1, 1);
         resolvedAir.setSize(1, 1);
@@ -935,6 +1022,7 @@ export function cinema(renderer) {
     target.texture.format = large && canPack ? T.RGBFormat : T.RGBAFormat;
     target.setSize(size.x, size.y);
     uniforms.lens.value = lens;
+    uniforms.scopeBlur.value = scope?.prism ? .14 : 1;
     if (scope) uniforms.scopeBell.value.copy(scope.bell);
     else uniforms.scopeBell.value.w = 0;
     uniforms.grainScale.value = (tuning?.grain ?? 100) / 100;
@@ -947,7 +1035,14 @@ export function cinema(renderer) {
       scale / 2,
       Math.max(scale / 3, Math.sqrt((960 * 540) / (size.x * size.y))),
     );
+    resolvedAir.texture.mipmapsAutoUpdate = uniforms.aimFocus.value > .001 || displayGun > .001;
     lightView(view, target, volume, air, resolvedAir, airScale);
+    if (uniforms.aimFocus.value > .001) {
+      const rows = Math.min(320, Math.ceil(size.y / 2));
+      nearBlur.setSize(Math.ceil(rows * size.x / size.y), rows);
+      renderer.setRenderTarget(nearBlur);
+      renderer.render(aperture, camera);
+    }
     sinceMeter += Math.min(dt, 0.1);
     if (!adapted || sinceMeter >= period) {
       const previousTexture = meterBuffers[meterIndex].texture;
@@ -966,19 +1061,21 @@ export function cinema(renderer) {
     uniforms.blend.value = sinceMeter / period;
     renderer.setRenderTarget(null);
     renderer.clear();
-    renderer.render(scene, camera);
+    if (inspector) inspector.finish(renderer, camera, quad, material);
+    else renderer.render(scene, camera);
     return target.texture;
   };
   // Neither full-screen pass is guaranteed to run in the lobby. Compile
   // both with the other linear materials so the first zoom or automatic
   // resolution change doesn't wait synchronously for a shader link.
-  draw.linearPasses = [[expand, camera], [history.scene, camera]];
+  const sharedPasses = [[expand, camera], [history.scene, camera]];
+  draw.linearPasses = [...sharedPasses, [aperture, camera]];
   // The phone compositor writes to the display. Compiling it against a
   // linear render target leaves a second shader link on the first frame.
   draw.mobilePasses = (lit) => {
     const light = lit ? mobileLighting() : null;
     return [
-      ...draw.linearPasses,
+      ...sharedPasses,
       ...(light ? [[light.volume, camera], [clean, camera]] : []),
       [light?.print ?? print, camera, null],
     ];

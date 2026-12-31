@@ -1,5 +1,6 @@
 import * as T from "three";
 import { ocularRadius } from "./eyepiece.js";
+import { equipmentLight, opticReflection } from "../render/hall-light.js";
 import { opticY } from "./weapon-motion.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
@@ -35,6 +36,66 @@ export function openRearSight(rig) {
       normal.setXYZ(i, normal.getX(i), normal.getZ(i), -normal.getY(i));
     }
   }
+}
+
+// Quarter-turn the moving parts around a transverse pin in receiver space.
+// The source uses quantized attributes with the same scale on every axis.
+function foldSight(body, source, pinY, pinZ, turn, moves) {
+  const folded = source.clone();
+  const { position, normal } = folded.attributes;
+  const point = new T.Vector3();
+  for (let i = 0; i < position.count; i++) {
+    point
+      .fromBufferAttribute(position, i)
+      .multiply(body.scale)
+      .add(body.position);
+    const { x, y, z } = point;
+    if (!moves(Math.abs(x), y, z)) continue;
+    point
+      .set(x, pinY - turn * (z - pinZ), pinZ + turn * (y - pinY))
+      .sub(body.position)
+      .divide(body.scale);
+    position.setXYZ(i, point.x, point.y, point.z);
+    normal.setXYZ(
+      i,
+      normal.getX(i),
+      -turn * normal.getZ(i),
+      turn * normal.getY(i),
+    );
+  }
+  folded.computeBoundingBox();
+  folded.computeBoundingSphere();
+  return folded;
+}
+
+// Both folding sights are welded into larger atlas meshes. Keep one
+// alternate pair for all mounted optics. Each actor switches only its own
+// geometry references, including in the shadow and reflection passes.
+const lowered = new WeakMap();
+export function foldingSights(gun) {
+  const body = gun.getObjectByName("Body");
+  const front = body.getObjectByName("Body_2");
+  const rear = body.getObjectByName("Body_3");
+  const up = [front.geometry, rear.geometry];
+  return (stow) => {
+    if (stow && !lowered.has(up[0])) {
+      // The front hood straddles the fixed gas block. The rear leaf
+      // includes the two ends of the pin inside the adjustment bracket.
+      const hoodAndPost = (width, y, z) =>
+        z < -0.48 && (width > 0.0116 || y > 0.1966);
+      const rearLeaf = (width, y, z) =>
+        z >= 0.211 &&
+        z <= 0.241 &&
+        y >= 0.187 &&
+        (width <= 0.0133 || (width >= 0.022 && width <= 0.0226));
+      // Fold away from the optic, toward the muzzle (-Z) and stock (+Z).
+      lowered.set(up[0], [
+        foldSight(body, up[0], 0.1802, -0.50214, -1, hoodAndPost),
+        foldSight(body, up[1], 0.20475, 0.22684, 1, rearLeaf),
+      ]);
+    }
+    [front.geometry, rear.geometry] = stow ? lowered.get(up[0]) : up;
+  };
 }
 
 // One seamless finish for the eye bell, drums and field accessories.
@@ -307,7 +368,9 @@ function calibration() {
     "∞",
     "1",
   ];
-  for (let j = 0; j < 128; j++) {
+  // Repeat the first engraving at the wrap seam. Each end of the
+  // canvas contributes half the glyph and half the major graduation.
+  for (let j = 0; j <= 128; j++) {
     const x = j * 12;
     g.fillStyle = j % 8 === 0 ? "#efeada" : "#c2beac";
     g.fillRect(
@@ -320,7 +383,7 @@ function calibration() {
       g.save();
       g.translate(x, 124);
       g.rotate(-Math.PI * 0.5);
-      g.fillText(labels[j / 8], 0, 11);
+      g.fillText(labels[(j / 8) % labels.length], 0, 11);
       g.restore();
     }
   }
@@ -365,9 +428,9 @@ function calibration() {
   });
 }
 
-function coatedLens(parent, x, y, z, r, front) {
-  // A shallow spherical cap. The polished outer element reflects the same
-  // port panorama as the receiver, even when the rifle is held sideways.
+export function coatedLens(parent, x, y, z, r, front) {
+  // The curved surface sweeps the reflected map across the glass as the
+  // gun turns. The magnified field and reticle are applied in eyepiece.js.
   const cap = new T.RingGeometry(0, r, 64, 10);
   const { position, normal } = cap.attributes;
   const radius = r * 2.37,
@@ -386,6 +449,7 @@ function coatedLens(parent, x, y, z, r, front) {
     roughness: 0.085,
   });
   mat.onBeforeCompile = (s) => {
+    Object.assign(s.uniforms, equipmentLight);
     const varyings = "varying vec2 pupil; varying vec2 eyeRay;\n";
     s.vertexShader =
       varyings +
@@ -399,7 +463,7 @@ function coatedLens(parent, x, y, z, r, front) {
       `,
       );
     s.fragmentShader =
-      varyings +
+      opticReflection + varyings +
       s.fragmentShader.replace(
         "#include <opaque_fragment>",
         `
@@ -412,22 +476,19 @@ function coatedLens(parent, x, y, z, r, front) {
       float aperture=1.-smoothstep(.6,.99,dot(baffle,baffle));
       vec2 ghost=pupil+1.71*eyeRay;
       float inner=dot(ghost,ghost);
-      vec3 sky=vec3(.09,.13,.18);
-      #ifdef USE_ENVMAP
-        sky=getIBLRadiance(sight,normal,.058);
-        sky=sky/(.27+.29*sky);
-      #endif
+      vec3 scene=reflectedMap(-sight,normal,.55);
+      scene=scene/(.42+.37*scene);
       // Angle-dependent residual of the anti-reflection coating, with
       // a warm, narrower return from the second piece of glass.
       vec3 film=mix(vec3(.24,.56,.63),vec3(.55,.28,.59),
         smoothstep(.032,.39,1.-incidence));
       float fresnel=.103+.34*pow(1.-incidence,3.);
-      vec3 specular=film*sky*fresnel;
+      vec3 specular=film*scene*fresnel;
       float streak=exp(-abs(inner-.94)*28.)*smoothstep(.1,.43,ghost.y);
       vec3 rear=vec3(1.,.51,.19)*(.026*streak+.015*exp(-6.3*inner));
       vec3 transmission=mix(vec3(.003,.004,.006), vec3(.009,.028,.034),aperture);
       transmission+=.0008*vec3(.32,.5,.55)*cos(77.*length(baffle))*(1.-aperture);
-      outgoingLight=(specular+rear+transmission+outgoingLight*.3)
+      outgoingLight=(specular+rear+transmission+reflectedLight.directSpecular*.3)
         *(1.-.86*smoothstep(.71,.99,r2));
       #include <opaque_fragment>
       `,
@@ -438,6 +499,7 @@ function coatedLens(parent, x, y, z, r, front) {
   glass.position.set(x, y, z);
   if (front) glass.rotation.y = Math.PI;
   parent.add(glass);
+  return glass;
 }
 
 // The close camera can resolve the machining on the ocular. The field
@@ -565,7 +627,7 @@ function fittedEyepiece(gun, markings) {
     ],
     shell,
   );
-  turn(
+  const band = turn(
     "Scale",
     [
       [0.049, 0.397],
@@ -576,6 +638,10 @@ function fittedEyepiece(gun, markings) {
     markings(),
     pivot,
   );
+  // All the graduations belong on the straight barrel. The lathe
+  // otherwise squeezes a third of the engraving onto each narrow bevel.
+  const uv = band.geometry.attributes.uv;
+  for (let i = 0; i < uv.count; i++) uv.setY(i, i % 4 < 2 ? 0 : 1);
   turn(
     "Rubber bell",
     [

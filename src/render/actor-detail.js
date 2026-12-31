@@ -99,7 +99,7 @@ export function setActorDetail(world, cast, pool, local, table) {
           : null;
       const levels =
         entry && entry.count === pos.count
-          ? entry.levels.map((level) => viewOf(geometry, level))
+          ? entry.levels.map((level, i) => viewOf(geometry, level, i + 1))
           : null;
       meshes.set(geometry, levels);
     }
@@ -133,7 +133,7 @@ export function setActorDetail(world, cast, pool, local, table) {
     let last = history.get(camera);
     if (!last) history.set(camera, (last = []));
     const reflected = camera.layers.isEnabled(3);
-    const height = detailHeight(renderer, target);
+    const height = detailHeight(renderer, target, camera);
     const focal = 0.5 * height * camera.projectionMatrix.elements[5];
     const inverse = camera.matrixWorldInverse;
     frustum.setFromProjectionMatrix(

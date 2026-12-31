@@ -1,7 +1,6 @@
 import * as T from "three";
 
-// The original four risers share two foundations beneath the service gallery.
-export const returnStands = [-10.88, -3.04];
+import { returnStands, risers, headerLayout, bend, tangent } from "./steam-layout.js";
 
 export function plinthFinish(wall) {
   const mat = wall.clone(),
@@ -363,15 +362,10 @@ export function steamHeaders({ yard, b, pipe, sheet, steel, gasket, metal }) {
     }
   }
   for (const z of returnStands) {
-    const side = z < -7 ? -1 : 1,
-      wallZ = side < 0 ? -13 : -1;
-    for (const [x, r, pigment] of [
-      [17.5, 0.406, red],
-      [18.44, 0.362, blue],
-    ]) {
-      const bend = 0.665,
-        tangent = 2.49,
-        height = tangent + bend;
+    const { side, wallZ, fx, fz } = headerLayout(z);
+    for (const [x, r] of risers) {
+      const pigment = x < 18 ? red : blue;
+      const height = tangent + bend;
       const path = new T.CurvePath();
       path.add(
         new T.LineCurve3(
@@ -450,8 +444,6 @@ export function steamHeaders({ yard, b, pipe, sheet, steel, gasket, metal }) {
 
       // Both controls face the aisle. The wheel stays within the former
       // valve train's projection; its rim is dished toward the hub.
-      const fx = side < 0 ? -0.79 : -0.91,
-        fz = Math.sqrt(1 - fx * fx);
       const at = (d, h, u = 0) => [x + fx * d + fz * u, h, z + fz * d - fx * u];
       const flangeY = 1.113;
       const nozzle = (d0, d1, r0, r1, col) =>

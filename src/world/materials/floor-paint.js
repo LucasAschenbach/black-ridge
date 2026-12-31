@@ -29,6 +29,29 @@ export function floorFinish(shader) {
     "uniform sampler2D pavingPlan;\n" + shader.fragmentShader;
 }
 
+// Deposit fine sediment around the bigger chips in the existing soil mask.
+// Overlapping drifts accumulate, isolated pieces leave only a faint trace.
+export function settleGrit(stones) {
+  ctx.save();
+  ctx.globalCompositeOperation = "destination-out";
+  const falloff = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
+  falloff.addColorStop(0, "rgba(0,0,0,.47)");
+  falloff.addColorStop(0.48, "rgba(0,0,0,.18)");
+  falloff.addColorStop(1, "rgba(0,0,0,0)");
+  ctx.fillStyle = falloff;
+  for (const [x, , z, w, , d, angle] of stones) {
+    if (w < 0.053) continue;
+    ctx.save();
+    ctx.translate(x, z);
+    ctx.rotate(-angle);
+    ctx.scale(1.65 * w, w * 0.57 + d);
+    ctx.fillRect(-1, -1, 2, 2);
+    ctx.restore();
+  }
+  ctx.restore();
+  mask.needsUpdate = true;
+}
+
 export const paintGLSL = `
  vec2 m=lightPosition.xz;
  vec4 planTexel=texture2D(pavingPlan,m/vec2(64.,48.)+.5);

@@ -37,6 +37,19 @@ try {
   );
   await p.goto("http://127.0.0.1:5173");
   await p.waitForSelector("#play:enabled");
+  const headerStyle = (id) =>
+    p.locator(id).evaluate((button) => {
+      const surface = getComputedStyle(button);
+      const key = getComputedStyle(button.querySelector("kbd"));
+      return [
+        surface.height, surface.font, surface.background, surface.border,
+        surface.boxShadow, getComputedStyle(button.querySelector("b") ?? button).color,
+        key.font, key.height, key.border, key.background,
+      ];
+    });
+  const rangeStyle = await headerStyle("#localRange");
+  assert.deepEqual(await headerStyle("#options"), rangeStyle);
+  assert(await p.isVisible("#options svg"), "Lobby settings gear");
   assert(await p.isChecked("#hudCurve"));
   assert.equal(await p.inputValue("#bodycam"), "1");
   assert.equal(await p.inputValue("#frameLimit"), "60");
@@ -103,7 +116,7 @@ try {
   await p.waitForSelector("#settings[open]");
   await p.keyboard.press("Escape");
   await p.waitForSelector("#settings", { state: "hidden" });
-  const surface = () => p.locator("#play").evaluate((el) => {
+  const surface = (selector = "#play") => p.locator(selector).evaluate((el) => {
     const face = getComputedStyle(el, "::after");
     const flash = getComputedStyle(el, "::before");
     return {
@@ -111,7 +124,9 @@ try {
       outer: getComputedStyle(el).clipPath,
       inner: face.clipPath,
       fill: face.backgroundImage,
-      sweep: new DOMMatrix(flash.transform).m41,
+      stripes: face.getPropertyValue("--stripes"),
+      glow: face.boxShadow,
+      sweep: flash.transform === "none" ? 0 : new DOMMatrix(flash.transform).m41,
     };
   });
   const normal = await surface();
@@ -210,8 +225,22 @@ try {
     if (i === 3) {
       await p.evaluate(() => window.qaLobby.expire());
       await p.waitForSelector("#summary:not(:empty)");
-      assert.equal(await p.textContent("h1"), "Time expired");
-      await checkTitles("h1");
+      assert.equal(await p.textContent("h1"), "Defeat");
+      assert.equal(await p.locator("#start.completed.won").count(), 0);
+      assert.deepEqual(await headerStyle("#options"), rangeStyle);
+      assert(await p.isVisible("#options svg"), "After-action settings gear");
+      await checkTitles("h1, #summary .tally > span");
+      assert.match(
+        await p.locator("#start").evaluate((s) => getComputedStyle(s).backgroundImage),
+        /sector-report\.webp/,
+      );
+      const play = await surface(), back = await surface("#return");
+      assert.equal(play.stripes, normal.stripes);
+      assert.equal(play.glow, normal.glow);
+      assert.match(play.outer, /^polygon/);
+      assert.match(play.inner, /^polygon/);
+      assert.equal(back.outer, play.outer);
+      assert.equal(back.inner, play.inner);
       await shot("expired");
     } else {
       await p.keyboard.press("Escape");

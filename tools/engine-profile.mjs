@@ -244,22 +244,30 @@ function install() {
     scan: [-4.9, 12.72, 0.26, -0.723],
   };
   window.renderStudy = async (mode, dense, batches, n, rays, light) => {
-    const scoped = mode === "scope" || mode === "scopeHall";
-    setOperator(scoped ? 2 : 1);
+    // Compare all three AR–7 sights against the same lineup and motion.
+    const sight = ["irons", "holo", "prism"].indexOf(mode);
+    const marksman = mode === "scope" || mode === "scopeHall";
+    const scoped = marksman || mode === "prism";
+    const aimed = marksman || sight >= 0;
+    setOperator(marksman ? 2 : sight >= 0 ? 0 : 1);
     resetLoadout(0);
+    if (sight > 0) {
+      weapon = fitKit(weapon, sight * 9);
+      model.fit(weapon.fittings);
+    }
     lastShot = -1;
     last = 1175;
     elapsed = 0;
-    const [x, z, a, b] = views[mode];
+    const [x, z, a, b] = sight >= 0 ? views.scope : views[mode];
     motion.reset(x, z);
     pos.set(x, 1.65, z);
     yaw = lastYaw = a;
     pitch = b;
     room = hallAt(x, z);
     updateZone(room);
-    zoom = +scoped;
+    zoom = +aimed;
     loading = kick = cool = recovery = 0;
-    aim = scoped;
+    aim = aimed;
     fire = false;
     hp = operator.hp;
     ammo = weapon.mag;
@@ -278,7 +286,7 @@ function install() {
               [13, -7],
               [17, -10],
             ]
-          : mode === "group" || scoped
+          : mode === "group" || aimed
             ? [
                 [-2.8, 14.4],
                 [2.5, 12.3],

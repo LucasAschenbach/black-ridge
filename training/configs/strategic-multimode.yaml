@@ -1,0 +1,12 @@
+# Final categorical LSTM checkpoint, update 3455.
+stage_parent: 20261224-035806-4858f3
+stage_parent_sha: d241690a64f71c8af9a9560b7c023b0476024a3063149e825f0f8df7e1f33682
+group: strategic-v3
+variant: lstm_five_modes
+change_note: Continue the 60M categorical LSTM with individual FFA placement and three Domination points. Remove camera inertia and halve motor noise while retaining speed, acceleration and perception limits. Compare with the frozen parent under the same new controls.
+motor_inertia: 0.0
+motor_noise_scale: 0.5
+# Hardpoint, TDM, Elimination, Free-for-All, Domination. Per game.
+mode_weights: [0.25, 0.20, 0.15, 0.25, 0.15]
+budget: 60000000
+updates: 6144

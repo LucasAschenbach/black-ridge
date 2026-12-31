@@ -7,9 +7,9 @@ const seats = [1, 2, 3, 4, 5, 6, 7];
 const env = new Environment({ seats, human: 0 }, model);
 const inputs = [];
 for (let i = 0; i < 80; i++) {
-  inputs.push(
-    seats.map((id) => env.controllers.get(id).obs ?? { x: Array(48).fill(0) }),
-  );
+  // Benchmark seven live actors. A dead seat has no sensor or mode inputs.
+  const frame = seats.map((id) => env.controllers.get(id).obs);
+  if (frame.every(Boolean)) inputs.push(frame);
   env.step();
 }
 const nets = seats.map(() => policy(model, () => 0.42));

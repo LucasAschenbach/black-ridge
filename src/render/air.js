@@ -27,7 +27,9 @@ export const bilateralLight = `
    vec2 air=vec2(0.);
    for(int i=0;i<4;i++){
      vec2 o=vec2(i%2,i/2);
-     vec4 sampleAir=texture2D(airMap,(base+o+.5)/dims);
+     // Always read the four level-zero neighbours. Derivatives across
+     // a foreground edge must never choose a lower resolution here.
+     vec4 sampleAir=texelFetch(airMap,ivec2(clamp(base+o,vec2(0.),dims-1.)),0);
      vec2 kernel=1.-abs(t-o);
      air+=sampleAir.ra*(kernel.x*kernel.y);
      float delta=abs(sampleAir.g*48.-z);

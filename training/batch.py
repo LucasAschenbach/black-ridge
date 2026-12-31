@@ -12,13 +12,29 @@ WIDTH = 448
 
 class Batch:
     def __init__(
-        self, n, workers, extended=False, weapons=False, adaptive=False, robust=False
+        self,
+        n,
+        workers,
+        extended=False,
+        weapons=False,
+        adaptive=False,
+        robust=False,
+        strategic=False,
+        multimode=False,
     ):
         self.width = WIDTH + 8 * 80 if extended else WIDTH
         if weapons:
             self.width += 8 * (56 if adaptive else 16)
         if robust:
             self.width += 8 * 8
+        if strategic:
+            if not (extended and weapons and adaptive and not robust):
+                raise ValueError("Invalid strategic frame layout")
+            from strategic import MODE_WIDTH, TAIL
+
+            self.width = (
+                1088 + 8 * (TAIL + MODE_WIDTH * multimode) + 4
+            )  # auxiliary labels only
         if n % workers:
             raise ValueError("Arena count must be divisible by workers")
         self.size = n // workers

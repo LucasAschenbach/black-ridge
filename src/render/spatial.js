@@ -8,7 +8,7 @@ import { instanceLevels } from "./site-detail.js";
 export function renderView(renderer, world, camera, cull, pass = 0) {
   const target = renderer.getRenderTarget();
   try {
-    cull?.begin(camera, pass, detailHeight(renderer, target));
+    cull?.begin(camera, pass, detailHeight(renderer, target, camera));
     renderer.render(world, camera);
   } finally {
     cull?.end();

@@ -1,3 +1,4 @@
+import { rivalScore } from "../src/game/match.js";
 import { Environment } from "../training/environment.js";
 import { roster } from "../src/game/loadouts.js";
 import { buttons } from "../training/interface.js";
@@ -76,8 +77,9 @@ form.onformdata = ({ formData }) => {
 };
 function summarizeSeats() {
   const n = Number(fields.count.value),
-    allies = Math.max(0, n - 4),
-    opponents = Math.min(n, 4);
+    solo = fields.mode.value === "ffa",
+    allies = solo ? 0 : Math.max(0, n - 4),
+    opponents = solo ? n : Math.min(n, 4);
   fields.difficulty.disabled = n === 7;
   const seats =
     opponents +
@@ -87,7 +89,9 @@ function summarizeSeats() {
       : "");
   $("seatSummary").textContent =
     n === 7
-      ? "All 4 opponents and 3 teammates use this model."
+      ? solo
+        ? "All 7 opponents use this model."
+        : "All 4 opponents and 3 teammates use this model."
       : seats +
         (n === 1 ? " uses" : " use") +
         " this model. The remaining " +
@@ -116,7 +120,7 @@ $("launch").onclick = () => {
   summarizeSeats();
   setup.showModal();
 };
-fields.count.onchange = summarizeSeats;
+fields.mode.onchange = fields.count.onchange = summarizeSeats;
 $("cancelMatch").onclick = () => setup.close();
 form.onsubmit = () => setup.close();
 function config() {
@@ -149,6 +153,14 @@ function reset() {
   if (!index) return;
   pause();
   const c = config();
+  $("count").querySelector('[value="8"]').textContent =
+    c.mode === "ffa"
+      ? anchor === model
+        ? "8 players · mirror"
+        : "8 players · 4 per policy"
+      : anchor === model
+        ? "4v4 mirror"
+        : "4v4 vs. BC";
   if (!model) c.seats = [];
   env = new Environment(c, c.seats.length === 8 ? [model, anchor] : model);
   frames = [env.frameData()];
@@ -160,7 +172,7 @@ function reset() {
       .map(
         (a) =>
           new Option(
-            (a.team ? "Bravo " : "Alpha ") +
+            (c.mode === "ffa" ? "Player " : a.team ? "Bravo " : "Alpha ") +
               a.idx +
               " · " +
               (env.controllers.has(a.idx)
@@ -277,13 +289,25 @@ function render() {
     scene3D ??= spatial($("spatial"));
     scene3D(frame, seat, cam === "pov", layers.fog);
   }
+  const solo = g.mode === "ffa";
+  $("teamKey").hidden = solo;
+  $("rivalKey").textContent = solo ? "Rivals" : "Bravo";
+  $("score").classList.toggle("solo", solo);
   $("score").innerHTML =
     "<b>" +
-    Math.floor(g.scores[0]) +
+    Math.floor(g.scores[solo ? seat : 0]) +
     "</b> &nbsp; / &nbsp; <em>" +
-    Math.floor(g.scores[1]) +
+    (solo ? rivalScore(g, seat) : Math.floor(g.scores[1])) +
     "</em> &nbsp; " +
-    (g.finished ? "Final" : g.tdm ? "Team deathmatch" : "Hardpoint");
+    (g.finished
+      ? "Final"
+      : solo
+        ? "Free-for-All · selected / best rival"
+        : g.points
+          ? "Domination"
+          : g.tdm
+            ? "Team deathmatch"
+            : "Hardpoint");
   $("time").textContent = clock(frame.tick / 60);
   $("scrub").value = at;
   const takeover = $("takeover");
@@ -345,7 +369,9 @@ function render() {
     "</h2>" +
     row("Health", Math.round(a.hp) + " HP") +
     row("Kills / deaths", a.stats.kills + " / " + a.stats.deaths) +
-    row("On point", a.stats.held.toFixed(1) + " s") +
+    (solo || g.tdm
+      ? row("Damage", Math.round(a.stats.damage))
+      : row("On point", a.stats.held.toFixed(1) + " s")) +
     "<hr>" +
     (a.hp <= 0
       ? "Respawning…"
@@ -353,12 +379,40 @@ function render() {
         ? "<small>Observation · tick " +
           frame.tick +
           "</small>" +
-          row("Visible players", a.obs.visible.join(", ") || "None") +
+          (a.mechanics
+            ? row("Mechanics", a.mechanics.name) +
+              row(
+                "Vision / cues",
+                a.mechanics.vision + " / " + a.mechanics.cue + " ms",
+              ) +
+              row(
+                "Enemy radar",
+                a.obs.extra
+                  .slice(152, 160)
+                  .flatMap((v, i) =>
+                    v ? [i > 4 ? (i - 8) * 45 + "°" : i * 45 + "°"] : [],
+                  )
+                  .join(", ") || "None",
+              ) +
+              row("Nearby reload", a.obs.extra[181] ? "Audible" : "—")
+            : "") +
+          row(
+            a.mechanics ? "Delayed sight" : "Visible players",
+            a.obs.visible.join(", ") || "None",
+          ) +
           row(
             "Last sighting",
             x[31] ? ((1 - x[31]) * 4).toFixed(2) + " s ago" : "None",
           ) +
           row("Target range", x[25] ? (x[28] * 32).toFixed(1) + " m" : "—") +
+          (x.length === 54
+            ? row(
+                "Damage arrow",
+                x[50] || x[51]
+                  ? Math.round((Math.atan2(x[50], x[51]) * 180) / Math.PI) + "°"
+                  : "—",
+              ) + row("Hit marker", x[52] ? "On" : "Off")
+            : "") +
           "<hr><small>Previous action · likelihood</small>" +
           (probs
             ? buttons
@@ -608,8 +662,6 @@ async function navigate(name, id, force = false) {
       "",
       "#" + name + (run ? "/" + run.id : ""),
     );
-    $("count").querySelector('[value="8"]').textContent =
-      anchor === model ? "4v4 mirror" : "4v4 vs. BC";
     $("message").hidden = !!model;
     $("message").textContent = run
       ? "Awaiting policy export. Simulation uses scripted players."

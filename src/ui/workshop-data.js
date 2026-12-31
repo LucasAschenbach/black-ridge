@@ -1,4 +1,4 @@
-import { kits } from "../game/loadouts.js";
+import { aimFov, kits } from "../game/loadouts.js";
 import { zones, spawn } from "../game/match.js";
 import { makeField } from "../game/navigation.js";
 
@@ -12,10 +12,10 @@ export const weaponFields = {
   aimed: ["Aimed spread", 0, 20, 0.1, "%"],
   burst: ["Burst buildup", 0, 250, 5, "%"],
   kick: ["View kick", 0, 50, 0.5, ""],
-  fov: ["Aimed FOV", 10, 80, 1, "°"],
 };
 export const cameraFields = {
   fov: ["Vertical FOV", 45, 105, 1, "°"],
+  aimFov: ["Aimed FOV", 10, 80, 1, "°"],
   body: ["Body camera", 0, 100, 1, "%"],
   sway: ["Camera roll", 0, 200, 5, "%"],
   blur: ["Motion blur", 0, 100, 1, "%"],
@@ -27,7 +27,7 @@ export const mapFields = {
   heading: ["Start direction", -180, 180, 5, "°"],
   period: ["Zone rotation", 10, 120, 5, " s"],
 };
-const stock = kits.map(({ interval, damage, profile: p, fov }) => ({
+const stock = kits.map(({ interval, damage, profile: p }) => ({
   rpm: Math.round(60 / interval),
   damage,
   near: p.near,
@@ -37,13 +37,12 @@ const stock = kits.map(({ interval, damage, profile: p, fov }) => ({
   aimed: +(p.aimed * 100).toFixed(1),
   burst: 100,
   kick: p.kick * 1000,
-  fov,
 }));
 export function defaults({ fov = 66, body = 55, blur = 40 } = {}) {
   return {
     version: 1,
     weapons: structuredClone(stock),
-    camera: { fov, body, blur, sway: 100, ev: 0, grain: 100, fog: 100 },
+    camera: { fov, aimFov, body, blur, sway: 100, ev: 0, grain: 100, fog: 100 },
     map: {
       heading: 0,
       period: 60,
@@ -59,7 +58,6 @@ export function tunedKit(i, v) {
     ...k,
     damage: v.damage,
     interval: v.rpm === stock[i].rpm ? k.interval : 60 / v.rpm,
-    fov: v.fov,
     profile: {
       ...k.profile,
       base: k.profile,
@@ -174,7 +172,9 @@ export function validate(input, blocks, routes, foes) {
   return {
     version: 1,
     weapons,
-    camera: fields(input.camera, cameraFields),
+    // Older v1 drafts persisted the previous six weapon-specific zooms.
+    // Upgrade just those, keeping the rest of the user's tuning intact.
+    camera: fields({ aimFov, ...input.camera }, cameraFields),
     map,
   };
 }

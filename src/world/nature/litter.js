@@ -1,8 +1,11 @@
 import * as T from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { besideApronCover } from "../service-cover.js";
+import { gravelMaterial } from "../materials/ground-relief.js";
+import { settleGrit } from "../materials/floor-paint.js";
+import { wetness } from "../materials/wetness.js";
 
-export function litter(world) {
+export function litter(world, surface) {
   let seed = 803177;
   const random = () =>
     (seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) / 4294967296;
@@ -17,6 +20,17 @@ export function litter(world) {
     Math.abs(x + 13) < 6 && Math.abs(z - 3) < 6.5 ? 0.0355 : 0;
   const shadow = (x, y, z, w, d, a) =>
     contacts.push([x, y + 0.001, z, w, 0.01, d, a, 0xffffff]);
+  function scatter(x, z, w, h, d, angle) {
+    const tint = pick([
+      0x504b44, 0x756e62, 0x454240, 0x5b5144, 0x756d61, 0x724d37, 0x7b7569,
+      0x46443e,
+    ]);
+    const [px, pz] = besideApronCover(x, z, Math.hypot(w, d) * 0.54);
+    const y = floor(px, pz);
+    const damp = 1 - 0.38 * wetness(px, pz);
+    stones.push([px, y + h * 0.22, pz, w, h, d, angle, color.set(tint).multiplyScalar(damp).getHex()]);
+    if (w > 0.028) shadow(px, y, pz, w * 1.72, d * 1.78, angle);
+  }
 
   // Dented drink tins rolled onto their sides. The profile includes a
   // recessed lid, rolled seams, printed band and bare aluminium shoulders.
@@ -146,16 +160,20 @@ export function litter(world) {
       const w = 0.008 + 0.157 * random() ** 4 * (1.05 - 0.53 * r);
       const h = w * (0.12 + random() * 0.39),
         d = w * (0.35 + random() * 0.65);
-      const tint = pick([
-        0x504b44, 0x8d8372, 0x353331, 0x5b5144, 0x9d9079, 0x70442b, 0xbdb9a6,
-        0x2d2b28,
-      ]);
-      const [px, pz] = besideApronCover(x, z, Math.hypot(w, d) * 0.54);
-      stones.push([px, y + h * 0.22, pz, w, h, d, t, tint]);
-      if (w > 0.028) shadow(px, y, pz, w * 1.83, d * 1.88, t);
+      scatter(x, z, w, h, d, t);
     }
   }
 
+  // Isolated chips in the traffic lanes use the same material, contact
+  // and distance culling as the clusters at the edges of the yard.
+  for (let i = 0; i < 600; i++) {
+    const x = random() * 40 - 20, z = random() * 45 - 22;
+    if (Math.abs(x) < 3 && random() < 0.8) continue;
+    const w = 0.014 + random() ** 2 * 0.078;
+    scatter(x, z, w, w * (0.13 + random() * 0.22), w * (0.4 + random() * 0.53), turn());
+  }
+
+  settleGrit(stones);
   function add(mesh, name) {
     mesh.name = name;
     mesh.receiveShadow = true;
@@ -198,9 +216,18 @@ export function litter(world) {
     p.setXYZ(i, p.getX(i) * s, p.getY(i) * s, p.getZ(i) * s);
   }
   chip.computeVertexNormals();
+  // Keep the fractured planes but soften the worn edges. Blend only the
+  // close mesh. The distant instances already occupy just a few pixels.
+  const n = chip.attributes.normal;
+  const radial = new T.Vector3(), face = new T.Vector3();
+  for (let i = 0; i < p.count; i++) {
+    radial.fromBufferAttribute(p, i).normalize();
+    face.fromBufferAttribute(n, i).lerp(radial, 0.39).normalize();
+    n.setXYZ(i, face.x, face.y, face.z);
+  }
   instances(
     chip,
-    new T.MeshStandardMaterial({ roughness: 0.9, flatShading: true }),
+    gravelMaterial(surface),
     stones,
     "Broken screed",
   );

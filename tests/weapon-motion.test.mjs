@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { kits } from "../src/game/loadouts.js";
 import { Object3D, Vector3, Mesh, PerspectiveCamera } from "three";
-import { fieldAngle, marksmanScope } from "../src/weapons/eyepiece.js";
+import { fieldAngle, magnifiedScope } from "../src/weapons/eyepiece.js";
 import { shotReflections } from "../src/audio/weapon-audio.js";
 import {
   reloadDuration,
@@ -28,10 +28,29 @@ import {
   sightInertia,
   sightTravel,
   caseFlight,
+  hipAim,
+  worldScale,
 } from "../src/weapons/weapon-motion.js";
 
 const [rifle, smg, scout, pump, pistol] = kits;
 const rest = [0, 0, 0, 0, 0, 0];
+
+test("hip fire converges with the camera even with a canted, offset stock", () => {
+  const mount = new Object3D();
+  for (const { art } of kits) {
+    const distance = 9 / worldScale[art];
+    for (const roll of [-0.16, 0, 0.21]) {
+      mount.position.set(0.31 + roll, -0.37 + roll, -0.6);
+      mount.rotation.set(0, 0, roll, "YXZ");
+      hipAim(mount.rotation, mount.position, -0.007, 0.12, distance);
+      const target = mount.worldToLocal(new Vector3(0, 0, -distance));
+      assert.ok(Math.abs(target.x + 0.007) < 1e-8, art);
+      assert.ok(Math.abs(target.y - 0.12) < 1e-8, art);
+      assert.ok(target.z < 0, art);
+      assert.equal(mount.rotation.z, roll);
+    }
+  }
+});
 
 test("shotgun reload duration scales with inserted shells while other guns stay fixed", () => {
   assert.equal(reloadDuration(pump, 0), 0);
@@ -525,12 +544,52 @@ test("a lowering scope still crosses the partial blackout at 30 Hz", () => {
         path.push(next);
         x = next;
       }
-      if (k.scoped) assert.ok(path.some((v) => v > 0.47 && v < 0.713));
+      if (k.scoped) assert.ok(path.some((v) => v > 0.47 && v < 0.63));
       assert.ok(x < 0.001);
       for (let j = 1; j <= hz / 2; j++)
         x = sightTravel(x, 1 - Math.exp((-k.profile.focus * j) / hz), dt, k);
       assert.ok(x > 0.99);
     }
+  }
+});
+
+test("the eye settles into each magnified optic without moving the zero or exposing hidden labels", () => {
+  const camera = new PerspectiveCamera(52, 16 / 9, 0.025, 250);
+  const view = new PerspectiveCamera(60, camera.aspect, 0.01, 5);
+  for (const [prism, power] of [[false, 2], [false, 3], [false, 4.5], [true, 2]]) {
+    const glass = new Mesh();
+    glass.position.z = prism ? -0.31 : -0.133;
+    const scope = magnifiedScope(glass, prism);
+    const shader = { uniforms: {}, fragmentShader: "#include <opaque_fragment>" };
+    glass.material.onBeforeCompile(shader);
+    const pupil = shader.uniforms.exitPupil.value;
+    const visible = (x, y) => {
+      const unit = 2 * scope.bell.z / power;
+      const point = new Vector3(x * unit / camera.aspect, y * unit, 0.5);
+      return scope.projectMarker(point.unproject(camera), camera);
+    };
+    scope.prepare(camera, view, 0.63, power);
+    const initial = pupil.clone();
+    assert(initial.x < 0 && initial.y > 0);
+    assert.equal(scope.bell.w, 1);
+    assert(!visible(-0.45, 0.3));
+    assert(visible(0.45, -0.3));
+    for (const progress of [0.7, 0.78, 0.84, 0.9, 0.96]) {
+      const previous = pupil.length();
+      scope.prepare(camera, view, progress, power);
+      assert(pupil.length() < previous);
+      assert.equal(scope.aim.x, 0.5);
+      assert.equal(scope.aim.y, 0.5);
+    }
+    assert.equal(pupil.length(), 0);
+    assert(visible(-0.45, 0.3));
+    // Reversing a partial raise retraces the same optical path. Real
+    // movement must still vignette the image after acquisition.
+    scope.prepare(camera, view, 0.63, power);
+    assert(pupil.equals(initial));
+    glass.position.x = -0.08 * glass.position.z;
+    scope.prepare(camera, view, 1, power);
+    assert(pupil.x < -0.4 && Math.abs(pupil.y) < 1e-8);
   }
 });
 
@@ -559,22 +618,48 @@ test("a cropped field keeps the central angular scale for every magnification", 
   }
 });
 
+test("converters magnify relative to the selected world FOV, including custom Range cameras", () => {
+  const glass = new Mesh();
+  glass.position.z = -0.133;
+  const lens = magnifiedScope(glass);
+  for (const aspect of [4 / 3, 2, 21 / 9]) {
+    const view = new PerspectiveCamera(60, aspect, 0.01, 5);
+    for (const fov of [36, 52, 70]) {
+      const camera = new PerspectiveCamera(fov, aspect, 0.025, 250);
+      const anchor = new Vector3(0.01, -0.013, 0.5).unproject(camera);
+      for (const power of [2, 3, 4.5]) {
+        lens.prepare(camera, view, 1, power, fov);
+        const target = anchor.clone();
+        assert.ok(lens.projectMarker(target, camera));
+        assert.ok(Math.abs(target.x - 0.01 * power) < 1e-10);
+        assert.ok(Math.abs(target.y + 0.013 * power) < 1e-10);
+        assert.equal(camera.fov, fov);
+        const outside = new Vector3(0.63, 0, 0.5).unproject(camera);
+        assert.ok(lens.projectMarker(outside, camera));
+        assert.ok(Math.abs(outside.x - 0.63) < 1e-10);
+      }
+    }
+  }
+});
+
 test("the ocular preserves the gameplay camera and chooses the visible image for ally labels", () => {
   const glass = new Mesh();
-  const scope = marksmanScope(glass);
+  const scope = magnifiedScope(glass);
   glass.position.z = -0.133;
   for (const aspect of [1, 16 / 9, 21 / 9]) {
-    const camera = new PerspectiveCamera(20, aspect, 0.025, 250);
+    const camera = new PerspectiveCamera(52, aspect, 0.025, 250);
     const view = new PerspectiveCamera(60, aspect, 0.01, 5);
     camera.position.set(1, 2, 20);
     camera.rotation.set(-0.2, 0.3, 0.11, "YXZ");
     camera.updateMatrixWorld();
     const matrix = camera.projectionMatrix.clone();
     const ray = (x) => new Vector3(x, 0, -10).applyMatrix4(camera.matrixWorld);
-    assert.equal(scope.prepare(camera, view, 0, 20), camera);
+    scope.prepare(camera, view, 0, 3);
     assert.equal(scope.bell.w, 0);
-    const wide = scope.prepare(camera, view, 1, 20);
-    assert.equal(wide.fov, 54);
+    scope.prepare(camera, view, 1, 3);
+    const magnified = camera.clone();
+    magnified.fov = fieldAngle(52, 1 / 3);
+    magnified.updateProjectionMatrix();
     assert.ok(camera.projectionMatrix.equals(matrix));
     assert.ok(Math.abs(scope.bell.z - 0.29) < 0.003);
     for (const [x, visible, lens] of [
@@ -584,29 +669,29 @@ test("the ocular preserves the gameplay camera and chooses the visible image for
       [4.1, true, false],
     ]) {
       const point = ray(x);
-      assert.equal(scope.projectMarker(point, wide), visible);
+      assert.equal(scope.projectMarker(point, camera), visible);
       if (visible)
         assert.ok(
-          point.distanceTo(ray(x).project(lens ? camera : wide)) < 1e-10,
+          point.distanceTo(ray(x).project(lens ? magnified : camera)) < 1e-10,
         );
     }
     // The main camera is already backing out when lowering the stock.
     // The same subject must keep its size until the tube occludes it.
-    const expected = ray(0.4).project(camera);
-    camera.fov = 43;
+    const expected = ray(0.4).project(magnified);
+    camera.fov = 63;
     camera.updateProjectionMatrix();
-    const lowering = scope.prepare(camera, view, 0.55, 20, 0.74);
+    scope.prepare(camera, view, 0.74, 3);
     const subject = ray(0.4);
-    assert.ok(scope.projectMarker(subject, lowering));
+    assert.ok(scope.projectMarker(subject, camera));
     assert.ok(subject.distanceTo(expected) < 1e-10);
-    camera.fov = 20;
+    camera.fov = 52;
     camera.updateProjectionMatrix();
     glass.position.x = 0.0075;
-    scope.prepare(camera, view, 1, 20);
+    scope.prepare(camera, view, 1, 3);
     const center = ray(0);
-    assert.equal(scope.projectMarker(center, wide), true);
+    assert.equal(scope.projectMarker(center, camera), true);
     assert.ok(Math.abs(center.x - 2 * scope.aim.x + 1) < 1e-12);
-    assert.ok(scope.bell.x > scope.aim.x && scope.aim.x > 0.5);
+    assert.ok(scope.bell.x > scope.aim.x && scope.aim.x === 0.5);
     glass.position.x = 0;
   }
 });

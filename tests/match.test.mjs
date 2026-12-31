@@ -8,6 +8,7 @@ import {
   hardpoint,
   domination,
   teamDeathmatch,
+  freeForAll,
   clearPath,
   orders,
   resetBot,
@@ -149,6 +150,96 @@ test("standings count effective damage, assists, streaks and reset on replay", (
   resetStats(actors, "Flux");
   assert.equal(player.stats.damage, 0);
   assert.equal(bot.stats.deaths, 0);
+});
+
+test("live standings and the report share placements and handle rank rollover", () => {
+  const game = teamDeathmatch();
+  game.scores = [7, 3];
+  const actors = [-1, 0, 1].map((idx) => ({ idx, team: +(idx === 1) }));
+  resetStats(actors, 'A&B"<1>');
+  const [player, ally, rival] = actors;
+  Object.assign(player.stats, { kills: 2, deaths: 1, points: 250 });
+  ally.stats.kills = 5;
+  rival.stats.kills = 3;
+  const live = standings(actors, game, 72, 10, 3, 1, false, {
+    difficulty: "Veteran",
+  });
+  const report = standings(actors, game, 72, 10, 3, 1, true, {
+    difficulty: "Veteran",
+    progress: { xp: 2120, earned: 250, personalBest: true },
+  });
+  for (const html of [live, report]) {
+    assert.equal(html.match(/<table /g).length, 2);
+    assert.equal(html.match(/class="mvp"/g).length, 1);
+    assert.ok(html.indexOf("Kestrel") < html.indexOf('class="mvp"'));
+    assert.ok(html.indexOf('class="mvp"') < html.indexOf("A&amp;B"));
+    assert.match(html, /statrow self">\s*<td>2<\/td>/);
+    assert.match(html, /A&amp;B&quot;&lt;1&gt;/);
+    assert.match(html, /01:12/);
+    assert.match(html, /30%.*3\/10 hits/);
+    assert.match(html, /<span>7<\/span>\s*<i>\/<\/i>\s*<span>3<\/span>/);
+    assert.match(html, /Sector 07<\/span>\s*<span>Veteran/);
+    assert.match(html, /Allies \(7\)/);
+    assert.match(html, /Opposition \(3\)/);
+  }
+  assert.deepEqual(actors, [player, ally, rival]);
+  assert.doesNotMatch(live, /<progress|Personal best|XP/);
+  assert.match(live, /<span>Best streak<\/span>/);
+  assert.doesNotMatch(report, /<span>Best streak<\/span>/);
+  assert.match(report, /Rank 2/);
+  assert.match(report, /value="120" max="2000"/);
+  assert.match(report, /Personal best/);
+  assert.match(report, /<strong>\+250 XP<\/strong>/);
+});
+
+test("workshop reports escape the custom map name and omit rank progress", () => {
+  const actors = [{ idx: -1, team: 0 }, { idx: 0, team: 1 }];
+  resetStats(actors, "Falcon");
+  const report = standings(actors, null, 42, 0, 0, 0, true, {
+    map: "Dock <4> & Yard",
+    difficulty: "Regular",
+  });
+  assert.match(report, /Dock &lt;4&gt; &amp; Yard/);
+  assert.match(report, /Playtest · No XP or records/);
+  assert.doesNotMatch(report, /Sector 07|<progress|Personal best/);
+});
+
+test("FFA, objectives and range report their own scores without spurious awards", () => {
+  const actors = [-1, 0, 1].map((idx) => ({ idx, team: idx + 1, hp: 100 }));
+  resetStats(actors, "Rook");
+  const game = freeForAll();
+  const empty = standings(actors, game, 0, 0, 0, 0, false);
+  assert.doesNotMatch(empty, /MVP|NaN|Infinity/);
+  game.scores = [4, 6, 2];
+  actors.forEach((a, i) => {
+    a.stats.kills = game.scores[i];
+  });
+  actors[0].stats.points = 750;
+  const ffa = standings(actors, game, 15, 6, 4, 0, true);
+  assert.equal(ffa.match(/<table /g).length, 1);
+  assert.match(ffa, /4<small>You/);
+  assert.match(ffa, /6<small>Best rival/);
+  assert.ok(ffa.indexOf("Kestrel") < ffa.indexOf("Rook"));
+  assert.doesNotMatch(ffa, /<progress/);
+  actors[2].team = 1;
+  actors[2].hp = 0;
+  actors[1].stats.held = 64.9;
+  const hp = standings(actors, hardpoint(), 70, 6, 4, 0, false);
+  assert.match(hp, /<td>01:04<\/td>/);
+  assert.match(hp, /<span>Time held<\/span>/);
+  const range = standings(actors, null, 70, 6, 4, 0, false, {
+    range: true,
+    map: "Dock <4>",
+    difficulty: "Regular",
+  });
+  assert.match(range, /<b>Range<\/b>\s*<span>Dock &lt;4&gt;<\/span>/);
+  assert.match(range, /1<small>Targets/);
+  assert.match(range, /Targets \(1\)/);
+  assert.doesNotMatch(range, /MVP|Time held|Regular|Sector 07/);
+  const solo = standings(actors, null, 70, 6, 4, 0, false);
+  assert.match(solo, /4<small>Kills<\/small><\/span>\s*<i>\/<\/i>/);
+  assert.match(solo, /2<small>Enemies/);
+  assert.match(solo, /Opposition \(2\)/);
 });
 
 test("respawns preserve personality while clearing old observations", () => {

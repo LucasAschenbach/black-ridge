@@ -1,4 +1,5 @@
 // Laboratory-only rule and equipment variation. No roster or global profile mutation.
+import { rivalScore } from "../src/game/match.js";
 import { roster } from "../src/game/loadouts.js";
 import { profiles } from "../src/game/combat.js";
 
@@ -91,7 +92,7 @@ function describe(k) {
 }
 export function context(pl, g, team, rules, state) {
   const [a, b] = pl.kits;
-  const zone = !g.tdm;
+  const zone = !g.tdm && g.mode !== "ffa";
   return [
     a.pace,
     a.hp / 100,
@@ -104,9 +105,9 @@ export function context(pl, g, team, rules, state) {
     zone ? (rules?.kill ?? 0) / 4 : 0.25,
     zone ? (rules?.inside ?? 0) / 4 : 0,
     zone ? g.radius / 5 : 0,
-    zone ? Math.min(2, (rules?.period ?? 60) / 60) : 0,
+    zone && !g.points ? Math.min(2, (rules?.period ?? 60) / 60) : 0,
     g.limit / 150,
     g.scores[team] / g.limit,
-    g.scores[1 - team] / g.limit,
+    (g.mode === "ffa" ? rivalScore(g, team) : g.scores[1 - team]) / g.limit,
   ];
 }

@@ -1,13 +1,16 @@
 /* Deployment screens. Scale both side columns with the stage; leave the
    match menu, scoreboard and in-game HUD on their own layout. */
+#hud #start {
+  --lobby-unit: clamp(.79px, min(.13228vh, .083vw), 1.48px);
+  --type: "Ridge Standings", Ridge, sans-serif;
+}
 #hud #start.lobby {
-  --u: clamp(.79px, min(.13228vh, .083vw), 1.48px);
+  --u: var(--lobby-unit);
   --column: min(36vw, calc(338 * var(--u)));
   --header: calc(60 * var(--u));
   --footer: calc(43 * var(--u));
   --row: max(28px, calc(32 * var(--u)));
   --action-gap: calc(30 * var(--u));
-  --type: "Ridge Standings", Ridge, sans-serif;
   --accent: #ff8400;
   --line: #a7bbc344;
   --vector: "Black Ridge Vector", Ridge, sans-serif;
@@ -37,11 +40,11 @@
   z-index:3;
 }
 #hud #start.lobby header { height:var(--header); }
-#hud #start.lobby .brand {
+#hud #start:is(.lobby, .completed) .brand {
   gap:calc(9 * var(--u));
   font-size:calc(14 * var(--u));
 }
-#hud #start.lobby .brand i { width:calc(31 * var(--u)); }
+#hud #start:is(.lobby, .completed) .brand i { width:calc(31 * var(--u)); }
 #hud #start.lobby #matchTabs button {
   font:500 max(13px,calc(14 * var(--u))) Ridge;
   letter-spacing:.06em;
@@ -50,22 +53,24 @@
 #hud #start.lobby #matchTabs button[aria-pressed=true] {
   background:linear-gradient(transparent 8%, #ff8a101c 65%, #fa821c42);
 }
-#hud #start.lobby :is(#options,#musicSwitch,#localRange) {
+#hud #start:not(.lobby) header { --u:var(--lobby-unit); }
+#hud #start :is(#options,#musicSwitch,#localRange) {
   height:calc(31 * var(--u));
   font:500 max(12px,calc(14 * var(--u))) Ridge;
   letter-spacing:.05em;
   padding:0 calc(10 * var(--u));
   background:#151c21a8;
-  border:1px solid var(--line);
+  border:1px solid #a7bbc344;
   gap:7px;
+  white-space:nowrap;
 }
-#hud #start.lobby #options svg { width:1.15em; opacity:.72; }
+#hud #start :is(#options,#localRange) { color:#ffb77f; }
+#hud #start #options b { color:inherit; font:inherit; }
+#hud #start #options svg { width:clamp(16px, calc(16 * var(--u)), 21px); height:auto; }
 #hud #start.lobby #musicSwitch { width:calc(32 * var(--u)); gap:2px; padding:0; }
-#hud #start.lobby :is(#options,#musicSwitch,#localRange):hover { background:#39434baa; border-color:#fafafa88; }
-#hud #start.lobby #options::after { content:"Esc"; }
+#hud #start :is(#options,#musicSwitch,#localRange):hover { background:#39434baa; border-color:#fafafa88; }
 #hud #start.lobby :is(.lobbyKeys,.weaponName) kbd,
-#hud #start.lobby #localRange kbd,
-#hud #start.lobby #options::after {
+#hud #start :is(#options,#localRange) kbd {
   display:inline-flex;
   justify-content:center;
   align-items:center;
@@ -82,16 +87,16 @@
   background:#050b10b3;
   vertical-align:middle;
 }
-#hud #start.lobby #options::after,
-#hud #start.lobby #localRange kbd { margin:0 -4px 0 0; }
-#hud #start.lobby #localRange { display:flex; align-items:center; }
+#hud #start :is(#options,#localRange) kbd { margin:0 -4px 0 0; }
+#start #localRange { display:flex; align-items:center; }
 #start:not(.lobby) :is(.lobbyKeys, #playTogether),
 #start.lobby .keys,
 #start.lobby .lobbyKeys .roomHint,
 #start.multi .lobbyKeys .deployHint,
 #start.lobby:has(#privateLobby[hidden]) #playTogether,
 #start.lobby:has(#entry:not([hidden])).multi .chooseHint,
-html.padNav #hud #start.lobby #options::after { display:none; }
+#hud #start:not(.lobby,.completed) #options kbd,
+html.padNav #hud #start :is(#options,#localRange) kbd { display:none; }
 #hud #start.lobby footer { min-height:var(--footer); }
 #start.lobby .lobbyKeys {
   display:flex;
@@ -693,10 +698,10 @@ html.padNav #hud #start.lobby .weaponName kbd { display:none; }
   #hud #start.lobby, #hud #start.lobby.multi:has(#roomPanel:not([hidden])) { background:linear-gradient(90deg,#03090cf9,#03090c91); }
   #hud #start.lobby header { gap:5px; }
   #hud #start.lobby #matchTabs button { padding:0 6px; font-size:12px; }
-  #hud #start.lobby .brand { font-size:0; gap:0; }
-  #hud #start.lobby #options { font-size:0; gap:0; padding:0 6px; }
-  #hud #start.lobby #options svg { width:17px; }
-  #hud #start.lobby #options::after { display:none; }
+  #hud #start:is(.lobby, .completed) .brand { font-size:0; gap:0; }
+  #hud #start:is(.lobby, .completed) #options { font-size:0; gap:0; padding:0 6px; }
+  #hud #start:is(.lobby, .completed) #options svg { width:17px; }
+  #hud #start #options kbd { display:none; }
   #hud #start.lobby #party #teams { position:static; width:100%; transform:none; margin:18px 0 0; }
   #hud #start.lobby #party #teams .squads { grid-template-columns:1fr; }
   #hud #start.lobby #heroName { position:static; width:var(--column); font-size:13px; margin:18px auto 0; display:block; }

@@ -39,6 +39,22 @@ export const equipmentLight = {
   shelter: { value: 0 },
   skyWarmth: { value: 0 },
 };
+
+// First-person glass is drawn in a camera-relative scene. Return the
+// reflected ray to the map's axes before sampling the same baked radiance
+// on both sides of a doorway. The hall cubes have twice the yard resolution.
+export const opticReflection = `
+  uniform samplerCube dockProbe, powerProbe;
+  uniform mat3 eyeRotation;
+  uniform float shelter;
+  vec3 reflectedMap(vec3 incident, vec3 surfaceNormal, float mip) {
+    vec3 dir = eyeRotation * reflect(incident, surfaceNormal);
+    vec3 yard = textureLod(dockProbe, dir, mip).rgb;
+    if (shelter <= .001) return yard;
+    return mix(yard, textureLod(powerProbe, dir, mip + .13).rgb, shelter);
+  }
+`;
+
 export async function loadHall() {
   const transfer = loadWorklights(charts);
   const files = await Promise.all(
@@ -125,13 +141,10 @@ export function hallUniforms(shader) {
     trackPower: circuit,
   });
 }
-export const hallFunctions = `
+// The yard camera and the first-person camera share the same six-lobe
+// diffuse field, including the offset between Freight and Turbine.
+export const hallField = `
 uniform highp sampler3D hallGrid;
-uniform sampler2D hallChart;
-uniform samplerCube hallCube,freightCube;
-uniform bool hallReady;
-${transferFunctions}
-${hallTransmission}
 float hallBlend(vec3 p,vec3 halfSpan){
  vec3 d=abs(p-vec3(13.,halfSpan.y-.8,-7.))-halfSpan;
  return 1.-smoothstep(-.72,.84,max(max(d.x,d.z),d.y));
@@ -148,6 +161,14 @@ vec3 hallIrradiance(vec3 p,vec3 n,float bank){
  vec3 w=n*n;
  return w.x*lobe(q,sides.x)+w.y*lobe(q,2.+sides.y)+w.z*lobe(q,4.+sides.z);
 }
+`;
+export const hallFunctions = `
+uniform sampler2D hallChart;
+uniform samplerCube hallCube,freightCube;
+uniform bool hallReady;
+${transferFunctions}
+${hallTransmission}
+${hallField}
 vec3 hallReflection(vec3 p,vec3 v,vec3 n,float rough,bool west){
  vec3 r=reflect(-v,n);
  vec3 center=west?vec3(13.69,2.14,-6.46):vec3(13.,2.1,-7.);
@@ -301,6 +322,9 @@ export function lightWeapon(hands, camera, lightGrid) {
       0.8,
     );
   const [sun, fill] = hands.children;
+  // The weapon scene is camera-relative. The sky hemisphere stays above
+  // the yard, including when aiming up, sliding or leaning into a turn.
+  fill.position.set(0, 1, 0).transformDirection(camera.matrixWorldInverse);
   const visibility = yardLight(lightGrid.image.data, pos);
   const cover = cloudCover(pos);
   equipmentLight.eyeRotation.value.setFromMatrix4(camera.matrixWorld);
@@ -310,7 +334,8 @@ export function lightWeapon(hands, camera, lightGrid) {
     : roomProbes.turbine.value;
   equipmentLight.skyWarmth.value =
     (1 - strength) * (1 - cover) * (0.43 + 0.57 * visibility);
-  sun.intensity = 0.12 + 4.35 * visibility * (1 - 0.89 * cover);
+  const solar = 4.35 * (1 - 0.89 * cover);
+  sun.intensity = 0.12 + solar * visibility;
   fill.color.setHex(0x7d8c99).add(sample.copy(exterior).multiplyScalar(0.82));
   fill.groundColor
     .setHex(0x584e42)
@@ -318,7 +343,7 @@ export function lightWeapon(hands, camera, lightGrid) {
   fill.color.multiplyScalar(1 - 0.17 * cover);
   fill.groundColor.multiplyScalar(1 - 0.29 * cover);
   hands.environmentIntensity = 0.195 + 0.33 * Math.min(1, exterior.g);
-  if (!strength) return;
+  if (!strength) return solar;
   const x = (dx + 8) * 2.5 - 0.5,
     y = T.MathUtils.clamp(pos.y * 2.5 - 0.5, 0, 26.999),
     z = (dz + 8) * 2.5 - 0.5;
@@ -355,4 +380,6 @@ export function lightWeapon(hands, camera, lightGrid) {
     0.13 + 0.38 * up.g,
     strength,
   );
+  // The north glazing transmits part of the unoccluded daylight.
+  return T.MathUtils.lerp(solar, 3.25, strength);
 }

@@ -1,5 +1,5 @@
-// Interlocking cast blocks, 3.2 m square repeat. Encode two slope channels
-// and recess / stone value, leaving alpha for the turbine slab's roughness.
+// Interlocking cast blocks, 3.2 m square repeat. RG are the slopes of
+// the height in B. Alpha holds the turbine slab's roughness.
 // The renderer can keep using a single sampler for these two ground types.
 import { execFileSync } from "node:child_process";
 
@@ -31,8 +31,7 @@ function noise(x, y, freq) {
     s * ((1 - t) * at(i, j + 1) + t * at(i + 1, j + 1))
   );
 }
-const height = new Float32Array(n * n),
-  tone = new Float32Array(n * n);
+const height = new Float32Array(n * n);
 const wear = new Float32Array(n * n);
 for (let k = 0; k < 16600; k++) {
   const cx = random() * n,
@@ -48,7 +47,7 @@ for (let k = 0; k < 16600; k++) {
 const variations = Array.from({ length: cellsX * cellsY }, () => ({
   tiltX: 0.41 * (random() - 0.5),
   tiltY: 0.28 * (random() - 0.5),
-  light: 0.243 * (random() - 0.5),
+  level: 0.18 * (random() - 0.5),
   groove: 0.79 + random() * 0.91,
   fracture: random() < 0.16,
   offset: random() - 0.5,
@@ -97,21 +96,12 @@ for (let y = 0; y < n; y++)
       : 0;
     height[k] =
       lip *
-      (2.03 +
+      (2.03 + b.level +
         b.tiltX * u +
         b.tiltY * v -
         pit * 0.64 +
         coarse * 0.083 -
         groove * 0.84);
-    tone[k] =
-      0.086 +
-      lip *
-        (0.598 +
-          b.light +
-          0.054 * coarse +
-          0.069 * (1 - lip) -
-          0.106 * pit -
-          groove * 0.34);
   }
 const rough = execFileSync(
   "magick",
@@ -136,7 +126,7 @@ for (let y = 0; y < n; y++)
     const s = 117 / Math.hypot(a, b, 1.77);
     pixels[4 * k] = Math.round((128 + s * a) / 4) * 4;
     pixels[4 * k + 1] = Math.round((128 + s * b) / 4) * 4;
-    pixels[4 * k + 2] = Math.round(63 * sat(tone[k])) * 4;
+    pixels[4 * k + 2] = Math.round(63 * sat(height[k] / 2.5)) * 4;
     // No fully transparent texels. The browser must retain the RGB here.
     pixels[4 * k + 3] = Math.max(
       4,

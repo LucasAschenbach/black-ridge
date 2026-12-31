@@ -7,26 +7,26 @@ export function sightProbe() {
   const volts = new Uint8Array(4 * 7 * 7);
   const point = new T.Vector3();
   // Front blade and rear notch/peep in receiver space, measured on the
-  // original GLBs. The handgun posts sit below the white HUD cue.
+  // original GLBs. Compare the physical tips to the shot ray in the viewport.
   const posts = {
     scarl: [
-      [0.2651, -0.51],
+      [0.26507, -0.49916],
       [0.2652, 0.227],
     ],
     mp5a5: [
-      [0.2491, -0.585],
-      [0.246, 0.101],
+      [0.24907, -0.582],
+      [0.24907, 0.101],
     ],
     shotgun: [
-      [0.21, -0.842],
-      [0.214, 0.343],
+      [0.21338, -0.82504],
+      [0.21352, 0.355],
     ],
     kestrel: [
       [0.13794, -0.169],
       [0.14123, 0.141],
     ],
     onyx: [
-      [0.13072, -0.198],
+      [0.13072, -0.19538],
       [0.13569, 0.13],
     ],
   };
@@ -45,17 +45,7 @@ export function sightProbe() {
       stations = posts[k.art].map(([y, z]) => {
         const local = new T.Vector3(0, y, z);
         if (k.sidearm) local.sub(rest.position);
-        // Project the unmodified factory sight picture through the view
-        // camera, independently of the current motion and slide travel.
-        const offset =
-          k.art === "scarl"
-            ? (y - 0.2656) / (0.487 - z)
-            : k.art === "mp5a5"
-              ? (y - 0.25) / (0.469 - z)
-              : k.sidearm
-                ? (y - 0.16) / (0.647 - z)
-                : (0.78 * y - 0.171) / (0.903 - 0.78 * z);
-        return { part, local, offset };
+        return { part, local };
       });
     }
     motion.reset(0, 19);
@@ -96,28 +86,43 @@ export function sightProbe() {
       return red;
     };
     const red = sample(w * (scope?.aim.x ?? 0.5), h * (scope?.aim.y ?? 0.5));
-    // Distances from the authored zero in fractions of viewport height.
-    const delta = (offset = 0) => {
+    // Fractions of viewport height, with no per-weapon screen offset.
+    const delta = () => {
       point.project(view);
-      return (
-        Math.hypot(
-          point.x * view.aspect,
-          point.y - offset * view.projectionMatrix.elements[5],
-        ) * 0.5
-      );
+      return Math.hypot(point.x * view.aspect, point.y) * 0.5;
     };
     const center = (mesh) => {
       mesh.geometry.computeBoundingBox();
       mesh.geometry.boundingBox.getCenter(point).applyMatrix4(mesh.matrixWorld);
       return delta();
     };
-    const [front, rear] = (stations ?? []).map(({ part, local, offset }) => {
+    const [front, rear] = (stations ?? []).map(({ part, local }) => {
       point.copy(local).applyMatrix4(part.matrixWorld);
-      return delta(offset);
+      return delta();
     });
-    let combiner, ring;
+    let combiner, ring, aspect, mount;
     hands.traverseVisible((o) => {
+      if (o.name === "Ocular lens") {
+        // Project perpendicular chords into actual pixels, including the
+        // receiver scale. A circular mesh can still be oval on screen.
+        const edge = (x, y) =>
+          new T.Vector3(x, y, 0)
+            .applyMatrix4(o.matrixWorld)
+            .project(view)
+            .multiply(new T.Vector3(w, h, 0));
+        aspect =
+          edge(0.03, 0).distanceTo(edge(-0.03, 0)) /
+          edge(0, 0.03).distanceTo(edge(0, -0.03));
+      }
       if (o.name === "HoloOptic") {
+        // The contact face on the authored clamp is below the window.
+        // The outer lip extends farther down over the sides of the rail.
+        const rail = o.parent;
+        mount = {
+          y: rail.position.y - 0.07745 * o.scale.y,
+          min: rail.position.z - 0.08317 * o.scale.z,
+          max: rail.position.z + 0.08256 * o.scale.z,
+        };
         // Sample midway between ticks. A plain red dot can't pass.
         const d =
           (0.01897 * h * view.projectionMatrix.elements[5]) / Math.sqrt(8);
@@ -134,7 +139,11 @@ export function sightProbe() {
       rear,
       combiner,
       ring,
-      cue: !$("focusDot").hidden,
+      aspect,
+      mount,
+      cue: !!document.querySelector("#focusDot:not([hidden])"),
+      fov: camera.fov,
+      charge: !$("scope").hidden,
       red,
       bell: scope?.bell.toArray(),
       ammo,
@@ -165,7 +174,19 @@ export async function sightStudy(page, save) {
       // Changing station teleports the test camera. Seed its previous
       // transform before measuring the stationary view.
       const still = await see("rest", 3);
-      assert.equal(still.cue, !part && kit >= 3, id + " iron cue");
+      assert.equal(still.cue, false, id + " iron cue");
+      assert.equal(still.charge, kit === 2, id + " charge indicator");
+      assert.equal(still.fov, 52, id + " world view");
+      if (still.bell)
+        assert.ok(
+          Math.abs(still.aspect - 1) < 0.002,
+          id + " lens " + still.aspect,
+        );
+      if (part === 1 && kit === 1) {
+        const { y, min, max } = still.mount;
+        assert.ok(Math.abs(y - 0.22857) < 0.0001, id + " clamp height");
+        assert.ok(min >= -0.2156 && max <= 0.01453, id + " rail ends");
+      }
       if (part === 1 && (kit === 0 || kit === 1))
         assert.ok(still.ring > 35, id + " missing holographic ring");
       const sweep = await see("turn", 6, -0.027, 0.007);
@@ -209,7 +230,9 @@ export async function sightStudy(page, save) {
     } else {
       assert.ok(r.red > 35 && r.panRed > 35, r.id + " reticle missing");
       if (r.diameter) {
-        assert.ok(r.diameter > 0.56 && r.diameter < 0.61, r.id);
+        if (r.id.startsWith("vss-"))
+          assert.ok(r.diameter > 0.56 && r.diameter < 0.61, r.id);
+        else assert.ok(r.diameter > 0.14 && r.diameter < 0.26, r.id);
         assert.ok(r.zero < 0.006, r.id);
       } else {
         assert.ok(r.window < 0.003 && r.travel > 0.003, r.id);

@@ -44,7 +44,7 @@ export function evaluate(config, model) {
   const [blue, red] = env.sim.game.scores;
   return {
     ...config,
-    kind: model ? "GRU" : "Scripted",
+    kind: model ? (model.architecture ?? "GRU") : "Scripted",
     kills: a.stats.kills,
     deaths: a.stats.deaths,
     damage: a.stats.damage,

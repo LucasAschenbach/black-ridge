@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { defaults, validate, tunedKit } from "../src/ui/workshop-data.js";
-import { kits } from "../src/game/loadouts.js";
+import { aimFov, kits } from "../src/game/loadouts.js";
 import { hitValue, spread } from "../src/game/combat.js";
 import { hardpoint, zones } from "../src/game/match.js";
 const parse = (input, blocks = []) => validate(input, blocks, [], []);
@@ -26,6 +26,23 @@ test("stock Workshop loadouts preserve all six balance profiles", () => {
         );
     }
   });
+});
+test("old range drafts migrate to a single aimed camera and preserve unrelated edits", () => {
+  const old = defaults();
+  delete old.camera.aimFov;
+  old.weapons[0].damage = 48;
+  old.weapons.forEach((w, i) => (w.fov = [37, 44, 20, 50, 55, 51][i]));
+  const data = parse(old);
+  assert.equal(data.camera.aimFov, aimFov);
+  assert.equal(data.weapons[0].damage, 48);
+  for (const [i, w] of data.weapons.entries()) {
+    assert.ok(!("fov" in w));
+    assert.equal(tunedKit(i, w).fov, aimFov);
+  }
+  data.camera.aimFov = 46;
+  assert.equal(parse(data).camera.aimFov, 46);
+  data.camera.aimFov = 0;
+  assert.throws(() => parse(data));
 });
 test("tuning is isolated and the configured curve is used", () => {
   const d = defaults();

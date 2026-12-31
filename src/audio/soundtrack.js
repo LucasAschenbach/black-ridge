@@ -116,6 +116,12 @@ export function soundtrack() {
     lobby() {
       setPhase("lobby");
     },
+    range() {
+      // Entering the workshop can bypass play() entirely. Silence the
+      // score even on restarts, while keeping the menu and effects buses.
+      intense = false;
+      setPhase("range");
+    },
     play(fresh) {
       if (!ctx) unlock();
       if (fresh) {

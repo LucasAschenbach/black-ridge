@@ -1,21 +1,29 @@
 import * as T from "three";
-import { details, gunmetal } from "./weapon-detail.js";
+import {
+  coatedLens,
+  details,
+  foldingSights,
+  gunmetal,
+} from "./weapon-detail.js";
+import { magnifiedScope, prismRadius } from "./eyepiece.js";
 import { opticY, worldScale } from "./weapon-motion.js";
 import { choices, stationChoice } from "../game/attachments.js";
 import { factoryHolo, windowPath } from "./open-sights.js";
 import { combiner } from "../world/materials/condensation.js";
+import { weaponSurface } from "../render/weapon-sun.js";
 
 // Contact points measured in the equipped gun mesh, relative to its muzzle
 // socket's parent. Muzzle proportions are radial scale, length scale, and
 // crown radius. The lower contact is the rail bottom or tube tangent.
+// Irons are blade height, notch Z, blade Z and optional notch height.
 const mounts = {
   scarl: {
     bore: [0, 0.0905, -0.889],
     muzzle: [0.74, 0.86, 0.013],
     rail: [0.0361, -0.352, 0.89],
     sight: [0.284, 0.068],
-    irons: [0.2656, 0.227, -0.51],
-    holo: [0.297, 0.174],
+    irons: [0.26507, 0.227, -0.49916],
+    holo: [0.284, 0.045],
     foot: [0.1879, 0.053, 0.129],
     length: 1.778,
   },
@@ -23,9 +31,9 @@ const mounts = {
     bore: [0, 0.1445, -0.68],
     muzzle: [0.72, 0.72, 0.018],
     rail: [0.0418, -0.531, 0.72],
-    sight: [0.316, -0.082],
-    irons: [0.25, 0.101, -0.585],
-    holo: [0.305, 0.174],
+    sight: [0.316, -0.09],
+    irons: [0.24907, 0.101, -0.582],
+    holo: [0.3246, -0.096],
     foot: [0.2286, 0.048, 0.109],
     length: 1.36,
   },
@@ -44,7 +52,7 @@ const mounts = {
     railTube: 0.0262,
     sight: [0.277, 0.153],
     foot: [0.1889, 0.054, 0.135],
-    irons: [0.235, 0.343, -0.842],
+    irons: [0.21338, 0.355, -0.82504],
     length: 2.375,
   },
   kestrel: {
@@ -53,7 +61,7 @@ const mounts = {
     rail: [0.0462, -0.111, 1],
     sight: [0.177, 0.087],
     foot: [0.1305, 0.039, 0.065],
-    irons: [0.14, 0.141, -0.169],
+    irons: [0.13794, 0.141, -0.16915, 0.14123],
     length: 0.392,
   },
   onyx: {
@@ -62,7 +70,7 @@ const mounts = {
     rail: [0.0508, -0.092, 0.93],
     sight: [0.174, 0.083],
     foot: [0.128, 0.035, 0.064],
-    irons: [0.135, 0.13, -0.198],
+    irons: [0.13072, 0.13, -0.19538, 0.13569],
     length: 0.432,
   },
 };
@@ -468,6 +476,8 @@ function mountSight(part, kit, sight, [contact, width, length]) {
   const size = kit.sidearm
     ? new T.Vector3(0.52, 0.59, part.name === "reflex" ? 0.44 : 0.42)
     : new T.Vector3(0.91, 1, kit.art === "mp5a5" ? 0.8 : 0.91);
+  // A compact receiver can shorten a tube but its bore stays circular.
+  if (part.name === "prism") size.x = size.y;
   part.scale.copy(size);
   const foot = (contact - sight) / size.y;
   const rise = -0.066 - foot;
@@ -508,24 +518,71 @@ export function mountParts(kit, gun, optic, focus) {
     mounts[kit.art];
   // Recessed luminous inserts on the two rear ears. They move with
   // the receiver and pass through the same depth of field as the notch.
-  const inserts = focus && holo ? new T.Group() : null;
-  if (inserts) {
-    const dots = details(
-      inserts,
-      "Rear inserts",
-      new T.MeshBasicMaterial({ color: 0x9dfa6a }),
-    );
-    for (const sign of [-1, 1]) {
-      if (kit.art === "scarl")
-        dots.pin(sign * 0.0085, 0.268, 0.231, 0.0016, 0.006, "z");
-      else dots.pin(sign * 0.0075, 0.248, 0.098, 0.0015, 0.005, "z");
-    }
-    dots.finish();
-    gun.add(inserts);
-  }
   const flash = gun.getObjectByName("MuzzleSocket");
   const slide = kit.sidearm && gun.getObjectByName("ChargingHandle");
   const slideHome = slide && slide.position.clone();
+  const stow = kit.art === "scarl" && foldingSights(gun);
+  const slope = irons?.[3] ? (irons[3] - irons[0]) / (irons[1] - irons[2]) : 0;
+  const inserts = focus && irons ? new T.Group() : null;
+  if (inserts && holo) {
+    const dots = details(
+      inserts,
+      "Rear inserts",
+      new T.MeshBasicMaterial({ color: 0x90cf68 }),
+    );
+    for (const sign of [-1, 1]) {
+      if (kit.art === "scarl")
+        dots.pin(sign * 0.0085, irons[0], 0.231, 0.0014, 0.006, "z");
+      else dots.pin(sign * 0.008, irons[0], 0.098, 0.0013, 0.005, "z");
+    }
+    dots.finish();
+    gun.add(inserts);
+  } else if (inserts) {
+    // A small painted face just below the blade tip. Mount the pistol
+    // inlay on its slide so it cycles, recoils and occludes with the steel.
+    const pip = details(
+      inserts,
+      "Front insert",
+      new T.MeshBasicMaterial({ color: 0xffdf93 }),
+    );
+    const [tip, , z] = irons;
+    if (kit.art === "shotgun")
+      pip.box(
+        0,
+        tip - 0.0027,
+        z + 0.0015,
+        0.004,
+        0.0045,
+        0.00065,
+        0.0002,
+        -0.39,
+      );
+    else if (kit.art === "onyx")
+      pip.box(
+        0,
+        tip - 0.0015,
+        z + 0.0054,
+        0.0037,
+        0.009,
+        0.0006,
+        0.0002,
+        -1.25,
+      );
+    else
+      pip.box(
+        0,
+        tip - 0.0018,
+        z + 0.0015,
+        0.0029,
+        0.0035,
+        0.0007,
+        0.0002,
+        -0.55,
+      );
+    pip.finish();
+    if (slide) inserts.position.sub(slideHome);
+    (slide || gun).add(inserts);
+  }
   const anchors = [
     new T.Vector3(...bore),
     new T.Vector3(0, rail[0], rail[1]),
@@ -533,7 +590,8 @@ export function mountParts(kit, gun, optic, focus) {
   ];
   const equipment = new Map(),
     current = [];
-  let active = -1;
+  let active = -1,
+    prismScope;
   const slideOffset = () => (slide ? slide.position.z - slideHome.z : 0);
   function fit(slot, choice) {
     const type = choices(kit, slot)[choice].icon;
@@ -559,18 +617,29 @@ export function mountParts(kit, gun, optic, focus) {
       o.raycast = () => {};
       o.castShadow = !o.material.transparent;
       o.receiveShadow = o.castShadow;
-      if (focus && !kit.scoped && slot === 2 && o.name === "Coating")
+      if (focus) o.material = weaponSurface(o.material);
+      if (focus && (factory || type === "reflex") && o.name === "Coating")
         o.material = factory
           ? combiner(focus, 0.026, 0.02, type)
-          : type === "reflex"
-            ? combiner(focus, 0.044, 0.038, type)
-            : combiner(focus, 0.041, 0.041, type);
+          : combiner(focus, 0.044, 0.038, type);
     });
+    if (focus && type === "prism") {
+      part.getObjectByName("Coating").removeFromParent();
+      const glass = coatedLens(part, 0, 0, 0.11, prismRadius, false);
+      prismScope = magnifiedScope(glass, true);
+      coatedLens(part, 0, 0, -0.142, 0.034, true);
+    }
     equipment.set(type, part);
     return part;
   }
   return {
     length,
+    get scope() {
+      return current[2]?.name === "prism" ? prismScope : null;
+    },
+    get ironPitch() {
+      return current[2] ? 0 : Math.atan(slope);
+    },
     get closeIrons() {
       return !!holo && !stationChoice(active, 2);
     },
@@ -582,9 +651,12 @@ export function mountParts(kit, gun, optic, focus) {
     get drawIn() {
       if (kit.scoped) return 0.319;
       const fitted = stationChoice(active, 2);
-      if (kit.sidearm) return fitted ? 0.284 : 0.073;
+      if (kit.sidearm) return fitted === 2 ? 0.35 : fitted ? 0.284 : 0.15;
+      if (kit.art === "shotgun") return fitted === 2 ? 0.53 : fitted ? 0.365 : 0.29;
       if (this.closeIrons) return kit.art === "scarl" ? 0.312 : 0.33;
-      if (holo) return fitted === 2 ? 0.184 : 0.173;
+      if (fitted === 2)
+        return holo ? (kit.art === "scarl" ? 0.33 : 0.435) : 0.53;
+      if (holo) return 0.347 - holo[1];
       return fitted ? 0.338 : 0.128;
     },
     get extension() {
@@ -593,12 +665,13 @@ export function mountParts(kit, gun, optic, focus) {
     get axis() {
       if (kit.scoped) return 0;
       const fitted = stationChoice(active, 2);
-      if (!fitted) return !focus || holo ? irons[0] : 0;
+      if (!fitted) return irons[0] - slope * irons[2];
       return holo && fitted === 1 ? holo[0] : sight[0];
     },
     set(code = 0) {
       if (code === active) return;
       active = code;
+      if (stow) stow(!!stationChoice(code, 2));
       if (inserts) inserts.visible = !stationChoice(code, 2);
       for (let i = 0; i < 3; i++) {
         const variant = stationChoice(code, i);

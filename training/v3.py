@@ -57,19 +57,50 @@ class TeamValue(nn.Module):
         x = obs.reshape(-1, 8, obs.size(-1))
         side = x.new_zeros(len(x), 8, 1)
         side[:, 4:] = 1
+        multi = getattr(self, "multimode", False)
+        if multi:
+            # FFA has no learner team. Hide batching order from the critic.
+            solo = game.reshape(-1, 3)[:, 2] < 0
+            side[solo] = 0
+            scores, present = x[..., -2], x[..., -1].bool()
+            x = x[..., :-2]
         z = self.embed(t.cat([x[:, :, :56], side], -1))
         memory = x[:, :4, 56 : 56 + self.memory.hidden_size]
         if hasattr(self, "configuration"):
             z = z + self.configuration(x[:, :, 56 + self.memory.hidden_size :])
-        context = self.attn(z[:, :4], z, z, need_weights=False)[0]
+        mask = (solo[:, None] & ~present) if multi else None
+        context = self.attn(z[:, :4], z, z, key_padding_mask=mask, need_weights=False)[
+            0
+        ]
         u = t.cat([z[:, :4], context], -1).flatten(0, 1)
         h = self.memory(u, memory.flatten(0, 1)).view(*game.shape[:-1], 4, -1)
-        return self.value(
-            t.cat([h, game.unsqueeze(-2).expand(*h.shape[:-1], 3)], -1)
-        ).squeeze(-1)
+        per_seat = game.unsqueeze(-2).expand(*h.shape[:-1], 3)
+        if multi:
+            # Compare each individual with their strongest active rival.
+            excluded = t.eye(4, 8, dtype=t.bool, device=x.device) | ~present[:, None, :]
+            best = scores[:, None, :].masked_fill(excluded, -1).amax(-1)
+            margin = (scores[:, :4] - best) / 30
+            per_seat = per_seat.clone()
+            per_seat[..., 0] = t.where(
+                solo[:, None], margin, game.reshape(-1, 3)[:, :1]
+            ).view_as(h[..., 0])
+        return self.value(t.cat([h, per_seat], -1)).squeeze(-1)
 
 
 def features(frame, obs, h, c):
+    if c.get("strategic"):
+        from strategic import MODE_WIDTH, TAIL
+
+        ext = frame[:, 448:1088].reshape(-1, 8, 80)
+        multi = c.get("multimode", False)
+        tail = frame[:, 1088:-4].reshape(-1, 8, TAIL + MODE_WIDTH * multi)
+        meta = []
+        if multi:
+            players = frame[:, :440].view(-1, 8, 55)
+            meta = [players[..., 50:51], (players[..., 54:55] >= 0).float()]
+        return t.cat([ext[:, :, :72], tail], -1), t.cat(
+            [obs, ext[:, :, 72:], h[..., : c["hidden"]], tail, *meta], -1
+        )
     ext = frame[:, 448:1088].reshape(-1, 8, 80)
     actor = ext[:, :, :72] if c.get("entities") else None
     if c.get("weapons"):
@@ -103,9 +134,19 @@ def targets(data):
     )
     d = (location.unsqueeze(-2) - truth[:, :, None, 4:, :2]).square().sum(-1)
     idx = d.argmin(-1)
+    matched = d.amin(-1) < 1e-6
+    first = 0 if "target_seat" in data else 4
+    if "target_seat" in data:
+        label = data["target_seat"].long()
+        matched = label > 0
+        idx = (label - 1).clamp(0, 7)
+    elif "delayed_target" in data:
+        label = data["delayed_target"].long()
+        matched = label > 0
+        idx = (label - 1).clamp(0, 3)
 
     def tracked(v):
-        return v[:, :, 4:].gather(2, idx[..., None].expand(-1, -1, -1, 8))
+        return v[:, :, first:].gather(2, idx[..., None].expand(-1, -1, -1, 8))
 
     current = tracked(truth)
     carry = data["carry"]
@@ -128,7 +169,7 @@ def targets(data):
         ok = (
             valid(k)
             & (x[..., 25] > 0)
-            & (d.amin(-1) < 1e-6)
+            & matched
             & (future[..., 5] == current[..., 5])
             & (future[..., 2] > 0)
         )
@@ -142,7 +183,7 @@ def targets(data):
 
     add(upcoming(loss), valid(20))
     add(upcoming(x[..., 25].roll(-1, 0)), valid(20))
-    add(x[..., 22:25].roll(-20, 0), valid(20) & (data["game"][..., 2:3] > 0))
+    add(x[..., 22:25].roll(-20, 0), valid(20) & (data["game"][..., 2:3] == 1))
     add(x[..., 5:9].roll(-1, 0), valid(1))
     return t.cat(labels, -1), t.cat(masks, -1)
 
@@ -167,12 +208,15 @@ def load_opponent(model, path):
     if hasattr(model, "entities") and "visible_enemies" in exported.get("selfplay", {}):
         # The opponent retains its own perception mask across learner ablations.
         model.entities.visible_enemies = exported["selfplay"]["visible_enemies"]
-    if hasattr(model, "strategy") and model.loadout.in_features == 24:
-        # A frozen original FiLM opponent ignores the new eight inputs.
-        if len(weights["loadout.weight"][0]) == 16:
-            weights["loadout.weight"] = [
-                row + [0.0] * 8 for row in weights["loadout.weight"]
-            ]
+    # A frozen original FiLM opponent ignores the new eight inputs.
+    if (
+        hasattr(model, "strategy")
+        and model.loadout.in_features == 24
+        and len(weights["loadout.weight"][0]) == 16
+    ):
+        weights["loadout.weight"] = [
+            row + [0.0] * 8 for row in weights["loadout.weight"]
+        ]
     missing, extra = model.load_state_dict(
         {k: t.tensor(v) for k, v in weights.items()}, strict=False
     )

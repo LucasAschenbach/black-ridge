@@ -1,5 +1,9 @@
 import { profiles } from "./combat.js";
 
+// One shouldered world projection for the player, replays and bot vision.
+// Any additional magnification is confined to the glass.
+export const aimFov = 52;
+
 const kite = {
   art: "kestrel",
   profile: profiles.light,
@@ -8,7 +12,7 @@ const kite = {
   mag: 15,
   damage: 34,
   interval: 0.145,
-  fov: 55,
+  fov: aimFov,
   sidearm: true,
   sample: 26,
 };
@@ -20,7 +24,7 @@ const onyx = {
   mag: 8,
   damage: 51,
   interval: 0.225,
-  fov: 51,
+  fov: aimFov,
   sidearm: true,
   sample: 27,
 };
@@ -39,7 +43,7 @@ export const roster = [
     mag: 30,
     interval: 0.112,
     damage: 35,
-    fov: 37,
+    fov: aimFov,
     accent: "#ffbf57",
     path: "M5 29V10l6 4 5-9 5 9 6-4v19l-11-6z M11 19l5-4 5 4",
   },
@@ -57,7 +61,7 @@ export const roster = [
     mag: 36,
     interval: 0.068,
     damage: 25,
-    fov: 44,
+    fov: aimFov,
     accent: "#69e5df",
     path: "M5 16 16 4l11 12-11-5z M5 26l11-11 11 11-11-5z",
   },
@@ -76,7 +80,7 @@ export const roster = [
     mag: 12,
     interval: 0.46,
     damage: 85,
-    fov: 20,
+    fov: aimFov,
     accent: "#ffa080",
     path: "M2 16l14-10 14 10-14 10z M12 16l4-5 4 5-4 5z",
   },
@@ -94,7 +98,7 @@ export const roster = [
     interval: 0.64,
     hp: 105,
     pace: 0.98,
-    fov: 50,
+    fov: aimFov,
     accent: "#e5ad78",
     path: "M3 7h26l-4 16-9 6-9-6z M10 12v6m6-6v10m6-10v6",
   },

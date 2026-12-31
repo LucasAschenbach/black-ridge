@@ -116,14 +116,16 @@ export function lobbyKeys() {
       e.metaKey ||
       e.altKey ||
       e.repeat ||
-      !start.classList.contains("lobby") ||
+      !start.matches(".lobby,.completed") ||
       !start.getClientRects().length ||
       document.querySelector("dialog[open]") ||
       !(e.target instanceof Element) ||
       e.target.matches("input,textarea,select")
     )
       return;
-    const multi = start.classList.contains("multi");
+    const completed = start.classList.contains("completed");
+    if (completed && !["Escape", "Enter"].includes(e.code)) return;
+    const multi = !completed && start.classList.contains("multi");
     const action = start.querySelector(multi ? "#launch" : "#play");
     if (e.code === "Escape") document.getElementById("options").click();
     else if (!action?.getClientRects().length) return;

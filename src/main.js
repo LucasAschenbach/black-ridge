@@ -9,22 +9,22 @@ import { makeFreight } from "./world/props/freight.js";
 import { machineryFinish } from "./world/props/machinery.js";
 import { propFinish } from "./world/materials/props-finish.js";
 import { paintLine, serviceMarkings } from "./world/materials/floor-paint.js";
-import { wallRaise } from "./weapons/weapon-motion.js";
+import { wallRaise, worldScale } from "./weapons/weapon-motion.js";
 import { lobbySlot } from "./ui/deployment.js";
 import { setupControls } from "./ui/controls.js";
 import { controller } from "./ui/gamepad.js";
 import { phoneInput, touchControls } from "./ui/touch.js";
 import { sizeViewport, viewport } from "./ui/viewport.js";
-import { fitKit, stationChoice, variants } from "./game/attachments.js";
+import { fitKit, fittedSight, variants } from "./game/attachments.js";
 import { playerBody, remoteKit } from "./characters/actor-gear.js";
 import { fieldKit } from "./ui/field-kit.js";
 import { library } from "../recording/library.js";
 import { body, decision } from "../recording/schema.js";
 import { actorFlash } from "./render/flash.js";
 import { gunLight } from "./render/muzzle-light.js";
+import { lightEquipment } from "./render/weapon-sun.js";
 import { interior } from "./world/interior.js";
 import { litter } from "./world/nature/litter.js";
-import { besideApronCover } from "./world/service-cover.js";
 import { tankFarm } from "./world/transfer.js";
 import { closingView } from "./ui/finale.js";
 import { soundtrack } from "./audio/soundtrack.js";
@@ -52,8 +52,8 @@ import { markings } from "./world/materials/markings.js";
 import { margins } from "./world/nature/margins.js";
 import { thaw } from "./world/nature/thaw.js";
 import { overgrowth } from "./world/nature/overgrowth.js";
-import { loadLighting, applyLighting, lightGrid } from "./render/irradiance.js";
-import { captureHall, lightWeapon, loadHall, projectNorthLight } from "./render/hall-light.js";
+import { loadLighting, applyLighting } from "./render/irradiance.js";
+import { captureHall, loadHall, projectNorthLight } from "./render/hall-light.js";
 import { loadReflections } from "./render/probe-atlas.js";
 import { serviceBay } from "./world/hall-detail.js";
 import { wiredGlass } from "./render/glazing.js";
@@ -106,16 +106,18 @@ import {
 import { scenery, footprints, refinery } from "./world/district.js";
 import { yardDetail } from "./world/props/yardDetail.js";
 import { evening, skyYaw, sunlight, puddles } from "./render/daylight.js";
-import { ridgeline, stormFront } from "./world/nature/ridgeline.js";
+import { ridgeline } from "./world/nature/ridgeline.js";
 import { installGantry } from "./world/gantry.js";
 import { Motion } from "./game/movement.js";
 import { cinema } from "./render/cinema.js";
 import { framePacer } from "./render/pacing.js";
+import { performanceOverlay } from "./ui/performance.js";
 import { mobileRatio, resolutionBudget } from "./render/resolution.js";
 import mobileAssets from "./render/mobile-assets.json";
 import { assetURL } from "./asset-url.js";
 import { groundContacts } from "./render/ground-contacts.js";
 import { broadSun } from "./render/sun-filter.js";
+import { fineRelief } from "./world/materials/ground-relief.js";
 import { overview } from "./ui/overview.js";
 import { weatherRoad, atmosphere } from "./render/atmosphere.js";
 import { makeField } from "./game/navigation.js";
@@ -174,6 +176,10 @@ function consent() {
 function sceneMap() {
   return { blocks, zones };
 }
+// Replay samples continue through respawn, when only the world camera is visible.
+function visibleViewModel() {
+  return !respawn && hands.visible ? model : null;
+}
 function readRecording() {
   const own = {
     hp,
@@ -190,6 +196,7 @@ function readRecording() {
   let visible = 0,
     spotted = 0;
   const visibleActors = [];
+  const scope = visibleViewModel()?.scope;
   const projection = new T.Matrix4().multiplyMatrices(
     camera.projectionMatrix,
     camera.matrixWorldInverse,
@@ -200,7 +207,10 @@ function readRecording() {
     if (f.vacant || f.hp <= 0) continue;
     const bit = 1 << (network ? f.recordId : f.idx);
     if (f.spotted) spotted |= bit;
-    point.set(f.p.x, f.p.eye ?? 1.43, f.p.z).applyMatrix4(projection);
+    point.set(f.p.x, f.p.eye ?? 1.43, f.p.z);
+    if (scope?.bell.w) {
+      if (!scope.projectMarker(point, camera)) continue;
+    } else point.applyMatrix4(projection);
     if (
       Math.abs(point.x) <= 1 &&
       Math.abs(point.y) <= 1 &&
@@ -281,6 +291,8 @@ function readRecording() {
   return { actors: rows, game: match, view, motion, own, visibleActors };
 }
 const scoreAudio = soundtrack();
+const reportBackdrop = new Image();
+reportBackdrop.fetchPriority = "low";
 if (phone) {
   $("quality").value = "mobile";
   $("frameLimit").value = "30";
@@ -291,6 +303,16 @@ let inLobby = true,
   operator = roster[0],
   rules = difficulty[1],
   models = [];
+const localTools =
+  import.meta.env.DEV &&
+  (import.meta.env.VITE_EDITOR ?? "true") === "true" &&
+  ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
+// The public build has no workshop. Keep the two useful choices there.
+if (!localTools) {
+  const overlay = $("performanceOverlay");
+  overlay.querySelector('[value="auto"]').remove();
+  overlay.value = "off";
+}
 for (const id of [
   "sens",
   "ads",
@@ -306,6 +328,7 @@ for (const id of [
   "quality",
   "resolution",
   "frameLimit",
+  "performanceOverlay",
   "mobileLight",
   "blur",
   "bodycam",
@@ -418,6 +441,7 @@ renderer.shadowMap.type = T.PCFShadowMap;
 renderer.autoClear = false;
 const drawScene = cinema(renderer);
 const worldBudget = resolutionBudget(renderer);
+const frameStats = performanceOverlay(renderer, $("frameStats"), $("performanceOverlay"));
 const drawVisor = createVisor(renderer);
 const stainLens = damageLens($("damage"));
 const world = new T.Scene(),
@@ -457,7 +481,7 @@ function resize() {
     ? "Reload the page to switch texture packs and shadow resolution."
     : variable ? "Auto adapts the world to frame time. Weapons and sights stay sharp."
     : "Mobile uses lighter textures and shadows. Choose Auto for adaptive resolution.";
-  broadSun.value = +$("quality").value > 1;
+  broadSun.value = fineRelief.value = +$("quality").value > 1;
   // Bound memory use for the multisampled scene and postprocessing targets.
   const budget = Math.sqrt((3840 * 2160) / (w * h));
   const limit = Math.min(8192, renderer.capabilities.maxTextureSize);
@@ -513,6 +537,8 @@ function surfaceRG(file, repeat) {
 }
 world.fog = new T.FogExp2(0x8995a0, 0.0092);
 const skyReady = evening(world, hands, renderer);
+const skyOrientation = new T.Quaternion().setFromAxisAngle(new V(0, 1, 0), skyYaw);
+const eyeOrientation = new T.Quaternion();
 const sun = new T.DirectionalLight(0xffd394, 5.35);
 sun.position.copy(sunlight).multiplyScalar(48);
 sun.castShadow = true;
@@ -1147,24 +1173,6 @@ for (const z of [15, -3, -21, -39]) {
     mesh(yard, new T.TubeGeometry(curve, 32, 0.035, 8), insulated, 0, 0, 0);
   }
 }
-for (let i = 0; i < 600; i++) {
-  let x = Math.random() * 40 - 20,
-    z = Math.random() * 45 - 22;
-  if (Math.abs(x) < 3 && Math.random() < 0.8) continue;
-  const width = 0.02 + Math.random() * 0.1;
-  const depth = 0.085;
-  [x, z] = besideApronCover(x, z, Math.hypot(width, depth) * 0.5);
-  box(
-    yard,
-    i % 2 ? 0x676461 : 0x454543,
-    x,
-    0.009,
-    z,
-    width,
-    0.025,
-    depth,
-  ).rotation.y = i;
-}
 // Distant utility structures interrupt the roofline.
 for (const [x, z, h] of [
   [-9.8, 2, 9.08],
@@ -1237,7 +1245,7 @@ async function buildYard() {
   updateLeaves = overgrowth(world, loader, detailMap("bark"));
   thaw(world, reflections);
   if (phone) await yieldToMenu();
-  updateVerge = margins(world, freightEdges, loader, litter(world));
+  updateVerge = margins(world, freightEdges, loader, litter(world, reflections));
   interior(world, metalWear, metalRelief, oxideMap);
   surfaces.itemEnd("landscape");
 }
@@ -1249,7 +1257,8 @@ const generators = [
   [-5.45, 0, 8.6, 1.75, 1.21, 1.08, 0.01],
   [7.6, 0, 1, 1.74, 1.2, 1.07, 0],
   [-4.5, 0, -13, 1.76, 1.2, 1.05, 0],
-  [10.4, 0, -5.1, 1.75, 1.2, 1.05, 0],
+  // Leave room to walk diagonally from Crane lane past the two drums.
+  [10.75, 0, -5.58, 1.75, 1.2, 1.05, 0],
 ];
 blocks.push(...forkliftCollision(vehicles));
 for (const [x, , z, w, h, d, a] of generators)
@@ -1306,7 +1315,12 @@ function populate() {
   const finish = (name, material) => {
     if (name === "concrete_road_barrier_02")
       propFinish(name, material, applyMoss);
-    else if (
+    else if (name === "old_tyre") {
+      // Keep the tread legible in the shadow of the containers. Let the
+      // damp rubber catch the sky, with the scan driving local roughness.
+      material.color.multiplyScalar(2.6);
+      material.roughness = 0.72;
+    } else if (
       [
         "overhead_crane",
         "portable_generator",
@@ -1433,7 +1447,6 @@ for (const m of mats.values()) {
   m.bumpScale = 0.004;
 }
 const updateMist = ridgeline(world, loader);
-stormFront(world,loader);
 const updateGantry = installGantry(world, metalWear, metalRelief, oxideMap);
 
 const routes = [
@@ -1738,10 +1751,6 @@ function redeploy() {
   model.deploy();
   sounds.reset();
 }
-const localTools =
-  import.meta.env.DEV &&
-  (import.meta.env.VITE_EDITOR ?? "true") === "true" &&
-  ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
 let editor,
   trial = null;
 const trialProps = group(props);
@@ -1776,6 +1785,7 @@ function editTrial() {
 }
 function launchTrial(data, editing = false) {
   trial = data;
+  if (trial.range) scoreAudio.range();
   setLayout(data.map);
   editor.flag.hidden = false;
   ended = true;
@@ -1826,6 +1836,13 @@ function setOperator(index = trial?.index ?? options.operator) {
     operator.name + " <small>" + operator.role + "</small>";
 }
 function reset(boot = false) {
+  // Warm the report assets during play so the first reveal is stable.
+  if (!boot && !trial?.range && !reportBackdrop.src) {
+    reportBackdrop.src = assetURL("/sector-report.webp");
+    for (const weight of [500, 700])
+      document.fonts.load(`${weight} 16px Rajdhani`).catch(() => {});
+  }
+  frameStats.configure();
   gunLight.clear();
   fittings.hide(true);
   recoverLock = false;
@@ -1866,7 +1883,7 @@ function reset(boot = false) {
   shots = hits = criticals = points = chain = queuedShot = recovery = 0;
   lastPoint = -9;
   mapTime = -1;
-  $("start").classList.remove("completed");
+  $("start").classList.remove("completed", "won");
   $("summary").textContent = "";
   $("score").textContent = "";
   lastYaw = bank = 0;
@@ -1966,7 +1983,17 @@ function endFinale() {
   pausedFrame = true;
 }
 $("skipFinale").onclick = endFinale;
+function matchStandings(final, progress) {
+  human.stats.points = points;
+  return standings(actors, match, elapsed, shots, hits, criticals, final, {
+    map: trial?.map?.name || "Sector 07",
+    difficulty: rules.label,
+    range: trial?.range,
+    progress,
+  });
+}
 function finish(won, shot = null) {
+  frameStats.reset();
   $("exitDialog").close();
   if (rec.active && !rec.online) rec.sample(elapsed, readRecording, true);
   rec.stop(won ? "win" : "loss");
@@ -1992,26 +2019,16 @@ function finish(won, shot = null) {
       best = Number(localStorage.getItem(bestKey)) || 0;
       if (won && result > best) localStorage.setItem(bestKey, String(result));
     } catch {}
-  human.stats.points = points;
-  $("summary").innerHTML =
-    standings(actors, match, elapsed, shots, hits, criticals, true) +
-    (trial
-      ? `<div class="xp">Playtest · No XP or records</div>`
-      : `<div class="xp"><b>Rank ${1 + Math.floor(xp / 2000)}</b><progress value="${xp % 2000}" max="2000"></progress><span>${xp % 2000} / 2000 XP</span><strong>+${result} XP ${won && result > best ? " · Personal best" : ""}</strong></div>`);
+  $("summary").innerHTML = matchStandings(
+    true,
+    trial ? null : { xp, earned: result, personalBest: won && result > best },
+  );
   $("start").classList.add("completed");
+  $("start").classList.toggle("won", won);
   pause();
-  scoreAudio.end(won || hp > 0);
-  $("start").querySelector("h1").textContent = match
-    ? won
-      ? "Victory"
-      : match.score(0) === rivalScore(match)
-        ? "Draw"
-        : "Defeat"
-    : won
-      ? "Sector clear"
-      : "Mission failed";
-  $("kicker").textContent =
-    "Sector 07 / " + rules.label + " / After action report";
+  if (!trial?.range) scoreAudio.end(won);
+  $("start").querySelector("h1").textContent = won ? "Victory" : "Defeat";
+  $("kicker").textContent = "After action report";
   $("play").textContent = party?.playing ? "Return to lobby" : "Play again";
   if (party?.playing) $("return").hidden = true;
   if (
@@ -2074,6 +2091,7 @@ function matchLabel(game) {
   return modes[game?.mode]?.label ?? (game?.tdm ? "Team deathmatch" : game ? "Hardpoint" : "Elimination");
 }
 function pause() {
+  frameStats.reset();
   touch.hide();
   fittings.hide(true);
   recoverLock = false;
@@ -2123,6 +2141,7 @@ function returnToLobby() {
     trial = null;
     setLayout(null);
     editor.flag.hidden = true;
+    editor.inspector.setRange(false);
   }
   if (party?.playing) party.restore();
   $("return").textContent = "Back to lobby";
@@ -2133,7 +2152,7 @@ function returnToLobby() {
   $("start").classList.add("lobby");
   $("inGame").hidden = true;
   soloTitle(options);
-  $("start").classList.remove("completed");
+  $("start").classList.remove("completed", "won");
   $("summary").textContent = "";
   $("play").textContent = "Deploy";
   $("return").hidden = true;
@@ -2156,7 +2175,8 @@ $("play").onclick = () => {
   if (ended && !inLobby && party?.playing) return returnToLobby();
   if (active) return;
   if (network) network.events.length = 0;
-  scoreAudio.play(ended || inLobby);
+  if (trial?.range) scoreAudio.range();
+  else scoreAudio.play(ended || inLobby);
   if (ended || inLobby) reset();
   else rec.event("resume");
   inLobby = false;
@@ -2304,7 +2324,16 @@ function gameplayCode(e) {
 onkeydown = (e) => {
   if (e.defaultPrevented) return;
   if ($("exitDialog").open) return;
+  if (active && e.code === "F3" && !e.ctrlKey && !e.altKey && !e.metaKey) {
+    e.preventDefault();
+    if (!e.repeat) frameStats.toggle(!!trial?.range);
+    return;
+  }
   if (fittings.active && !kitMovement(e.code)) return fittings.key(e);
+  if (trial?.range && (active || editor.open) && editor.inspector.key(e)) {
+    if (!e.repeat) frameStats.reset();
+    return;
+  }
   if (active && e.code === "KeyB" && !e.ctrlKey && !e.metaKey && !e.altKey) {
     e.preventDefault();
     if (!e.repeat) openKit();
@@ -2445,7 +2474,7 @@ function shoot() {
   lastShot = elapsed;
   burstCount++;
   kick = Math.min(0.085, 0.032 + profile.kick * 1.5);
-  model.fire();
+  model.fire(camera.rotation.x - pitch);
   recovery = Math.min(0.054, recovery + profile.kick * (1.35 - 0.45 * zoom));
   sounds.shot(weapon);
   const targets = foes.filter((f) => f.hp > 0 && f.team);
@@ -2640,7 +2669,7 @@ function onlineUpdate(dt) {
       sounds,
       (shot) => {
         lastShot = elapsed;
-        model.fire();
+        model.fire(shot.pitch - pitch);
         sounds.shot(shot.kit);
       },
       model.inspectionPhase,
@@ -2879,9 +2908,6 @@ function update(dt) {
   elapsed += dt;
   if (!trial?.range && !match && options.limit && elapsed >= options.limit) {
     finish(false);
-    $("start").querySelector("h1").textContent = "Time expired";
-    if (finale)
-      $("finale").querySelector("strong").textContent = "Time expired";
     return;
   }
   if (match) {
@@ -2959,7 +2985,7 @@ function update(dt) {
       wasGrounded = motion.grounded,
       lastLow = motion.crouch;
     const nextStep = motion.nextStep;
-    motion.advance(dt, keys, yaw, aim, fire, loading, pos, sounds);
+    motion.advance(dt, keys, yaw, aim, fire || queuedShot > 0, loading, pos, sounds, weapon.profile.aimMove);
     if (!trial?.range && !motion.prone && motion.nextStep !== nextStep)
       footstep(human, actors, blocks, motion.run, motion.crouch > 0.5);
     scopeFocus =
@@ -2996,6 +3022,7 @@ function update(dt) {
       !loading &&
       !swapTime &&
       !motion.vault &&
+      !motion.run &&
       cool <= 0
     )
       shoot();
@@ -3264,16 +3291,7 @@ function hud(now, sceneCamera, scope) {
   const showBoard = !!(active && keys.Tab);
   if (showBoard && ($("liveBoard").hidden || now - lastBoard > 200)) {
     lastBoard = now;
-    human.stats.points = points;
-    $("liveStats").innerHTML = standings(
-      actors,
-      match,
-      elapsed,
-      shots,
-      hits,
-      criticals,
-      false,
-    );
+    $("liveStats").innerHTML = matchStandings(false);
   }
   $("liveBoard").hidden = !showBoard;
   drawOverview(showBoard, pos, yaw, foes, match);
@@ -3330,18 +3348,10 @@ function hud(now, sceneCamera, scope) {
     $("hit").style.transform = "translate(-50%,-50%) scale(" + scale + ")";
     $("hit").style.opacity = Math.min(1, hitTime / (hitDuration * 0.45));
   } else $("hit").style.opacity = 0;
-  $("focusDot").hidden = !(
-    (weapon.sidearm || weapon.art === "shotgun") &&
-    !stationChoice(weapon.fittings ?? 0, 2) &&
-    zoom > 0.81 &&
-    !loading &&
-    !swapTime &&
-    !respawn
-  );
   $("cross").style.opacity =
     (1 - model.inspecting) *
     (1 - motion.vaultWeight) *
-    (weapon.scoped && zoom > 0.62 ? 0 : 1 - zoom) *
+    (1 - T.MathUtils.smoothstep(zoom, 0, 0.8)) *
     (1 - motion.run * 0.87) *
     (loading ? 0.2 : 1);
   $("cross").style.transform =
@@ -3638,13 +3648,14 @@ function frame(now) {
     dt,
   );
   camera.rotation.set(
-    pitch + recovery + kick * 0.19,
+    pitch + (model.firingPitch ?? recovery + kick * 0.19),
     yaw,
     motion.roll + lens * (bank + strideRoll) * ((tuning?.sway ?? 100) / 100),
     "YXZ",
   );
+  const aimedFov = tuning?.aimFov ?? weapon.fov;
   camera.fov =
-    T.MathUtils.lerp(tuning?.fov ?? +$("fov").value, weapon.fov, zoom) +
+    T.MathUtils.lerp(tuning?.fov ?? +$("fov").value, aimedFov, zoom) +
     motion.fov * (1 - zoom) +
     lens * 7;
   camera.updateProjectionMatrix();
@@ -3655,6 +3666,8 @@ function frame(now) {
     * (1 - model.inspecting);
   model.update({
     raise,
+    presented: draw,
+    eyeRotation: camera.quaternion,
     display,
     overrun: fittings.overrun,
     aspect: view.aspect,
@@ -3694,6 +3707,10 @@ function frame(now) {
     p.y = f.rig.position.y + (p.y > 0 ? surfaceHeight(blocks,p.x,p.z,.25,p.y+.01) : 0);
     f.shadow.visible = f.root.visible;
   }
+  const shownModel = visibleViewModel();
+  const showWeapon = !!shownModel;
+  const scope = shownModel?.scope;
+  scope?.prepare(camera, view, model.shouldered, fittedSight(weapon).magnification, aimedFov);
   // Input, simulation, view-model animation, audio and replay sampling stay
   // on the browser clock. Only skip the expensive rendering work.
   if (active && (!network || network.latest))
@@ -3704,6 +3721,7 @@ function frame(now) {
   }
   const renderDelta = Math.min(0.1, Math.max(0, (now - renderTime) / 1000));
   renderTime = now;
+  const measuring = active && frameStats.begin(!!trial?.range);
   animateAir(now * 0.001);
   updateGantry(now * 0.001);
   updateMist(now * 0.001);
@@ -3713,33 +3731,39 @@ function frame(now) {
   // Reuse one transform update across the depth, mirror and main passes.
   world.updateMatrixWorld();
   updateContacts();
-  refreshSun();
-  const showWeapon = !respawn && hands.visible;
-  const scope = showWeapon ? model.scope : null;
-  const sceneCamera = scope?.prepare(camera, view, zoom, weapon.fov, model.shouldered) ?? camera;
   const high = +$("quality").value > 1;
+  const inspection = trial?.range ? editor.inspector.current(high, display) : null;
+  if (!inspection?.geometry) refreshSun();
   const scale = worldBudget.begin(
     (high && $("resolution").value === "adaptive") ||
       (world.userData.mobile && ["auto","adaptive"].includes($("resolution").value)),
-    active && showWeapon && !display && !scope?.bell.w && !document.hidden,
+    active && !inspection && showWeapon && !display && !(weapon.scoped && scope?.bell.w) && !document.hidden,
     renderDelta,
     limit,
     world.userData.mobile,
+    measuring,
   );
   let radiance;
   try {
-    const focused = !display && scope?.bell.w > .994 && model.shouldered > .96;
-    reflect(sceneCamera, high, cull, focused);
-    hands.environmentRotation.y = skyYaw - yaw;
-    hud(now, sceneCamera, scope);
-    if (showWeapon) lightWeapon(hands, camera, lightGrid);
+    const focused = weapon.scoped && !display && scope?.bell.w > .994 && model.shouldered > .96;
+    if (!inspection?.geometry) reflect(camera, high, cull, focused);
+    hands.environmentRotation.setFromQuaternion(
+      eyeOrientation.copy(camera.quaternion).invert().multiply(skyOrientation),
+    );
+    hud(now, camera, scope);
+    if (showWeapon && !inspection?.geometry && !inspection?.hideHands) {
+      lightEquipment({
+        camera, view, hands, shadow: sun.shadow, depth: refreshSun.staticDepth,
+        scale: worldScale[weapon.art], proximity: wallPose, display, high,
+      });
+    }
     if (showWeapon && display) {
       hands.children[0].intensity = T.MathUtils.lerp(hands.children[0].intensity, 2.45, display * 0.45);
       hands.environmentIntensity += 0.19 * display;
     }
     radiance = drawScene(
       world,
-      sceneCamera,
+      camera,
       now * 0.001,
       high,
       active
@@ -3748,20 +3772,22 @@ function frame(now) {
       renderDelta,
       lens,
       tuning,
-      showWeapon ? hands : null,
+      showWeapon && !inspection?.hideHands ? hands : null,
       view,
-      scope,
+      inspection?.hideHands ? null : scope,
       display,
       showWeapon ? model.shouldered : 0,
       cull,
       scale,
+      inspection,
     );
   } finally {
-    worldBudget.end();
+    const gpu = worldBudget.end();
+    if (measuring) frameStats.end(now, drawScene.worldScale, gpu);
   }
   if (fittings.active) fittings.draw(model, view, display);
   const ring = $("scope");
-  ring.hidden = !scope || zoom < 0.745 || model.shouldered < 0.745;
+  ring.hidden = !weapon.scoped || !scope || zoom < 0.745 || model.shouldered < 0.745;
   if (!ring.hidden) {
     ring.style.opacity = String(T.MathUtils.smoothstep(zoom, 0.745, 0.92));
     ring.style.left = scope.aim.x * 100 + "%";
@@ -3769,7 +3795,7 @@ function frame(now) {
     $("focusArc").style.strokeDashoffset = String(1 - scopeFocus);
     $("scope").classList.toggle("ready", scopeFocus >= 1);
   }
-  if (!touch.enabled) drawVisor({
+  if (!touch.enabled && !inspection) drawVisor({
     display,
     radiance,
     mapTime,

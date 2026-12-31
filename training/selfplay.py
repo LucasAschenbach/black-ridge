@@ -1,4 +1,4 @@
-"""Local 4v4 self-play with periodic browser-compatible exports."""
+"""Local multi-agent self-play with periodic browser-compatible exports."""
 
 import argparse
 import hashlib
@@ -9,6 +9,8 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+import multimode
+import strategic
 import torch as t
 import yaml
 from batch import Batch
@@ -50,16 +52,33 @@ def export(out, actor, base, c, step):
             mean_pool=c.get("mean_pool", False),
             visible_enemies=c.get("visible_enemies", False),
         )
+    if c.get("strategic"):
+        model["selfplay"].update(
+            version=4, strategic=True, mechanics=strategic.calibration(c)
+        )
+        if actor.camera_bins is not None:
+            del model["selfplay"]["aim_std"]
+            model["selfplay"].update(version=5, camera_bins=actor.camera_bins.tolist())
+    if c.get("multimode"):
+        model["selfplay"].update(version=6, multimode=True)
     probe = t.randn(
         1,
         8,
         (
-            201
-            if c.get("robust")
+            strategic.WIDTH + strategic.MODE_WIDTH * c.get("multimode", False)
+            if c.get("strategic")
             else (
-                193
-                if c.get("adaptive")
-                else 153 if c.get("weapons") else 137 if c.get("entities") else 65
+                201
+                if c.get("robust")
+                else (
+                    193
+                    if c.get("adaptive")
+                    else 153
+                    if c.get("weapons")
+                    else 137
+                    if c.get("entities")
+                    else 65
+                )
             )
         ),
         generator=t.Generator().manual_seed(37),
@@ -68,6 +87,9 @@ def export(out, actor, base, c, step):
         # Cover cache hits and transitions with varying live state.
         probe[:, :, 137:139] = probe[:, :1, 137:139].clone()
         probe[:, :, 153:191] = probe[:, :1, 153:191].clone()
+        if c.get("strategic"):
+            probe[:, :, 253:259] = probe[:, :1, 253:259].clone()
+            probe[:, 1, 253] += 0.4
         probe[:, 3:5, 170] += 1
         probe[:, 5:7, 187] += 0.5
     write(out / "model.json", model)
@@ -156,10 +178,18 @@ def fork_state(spec):
 
 
 def compare(out, c, step, reference):
-    v2 = bool(c.get("warm_start"))
+    strategy = bool(c.get("strategic"))
+    v2 = bool(c.get("warm_start")) or strategy
     challenge = reference in ("novel", "static", "joint")
     parent = reference == "baseline" or challenge
-    opponent = baseline(c) if parent else source(c) if v2 else ROOT / c["init"]
+    if strategy:
+        opponent = Path(c["sparring"]) if parent else ROOT / c["init"] / "model.json"
+        if parent and c.get("multimode"):
+            opponent = out / "actor-0.json"
+        elif parent and c.get("comparison_sha"):
+            opponent = ROOT / c["comparison_run"] / "model.json"
+    else:
+        opponent = baseline(c) if parent else source(c) if v2 else ROOT / c["init"]
     shards = min(c.get("eval_shards", 1), c["eval_pairs"])
 
     def simulate(index):
@@ -176,9 +206,17 @@ def compare(out, c, step, reference):
                     str(index),
                     str(shards),
                     (
-                        reference
-                        if challenge
-                        else "duel" if parent else "v3" if c.get("v3") else "v2"
+                        ("strategic-novel" if challenge else "strategic")
+                        if strategy
+                        else (
+                            reference
+                            if challenge
+                            else "duel"
+                            if parent
+                            else "v3"
+                            if c.get("v3")
+                            else "v2"
+                        )
                     ),
                 ]
             )
@@ -187,11 +225,20 @@ def compare(out, c, step, reference):
     with ThreadPoolExecutor(shards) as workers:
         rows = [row for batch in workers.map(simulate, range(shards)) for row in batch]
     rows.sort(key=lambda r: (r["mode"] != "tdm", r["seed"], r["side"]))
-    write(out / f"{reference}-{step}.json", rows)
     prefix = "eval" if reference == "league" else reference
     stats = {}
+    if strategy:
+        from calibrate import evaluation
+
+        for key, value in evaluation(rows).items():
+            stats[f"mechanics_{prefix}/{key}"] = value
+    write(out / f"{reference}-{step}.json", rows)
     for mode in (
-        ("hardpoint",) if reference in ("static", "joint") else ("tdm", "hardpoint")
+        strategic.modes(c)
+        if strategy
+        else (
+            ("hardpoint",) if reference in ("static", "joint") else ("tdm", "hardpoint")
+        )
     ):
         margins = [r["margin"] for r in rows if r["mode"] == mode]
         stats[f"{prefix}/{mode}_margin"] = sum(margins) / len(margins)
@@ -200,6 +247,10 @@ def compare(out, c, step, reference):
         ) / len(margins)
         if v2:
             games = [r for r in rows if r["mode"] == mode]
+            if mode == "ffa":
+                stats[f"{prefix}/ffa_points"] = sum(
+                    r["placement"] for r in games
+                ) / len(games)
             if c.get("weapons"):
                 for metric in (
                     "draws_per_min",
@@ -255,10 +306,46 @@ def compare(out, c, step, reference):
     return stats
 
 
+def encounters(out, c, step):
+    stats = {}
+    path = out / f"encounters-{step}.json"
+    stats.update(
+        json.loads(
+            subprocess.check_output(
+                [
+                    "node",
+                    "training/encounters.mjs",
+                    out / "model.json",
+                    path,
+                    str(c["encounter_trials"]),
+                ]
+            )
+        )
+    )
+    write(out / "encounters.json", json.loads(path.read_text()))
+    return stats
+
+
 def evaluate(out, c, step):
     with ThreadPoolExecutor(2) as pool:
         a, b = pool.map(lambda ref: compare(out, c, step, ref), ["league", "initial"])
     stats = {**a, **b}
+    if c.get("strategic"):
+        for ref in ("baseline", "novel"):
+            stats.update(compare(out, c, step, ref))
+        for ref in ("baseline", "novel"):
+            stats[ref + "/score"] = sum(
+                stats[ref + "/" + m + "_points"] for m in strategic.modes(c)
+            ) / len(strategic.modes(c))
+        stats.update(encounters(out, c, step))
+        stats.update(
+            {
+                "human/" + k: v
+                for k, v in c["calibration"]["human"].items()
+                if v is not None
+            }
+        )
+        return stats
     if c.get("fork_run") or c.get("transfer_run"):
         stats.update(compare(out, c, step, "baseline"))
         stats["baseline/score"] = (
@@ -299,6 +386,12 @@ def main():
     )
     parser.add_argument("--resume")
     parser.add_argument("--init")
+    parser.add_argument(
+        "--check",
+        action="store_true",
+        default=None,  # Fork validation treats any non-None option as an override.
+        help="Validate a strategic setup without starting a run or taking optimizer steps",
+    )
     for key in (
         "updates",
         "envs",
@@ -311,6 +404,7 @@ def main():
     args = parser.parse_args()
     t.set_num_threads(1)
     ck = None
+    parent = None
     if args.resume:
         out = ROOT / args.resume
         ck = t.load(out / "resume.pt", weights_only=True, map_location="cpu")
@@ -338,6 +432,8 @@ def main():
     else:
         config_path = Path(args.config)
         c = yaml.safe_load(config_path.read_text())
+        if c.get("stage_parent"):
+            c, parent = multimode.source(c)
         if c.get("fork_run"):
             if any(
                 v is not None
@@ -391,6 +487,20 @@ def main():
         )
     basepath = ROOT / c["init"] / "model.json"
     base = json.loads(basepath.read_text())
+    strategy = bool(c.get("strategic"))
+    if args.check and (not strategy or ck):
+        parser.error("--check requires a new strategic config")
+    if strategy:
+        strategic.validate(base, c)
+        if c.get("comparison_sha"):
+            path = ROOT / c["comparison_run"] / "model.json"
+            if hashlib.sha256(path.read_bytes()).hexdigest() != c["comparison_sha"]:
+                raise ValueError("Frozen comparison checkpoint changed")
+    elif (
+        base["schema"]["version"] != "ridge-1"
+        or base.get("architecture", "GRU") != "GRU"
+    ):
+        raise ValueError("This self-play trainer requires a ridge-1 GRU anchor")
     sha = hashlib.sha256(basepath.read_bytes()).hexdigest()
     if "selfplay" in base or sha != c.get("anchor_sha", sha):
         raise ValueError("Expected unchanged BC anchor")
@@ -403,9 +513,25 @@ def main():
     )
     random.seed(c["seed"])
     t.manual_seed(c["seed"])
-    v2 = bool(c.get("warm_start"))
+    v2 = bool(c.get("warm_start")) or strategy
     t.set_num_threads(c.get("threads", 1))
-    if c.get("weapons"):
+    if strategy:
+        camera = strategic.camera_prior(c)
+        actor = strategic.StrategicActor(base, camera, c.get("multimode", False))
+        c.update(
+            prior="LSTM imitation",
+            benchmark="Scripts, imitation, FiLM and unseen scenarios",
+        )
+        if c.get("camera"):
+            c.update(
+                prior="Categorical camera imitation",
+                benchmark="Scripts, imitation, LSTM 100M and unseen scenarios",
+            )
+        if c.get("multimode"):
+            c.update(
+                benchmark="Five modes vs frozen stage parent, scripts and imitation"
+            )
+    elif c.get("weapons"):
         from weapons import WeaponActor
 
         if not (v2 and c.get("v3") and c.get("modern") and c.get("entities")):
@@ -431,19 +557,20 @@ def main():
             )
         if c["envs"] % c["workers"]:
             parser.error("workers must divide envs")
-        warm_start(actor, base, c)
-        c.update(
-            benchmark="Regular scripts and frozen source",
-            prior="v2" if c.get("v3") else "v1",
-            architecture="MAPPO",
-        )
+        if not strategy:
+            warm_start(actor, base, c)
+            c.update(
+                benchmark="Regular scripts and frozen source",
+                prior="v2" if c.get("v3") else "v1",
+                architecture="MAPPO",
+            )
 
     if c.get("v3"):
         if c.get("auxiliary") and c["horizon"] < 32:
             parser.error("Auxiliary targets require at least 32 steps")
         # Keep initialization and rollout sampling independent across ablations.
         with t.random.fork_rng():
-            if c.get("entities"):
+            if c.get("entities") and not strategy:
                 probe = t.randn(4, 64, 137)
                 expected = actor(probe[..., :65]).detach()
                 actor.entities = Entities(
@@ -456,7 +583,13 @@ def main():
             if c.get("auxiliary"):
                 actor.aux = t.nn.Linear(c["hidden"], 13)
     critic = TeamValue(c["hidden"]) if c.get("team_value") else Critic()
-    if c.get("adaptive"):
+    if strategy:
+        critic.multimode = c.get("multimode", False)
+        critic.configuration = t.nn.Linear(
+            strategic.TAIL + strategic.MODE_WIDTH * critic.multimode, 64, bias=False
+        )
+        t.nn.init.zeros_(critic.configuration.weight)
+    elif c.get("adaptive"):
         if not (
             c.get("transfer_run")
             and c.get("weapons")
@@ -489,6 +622,13 @@ def main():
         for m, key in [(actor, "learning_rate"), (critic, "critic_lr")]
     ]
     modules = [actor, critic, *optimizers]
+    fresh = None
+    if parent:
+        fresh = multimode.transfer(parent, modules)
+        multimode.verify(parent, actor, critic, base, camera)
+    if args.check:
+        strategic.check(base, c, actor, critic, export, fresh)
+        return
     start = 0
     if ck:
         start = ck["step"]
@@ -503,6 +643,11 @@ def main():
         export(out, actor, base, c, start)
         if (out / "model.json").read_bytes() != baseline(c).read_bytes():
             raise ValueError("Restored actor differs from baseline")
+    elif strategy and camera and not ck:
+        # Preserve the fitted policy for direct comparisons before any PPO steps.
+        export(out, actor, base, c, 0)
+        (out / "actor-0.json").write_bytes((out / "model.json").read_bytes())
+        write(out / "camera-fit.json", camera["history"])
     history = out / "metrics.jsonl"
     if ck:
         history.write_text("".join(ck["history"]))
@@ -536,12 +681,14 @@ def main():
             c.get("weapons", False),
             c.get("adaptive", False),
             bool(c.get("robust")),
+            strategy,
+            c.get("multimode", False),
         )
         if v2
         else Pool(c["envs"])
     ) as pool:
         league = (Curriculum if v2 else League)(
-            pool, actor, c, ck["league"] if ck else None
+            pool, actor, c, ck["league"] if ck else fresh
         )
         if not ck:
             f = pool.schema if v2 else league.frames[0]
@@ -595,7 +742,14 @@ def main():
                 league.snapshot(step)
             final = reached or step == c["updates"]
             test = c["eval_pairs"] and (final or step % c["eval_every"] == 0)
-            save = final or test or step % c["save_every"] == 0 or (v2 and step == 4)
+            probe = strategy and (step == 4 or step % c["probe_every"] == 0)
+            save = (
+                final
+                or test
+                or probe
+                or step % c["save_every"] == 0
+                or (v2 and step == 4)
+            )
             if save:
                 export(out, actor, base, c, step)
             if test:
@@ -608,11 +762,13 @@ def main():
                             )
                         )
                     )
-                # Preserve each evaluated actor in case later training regresses.
-                if c.get("keep_evaluated"):
-                    (out / f"actor-{step}.json").write_bytes(
-                        (out / "model.json").read_bytes()
-                    )
+            elif probe:
+                stats.update(encounters(out, c, step))
+            # Preserve each evaluated actor in case later training regresses.
+            if (test or probe) and c.get("keep_evaluated"):
+                (out / f"actor-{step}.json").write_bytes(
+                    (out / "model.json").read_bytes()
+                )
             line = json.dumps(stats, allow_nan=False)
             print(line, flush=True)
             with history.open("a") as fp:
@@ -642,6 +798,7 @@ def main():
             for name in (
                 "model.json",
                 "config.json",
+                "camera-fit.json",
                 f"league-{step}.json",
                 f"initial-{step}.json",
                 f"baseline-{step}.json",
@@ -649,6 +806,7 @@ def main():
                 f"static-{step}.json",
                 f"joint-{step}.json",
                 f"robust-{step}.json",
+                "encounters.json",
             ):
                 if (out / name).exists():
                     art.add_file(str(out / name))

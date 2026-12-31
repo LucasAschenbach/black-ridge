@@ -56,6 +56,7 @@ Run `npm run verify` for the headless unit tests and production build. The brows
 | Command | Requires | Coverage |
 | --- | --- | --- |
 | `npm run test:unit` | Node | Gameplay, match rules, audio cues and multiplayer simulation |
+| `npm run release:check` | Chrome, Node | Unit suite, static build, size limit, desktop and touch game launch |
 | `npm run test:mobile` | Vite on 5173 | Chrome touch input, rotation, scope, field kit and WebGL loss recovery |
 | `npm run test:mobile:private` | Built game on 2567 | Two touch clients, reconnect, results, rematch and host transfer |
 | `npm test` | Vite on 5173 | Movement, interactions, lobby and Hardpoint |
@@ -63,6 +64,28 @@ Run `npm run verify` for the headless unit tests and production build. The brows
 | `npm run test:private` | Fresh build served on 2567 | Host permissions, invites, reconnects and rematches |
 | `npm run simulate -- 100` | Node | 100 seeded bot matches with one JSON report per match |
 | `npm run simulate -- --trace 7 2` | Node | Follow bot 2 in seed 7. Each change in behavior or evidence source prints its match time, life, intent, confidence and movement destination. The last line is the match summary. |
+
+## Static game releases
+
+Run `npm run release:check` for a local rehearsal. It builds into `previews/site/dist` while the unit suite runs. Chrome starts both client profiles against that build and checks the versioned operator assets, settings gear, local-tool exclusion and the transition into gameplay. This leaves the LAN server's `dist/` alone. Neither release command publishes anything.
+
+For a production release, open the existing static Site with the Sites source helper. Set `SITE` to its checkout path and `BUILDER` to the installed Sites `scripts/build-site.mjs` path. From the game repository, generate and review the patch.
+
+```sh
+npm run release:patch -- "$SITE"
+git apply --stat previews/site/changes.patch
+```
+
+This compares the working files with the separate checkout and checks that the binary patch applies. It covers the client, public assets, multiplayer, recording, tests and release tooling. New files are included. Local experiments, training runs, hidden files, host configuration and deletions are excluded. Inspect the diff for unrelated changes. Append specific paths to narrow the selection, for example `npm run release:patch -- "$SITE" src/ui/deployment.css`. Handle intentional deletions or changes outside the selected paths separately.
+
+Apply the reviewed patch to the clean checkout and run the checks there.
+
+```sh
+git -C "$SITE" apply "$PWD/previews/site/changes.patch"
+(cd "$SITE" && npm run release:check -- "$BUILDER")
+```
+
+The static manifest selects the hosted build automatically. Production uses the checkout's `VITE_MULTIPLAYER_URL` and `VITE_RECORDING_URL`. The build skips LAN gzip sidecars and checks the 256 MiB expanded limit. When these checks pass and inputs are unchanged, run the Sites source helper with `COPYFILE_DISABLE=1` on macOS and an empty remaining command list. It handles the source commit and archive. Save and deploy that version through Sites, preserving the existing audience.
 
 ## Hosting a separate server
 

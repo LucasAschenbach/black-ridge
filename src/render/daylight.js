@@ -61,6 +61,7 @@ export async function evening(world, hands, renderer) {
 
 // A small mirrored view supplies local reflections, including moving actors.
 // Render the world only, reusing the normal view's shadow maps.
+export const mirrorScale = [0.95, 0.92];
 export function puddles(world, renderer, road, uniforms) {
   const mirror = new T.PerspectiveCamera(),
     dir = new T.Vector3(),
@@ -120,7 +121,12 @@ export function puddles(world, renderer, road, uniforms) {
     // can land on the paving. Account for the player's roll and leave a
     // guard band for water distortion and the reprojection between frames.
     const basis = view.matrixWorld.elements,
-      lens = view.projectionMatrix.elements;
+      lens = mirror.projectionMatrix.elements;
+    // Keep the edge of the reflection off the screen, including when
+    // ADS removes the barrel distortion. Budget the extra rays inside
+    // the existing texture. Use the padded projection for culling too.
+    lens[0] *= mirrorScale[0];
+    lens[5] *= mirrorScale[1];
     const horizon =
       ((Math.abs(basis[1]) / lens[0] - dir.y) * lens[5]) /
       Math.max(0.0001, basis[5]);
@@ -147,9 +153,8 @@ export function puddles(world, renderer, road, uniforms) {
     // even as the lens tilts. No render-target allocation on camera motion.
     target.viewport.set(0, 0, width, rows);
     const fraction = rows / height;
-    const p = mirror.projectionMatrix.elements;
-    p[5] /= fraction;
-    p[9] = (p[9] + fraction - 1) / fraction;
+    lens[5] /= fraction;
+    lens[9] = (lens[9] + fraction - 1) / fraction;
     mirror.projectionMatrixInverse.copy(mirror.projectionMatrix).invert();
     const auto = renderer.shadowMap.autoUpdate;
     renderer.shadowMap.autoUpdate = false;

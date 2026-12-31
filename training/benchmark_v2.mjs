@@ -8,7 +8,8 @@ const load = (p) => JSON.parse(readFileSync(p));
 const challenger = load(dir + "/model.json"),
   opponent = load(source);
 const staticZone = ["static", "joint"].includes(suite);
-const novel = ["novel", "joint"].includes(suite);
+const strategic = suite.startsWith("strategic");
+const novel = ["novel", "joint", "strategic-novel"].includes(suite);
 const scripted = reference === "league";
 function play(mode, seed, side, index) {
   const all = [0, 1, 2, 3, 4, 5, 6, 7],
@@ -17,6 +18,12 @@ function play(mode, seed, side, index) {
     {
       seed,
       ...(novel && { domain: "novel" }),
+      ...(strategic && novel && { start: "random" }),
+      ...(strategic &&
+        novel &&
+        mode === "hardpoint" && {
+          rules: { period: 601, radius: 3.75, kill: 1, inside: 3 },
+        }),
       ...(staticZone && {
         rules: { period: 601, radius: 3.75, kill: 1, inside: 3 },
       }),
@@ -36,6 +43,7 @@ function play(mode, seed, side, index) {
   const points = [],
     entered = [],
     visits = new Set();
+  const traces = [];
   const history = ids.map(() => ({}));
   let live = 0,
     changes = 0,
@@ -53,8 +61,15 @@ function play(mode, seed, side, index) {
       score = game.scores[side],
       other = game.scores[1 - side];
     const before = ids.map((id) => e.controllers.get(id).obs?.x);
+    const camera =
+      strategic &&
+      ids.map((id) => ({
+        ...e.controllers.get(id).raw,
+        beforeYaw: e.sim.actors[id].yaw,
+        beforePitch: e.sim.actors[id].pitch,
+      }));
     for (let i = 0; i < 3; i++) e.tick();
-    if (!game.tdm) {
+    if (mode === "hardpoint") {
       const p = (points[zone] ??= { score: 0, conceded: 0, seconds: 0 });
       p.score += game.scores[side] - score;
       p.conceded += game.scores[1 - side] - other;
@@ -79,22 +94,44 @@ function play(mode, seed, side, index) {
         }
       }
       const h = history[j];
+      const visible = strategic ? camera[j].yaw !== null : x[25];
+      if (strategic) {
+        // Temporary evaluation data. The trainer aggregates by life, then
+        // discards frame traces before writing results or sending metrics.
+        if (!h.trace) traces.push((h.trace = []));
+        const raw = camera[j];
+        const events = e.events.filter((ev) => ev.from === id);
+        h.trace.push([
+          +visible,
+          raw.yaw ?? 0,
+          x[9],
+          x[12],
+          +raw.damage,
+          raw.right ?? 0,
+          e.sim.actors[id].yaw - raw.beforeYaw,
+          e.sim.actors[id].pitch - raw.beforePitch,
+          v[16],
+          +events.some((ev) => ev.kind === "shot"),
+          +events.some((ev) => ev.kind === "hit"),
+        ]);
+      }
       live++;
       if (h.keys && h.keys.some((b, i) => v[i + 2] !== b)) changes++;
       h.keys = v.slice(2, 6);
       fire += v[16];
-      blind += v[16] * (1 - x[25]);
-      if (x[25] && !h.visible && !v[16]) h.contact = e.sim.tick;
-      if (!x[25]) h.contact = null;
+      blind += v[16] * (1 - visible);
+      if (visible && !h.visible && (strategic || !v[16]))
+        h.contact = e.sim.tick;
+      if (!visible) h.contact = null;
       if (v[16] && h.contact != null) {
         latency += (e.sim.tick - h.contact) / 60;
         contacts++;
         h.contact = null;
       }
-      h.visible = x[25];
+      h.visible = visible;
       stall += +(Math.hypot(x[5], x[6]) < 0.03);
       visits.add(Math.floor(x[0] * 16) + "," + Math.floor(x[1] * 12));
-      if (!game.tdm && Math.hypot(x[19], x[20]) * 32 <= game.radius)
+      if (mode === "hardpoint" && Math.hypot(x[19], x[20]) * 32 <= game.radius)
         entered[zone] ??= points[zone].seconds;
     });
   }
@@ -105,7 +142,31 @@ function play(mode, seed, side, index) {
     seed,
     operator: e.config.operator,
     side,
-    margin: scores[side] - scores[1 - side],
+    ...(strategic && { traces }),
+    // Every FFA seat fights every other seat. Compare all 16 cross-policy
+    // placements within this match, counting a tie as half a point.
+    ...(mode === "ffa"
+      ? {
+          margin:
+            ids.reduce((s, i) => s + scores[i], 0) / 4 -
+            all
+              .filter((i) => i % 2 !== side)
+              .reduce((s, i) => s + scores[i], 0) /
+              4,
+          placement:
+            ids.reduce(
+              (s, i) =>
+                s +
+                all
+                  .filter((j) => j % 2 !== side)
+                  .reduce(
+                    (v, j) => v + (1 + Math.sign(scores[i] - scores[j])) / 2,
+                    0,
+                  ),
+              0,
+            ) / 16,
+        }
+      : { margin: scores[side] - scores[1 - side] }),
     scores: [...scores],
     points,
     entered,
@@ -125,7 +186,16 @@ function play(mode, seed, side, index) {
   };
 }
 const rows = [];
-for (const mode of staticZone ? ["hardpoint"] : ["tdm", "hardpoint"])
+for (const mode of strategic
+  ? [
+      "tdm",
+      "hardpoint",
+      "elimination",
+      ...(challenger.selfplay?.multimode ? ["ffa", "domination"] : []),
+    ]
+  : staticZone
+    ? ["hardpoint"]
+    : ["tdm", "hardpoint"])
   for (let i = Number(shard); i < Number(pairs); i += Number(shards))
     for (const side of [0, 1])
       rows.push(

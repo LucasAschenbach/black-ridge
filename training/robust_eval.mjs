@@ -2,10 +2,11 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { Environment } from "./environment.js";
 import { packet } from "./interface.js";
+import { feedbackVersion } from "./feedback.js";
 const [file, heldout, destination, n = "24"] = process.argv.slice(2);
 const load = (p) => JSON.parse(readFileSync(p));
 const model = load(file),
-  foe = load(heldout);
+  foe = heldout === "--drills" ? null : load(heldout);
 const rows = [],
   stats = { "robust/trials": +n };
 if (!Number.isInteger(+n) || +n < 4 || +n % 2)
@@ -13,6 +14,7 @@ if (!Number.isInteger(+n) || +n < 4 || +n % 2)
 const mean = (a) => a.reduce((s, v) => s + v, 0) / a.length;
 const median = (a) => a.sort((x, y) => x - y)[Math.floor(a.length / 2)];
 function drill(mode, seed, kind) {
+  const masked = kind === "masked";
   const offset = kind === "diagonal" ? (seed % 2 ? 2 : -2) : 0;
   const env = new Environment(
     { scenario: "behind", human: 1, mode, seed },
@@ -23,6 +25,8 @@ function drill(mode, seed, kind) {
     [a, 0, 16],
     [b, offset, 19],
   ]) {
+    // This is a mid-life ambush. Spawn protection would suppress the stimulus.
+    v.protectedUntil = 0;
     v.player.reset(x, z);
     Object.assign(v.p, { x, z });
   }
@@ -36,11 +40,14 @@ function drill(mode, seed, kind) {
     heard = false;
   const life = a.life;
   for (let j = 0; j < 40; j++) {
+    // Keep health, flash, sounds, hit events and RNG identical. Remove only
+    // the two bearing components before the next decision.
+    if (masked) env.controllers.get(0).obs.x.fill(0, 50, 52);
     for (let tick = 0; tick < 3; tick++) {
       if (kind === "walk" || (!tick && (j === 0 || j === 25))) {
         const u = Array(17).fill(0);
         if (kind === "walk") u[2] = +(j < 8);
-        if (kind === "rear" || kind === "diagonal") {
+        if (kind === "rear" || kind === "diagonal" || masked) {
           u[16] = 1;
           if (j === 25) b.yaw = Math.atan2(b.p.x - a.p.x, b.p.z - a.p.z);
         }
@@ -158,7 +165,9 @@ function match(mode, seed, side) {
 }
 for (const mode of ["tdm", "hardpoint"]) {
   const put = (key, v) => (stats["robust/" + mode + "_" + key] = v);
-  for (const kind of ["rear", "diagonal", "walk", "silent"]) {
+  const kinds = ["rear", "diagonal", "walk", "silent"];
+  if (model.schema.version === feedbackVersion) kinds.push("masked");
+  for (const kind of kinds) {
     const trials = Array.from({ length: +n }, (_, i) =>
       drill(mode, 156001 + i, kind),
     );
@@ -166,7 +175,9 @@ for (const mode of ["tdm", "hardpoint"]) {
     put(kind + "_heard", mean(trials.map((t) => +t.heard)));
     put(kind + "_turn", mean(trials.map((t) => +(t.turn !== null))));
     put(kind + "_sight", mean(trials.map((t) => +(t.sight !== null))));
-    if (["rear", "diagonal"].includes(kind)) {
+    if (["rear", "diagonal", "masked"].includes(kind)) {
+      if (trials.some((t) => !t.hit))
+        throw Error("Ambush failed to deal damage");
       put(kind + "_hit", mean(trials.map((t) => +t.hit)));
       put(kind + "_survival", mean(trials.map((t) => +t.alive)));
       // Restricted time to turn. A death or missed response costs the full window.
@@ -186,6 +197,7 @@ for (const mode of ["tdm", "hardpoint"]) {
       mean(trials.map((t) => +(t.latency !== null))),
     );
   }
+  if (!foe) continue;
   const games = [];
   for (let i = 0; i < +n / 2; i++)
     for (const side of [0, 1]) games.push(match(mode, 1619000 + i, side));

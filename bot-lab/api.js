@@ -172,12 +172,15 @@ export function api(server) {
                 ".json",
               [],
             );
-            row.matches[key] = games.map(({ seed, mode, side, margin }) => ({
-              seed,
-              mode,
-              side,
-              margin,
-            }));
+            row.matches[key] = games.map(
+              ({ seed, mode, side, margin, placement }) => ({
+                placement,
+                seed,
+                mode,
+                side,
+                margin,
+              }),
+            );
           }
           return JSON.stringify(row);
         });
@@ -205,8 +208,10 @@ export function api(server) {
             const last = existsSync(root + p + "metrics.jsonl")
               ? lastMetric(root + p + "metrics.jsonl")
               : {};
+            const probe = optional(p + "encounters.json", null);
             return {
               id,
+              encounters: probe && { epoch: probe.epoch, stats: probe.stats },
               ready:
                 existsSync(root + p + "model.json") &&
                 existsSync(root + p + "probe.json"),

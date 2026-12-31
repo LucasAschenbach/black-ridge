@@ -1,0 +1,10 @@
+# Continue the completed 30M run in a separate directory.
+fork_run: 20261223-085217-e0f66a
+fork_step: 1702
+fork_sha: 0427ee1f1ced9582848cae17152b6450cf42a80d822869c8219fbfd0fd482159
+baseline_sha: 641fc00461da26cf23f6a58c1632575bfe657641e9850b4c6056291d980286e6
+group: strategic-v1
+variant: lstm_memory_human_100m
+budget: 100000000
+updates: 8192
+change_note: Continue the 30M LSTM from update 1702 to 100M total decisions. Keep the optimizer states, opponent league, human mechanics and scenario mix unchanged to test whether rear attack responses emerge with more training.

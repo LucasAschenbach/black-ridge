@@ -144,7 +144,26 @@ function terrainMesh(layers, columns, side, stone, mobile) {
   return mesh;
 }
 
+// The range inspector needs the same projection and billboard placement
+// as the lit scene, including the depth interval beyond the arena.
+export const basinProjection = `
+  vec4 projectBasin(vec3 eye){
+    vec4 p=projectionMatrix*vec4(eye,1.);
+    p.z=p.w*(.999987 - .063/length(eye));
+    return p;
+  }`;
+export const pinePlacement = `
+  vec3 pineVertex(vec4 root, out vec2 tex, out vec3 axis){
+    axis=normalize(vec3(-root.z,0.,root.x));
+    vec3 offset=axis*position.x*.5+vec3(0.,position.y,0.);
+    float id=float(gl_InstanceID);
+    float variant=fract(id*.618034);
+    float face=fract(id*.32187)>.5?1.:-1.;
+    tex=vec2((floor(variant*8.)+.5+position.x*face)*.125,position.y);
+    return root.xyz+offset*root.w;
+  }`;
 const mountainVertex = `
+  ${basinProjection}
   attribute vec4 detail;
   varying vec4 strata;
   varying vec2 tex;
@@ -153,58 +172,58 @@ const mountainVertex = `
     tex = uv;
     strata = detail;
     ray = position - cameraPosition;
-    vec4 p = projectionMatrix * vec4(mat3(viewMatrix)*ray, 1.);
-    // Use the narrow interval beyond the arena for all the distant land.
-    // Preserve perspective and ordering even in planar reflections.
-    p.z = p.w*(.999987 - .063/length(ray));
-    gl_Position = p;
+    gl_Position = projectBasin(mat3(viewMatrix)*ray);
   }
 `;
-const mountainAir = `
+// Sample the same moving air between the eye and the foothills, distant
+// ridges or sky. A ridge stops the integral, it never defines the shape
+// of a cloud. The reflection camera also sees the same world positions.
+const basinAir = `
   uniform vec3 solar;
   uniform highp sampler3D airField;
   uniform float age;
+  float stratus(vec3 p,float middle,float spread){
+    p.x+=age*1.52;
+    vec3 parcel=p*vec3(.00116,.0051,.00116);
+    float shape=textureLod(airField,parcel,0.).x;
+    float curl=textureLod(airField,parcel*vec3(3.43,1.58,3.43)
+      +vec3(-age*.00124,.11,.41),0.).x;
+    float above=(p.y-middle+.036*p.z+spread*(.79*shape+.37*curl-.58))/spread;
+    return exp(-1.48*above*above)*smoothstep(.24,.81,shape*.71+curl*.29);
+  }
+  vec3 airColumn(vec3 incoming,vec3 dir,float distanceToSurface){
+    float low=1.-smoothstep(.06,.52,dir.y);
+    float reach=min(distanceToSurface,1120.);
+    float sun=max(0.,dot(dir,solar));
+    float glow=pow(sun,7.);
+    // The light under the storm is much cooler than the opening toward
+    // Dispatch. Use the same scattering colour on both sides of the crest.
+    vec3 ambient=vec3(.105,.153,.212)+low*vec3(.043,.047,.044);
+    vec3 radiance=ambient+vec3(.247,.177,.103)*glow+vec3(.27,.20,.13)*pow(sun,32.);
+    float optical=reach*(.000065+.00073*low*low);
+    if(dir.y<.62){
+      float nearBank=stratus(cameraPosition+dir*465.,104.,81.);
+      float farBank=stratus(cameraPosition+dir*1040.,313.,139.);
+      float vapour=.89*nearBank*smoothstep(245.,665.,distanceToSurface)
+                  +1.24*farBank*smoothstep(675.,1420.,distanceToSurface);
+      vapour*=1.-smoothstep(.48,.62,dir.y);
+      radiance+=vec3(.067,.064,.057)*min(1.,vapour);
+      optical+=vapour;
+    }
+    return mix(incoming,radiance,1.-exp(-optical));
+  }
+`;
+const mountainAir = `
+  ${basinAir}
   varying vec2 tex;
   varying vec3 ray;
   vec3 valley(vec3 land) {
     float dist=length(ray);
     vec3 dir=ray/dist;
-    float light=max(0.,dot(dir,solar));
-    float low=1.-smoothstep(.102,.438,dir.y);
-    float forward=.44*pow(light,7.)+.67*pow(light,46.);
-    // Every sightline to the mountains crosses the damp air around the
-    // yard. Steep rays leave that layer earlier, then accumulate thinner
-    // haze out to the ridge. Tree crowns and terrain share this path.
-    float basin=1.-smoothstep(.10,.48,dir.y);
-    float opticalDepth=dist*(.00022+.00018*low)+min(dist,480.)*(.00062+.00155*basin);
-    float air=1.-exp(-opticalDepth);
-    vec3 haze=vec3(.122,.17,.221)+.064*low;
-    vec3 col=mix(land,haze,.026+air*.88);
-    // Wisps wrap a contour in world space, leaving the closer side of
-    // each spur visible. The second bank lifts through the rock chimney.
-    vec3 p=ray+cameraPosition;
-    vec3 uvw=p*vec3(.00128,.006,.00128);
-    uvw.x+=age*.00186;
-    float body=textureLod(airField,uvw,0.).x;
-    uvw.y+=(body-.5)*.24;
-    float wisp=textureLod(airField,uvw*vec3(3.2,2.4,2.35)-vec3(age*.0017),0.).x;
-    float bed=p.y+81.*(body-.5)+18.*(wisp-.5);
-    float mist=1.-smoothstep(5.,94.,abs(bed-117.-.048*p.x+.038*p.z));
-    mist+=.8*(1.-smoothstep(5.,185.,abs(bed-312.+.069*p.x+.094*p.z)));
-    float cover=mist*smoothstep(.338,.826,.73*body+.27*wisp);
-    // A band of stratus crosses the valley in front of the upper
-    // forest. Terminate on the incoming terrain, not at the sky.
-    vec3 parcel=cameraPosition+dir*726.;
-    vec3 plume=(parcel+vec3(age*1.6,0.,0.))*vec3(.0017,.009,.0017);
-    float base=textureLod(airField,plume*.73,0.).x;
-    float curl=textureLod(airField,plume*vec3(3.43,1.66,3.43),0.).x;
-    float bank=parcel.y-191.-.055*parcel.z+(base-.5)*53.+(curl-.5)*28.;
-    float veil=(1.-smoothstep(4.,74.,abs(bank)))*smoothstep(.325,.83,.65*base+.35*curl);
-    float crossing=smoothstep(646.,924.,dist);
-    float hazeMix=1.-(1.-.34*cover)*(1.-.55*veil*crossing);
-    col=mix(col,vec3(.28,.337,.395)+vec3(.166,.126,.082)*forward,hazeMix);
-    col+=vec3(.131,.091,.058)*forward*(.42+.45*low+.3*air);
-    return col;
+    // The dry air behind the banks separates the overlapping ridges.
+    float falloff=1.-exp(-dist*.000246);
+    vec3 haze=vec3(.106,.152,.201)+vec3(.192,.143,.098)*pow(max(0.,dot(dir,solar)),8.);
+    return airColumn(mix(land,haze,.03+.77*falloff),dir,dist);
   }
 `;
 
@@ -269,17 +288,13 @@ function foothills(layers, columns, uniforms, needles, mobile) {
       varying vec2 tex;
       varying float sunSide;
       uniform vec3 solar;
+      ${basinProjection}
+      ${pinePlacement}
       void main(){
-        vec3 axis=normalize(vec3(-root.z,0.,root.x));
-        vec3 offset=axis*position.x*.5+vec3(0.,position.y,0.);
-        ray=root.xyz+offset*root.w-cameraPosition;
-        vec4 p=projectionMatrix*vec4(mat3(viewMatrix)*ray,1.);
-        p.z=p.w*(.999987 - .063/length(ray));
-        gl_Position=p;
+        vec3 axis;
+        ray=pineVertex(root,tex,axis)-cameraPosition;
+        gl_Position=projectBasin(mat3(viewMatrix)*ray);
         float id=float(gl_InstanceID);
-        float variant=fract(id*.618034);
-        float face=fract(id*.32187)>.5?1.:-1.;
-        tex=vec2((floor(variant*8.)+.5+position.x*face)*.125,position.y);
         sunSide=(.48+fract(id*.27183)*.83)*(.57+.84*position.y+.54*dot(axis,solar)*position.x);
       }
     `,
@@ -331,13 +346,16 @@ export function ridgeline(world, loader) {
     tex.anisotropy = 4;
     return { value: tex };
   }
+  const air = {
+    solar: { value: sunlight },
+    airField: { value: currents },
+    age: { value: 0 },
+  };
   const climate = {
     cirque: detail("alps"),
     faults: { value: loader.load("/ridge/alps-slope.webp") },
     firs: detail("treeline"),
-    solar: { value: sunlight },
-    airField: { value: currents },
-    age: { value: 0 },
+    ...air,
   };
   climate.faults.value.wrapS = T.MirroredRepeatWrapping;
   const radiance = loader.load("/ridge/basin.webp");
@@ -406,15 +424,16 @@ export function ridgeline(world, loader) {
       world.add(range);
     }
   });
+  stormFront(world, loader, air);
   return (time) => {
-    climate.age.value = time;
+    air.age.value = time;
   };
 }
 
 // The site HDR probe supplies the incident light. The higher-resolution
 // photographed sky is a separate upper hemisphere, shared by the water
 // and glazed facade captures. The buried horizon hides its original sun.
-export function stormFront(world, loader) {
+function stormFront(world, loader, air) {
   const clouds = loader.load("/ridge/weather.webp");
   clouds.wrapS = T.RepeatWrapping;
   const storm = loader.load("/ridge/squall.webp");
@@ -429,7 +448,7 @@ export function stormFront(world, loader) {
       uniforms: {
         clouds: { value: clouds },
         storm: { value: storm },
-        solar: { value: sunlight },
+        ...air,
       },
       vertexShader: `
     varying vec3 ray;
@@ -444,7 +463,7 @@ export function stormFront(world, loader) {
     varying vec3 ray;
     varying vec2 field;
     uniform sampler2D clouds,storm;
-    uniform vec3 solar;
+    ${basinAir}
     void main(){
       vec3 d=normalize(ray);
       float sun=max(0.,dot(d,solar));
@@ -474,7 +493,7 @@ export function stormFront(world, loader) {
       radiance+=vec3(1.,.712,.442)*silver*1.88;
       radiance+=direct*(.0042/(dist+.046)+.00133/(dist*dist+.0002));
       radiance+=vec3(1.,.855,.64)*(1.-smoothstep(.0065,.012,dist))*16.;
-      gl_FragColor=vec4(radiance,1.);
+      gl_FragColor=vec4(airColumn(radiance,d,2000.),1.);
       #include <colorspace_fragment>
     }`,
     }),

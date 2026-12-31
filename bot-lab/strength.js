@@ -47,16 +47,32 @@ export function strength(el, steps, c) {
         "<p>Playing strength will appear after the first fixed-opponent evaluation.</p>";
     return;
   }
+  const baseline =
+    c.strategic && !c.multimode && !c.comparison_sha
+      ? "FiLM"
+      : (c.comparison_variant ?? "Frozen parent");
   const foes = [
-    ["baseline", c.comparison_variant ?? "Frozen parent"],
-    ["novel", "Parent · unseen kits"],
+    ["baseline", baseline],
+    [
+      "novel",
+      c.strategic ? baseline + " · held-out scenarios" : "Parent · unseen kits",
+    ],
     ["static", "Parent · static control"],
     ["joint", "Parent · both changes"],
     [
       "initial",
-      c.v3 ? "Frozen v2" : c.warm_start ? "Frozen v1" : "Initial policy",
+      c.strategic
+        ? "LSTM · imitation"
+        : c.v3
+          ? "Frozen v2"
+          : c.warm_start
+            ? "Frozen v1"
+            : "Initial policy",
     ],
-    ["eval", c.warm_start ? "Regular scripts" : "Behavior cloning"],
+    [
+      "eval",
+      c.warm_start || c.strategic ? "Regular scripts" : "Behavior cloning",
+    ],
   ].filter(([key]) =>
     tests.some((s) => Number.isFinite(s[key + "/hardpoint_points"])),
   );
@@ -66,6 +82,14 @@ export function strength(el, steps, c) {
  <div class="strengthBody"><div class="trajectory"></div><div class="readout"><small></small><strong></strong><div class="bounds"></div><div class="split"></div><label>Compare with <select aria-label="Reference checkpoint"></select></label><div class="difference"></div></div></div>
  <p></p></article>`;
   const [foe, mode, base] = el.querySelectorAll("select");
+  if (c.strategic) {
+    mode.options[0].text = "TDM + Hardpoint";
+    mode.add(new Option("Elimination", "elimination"));
+    if (c.multimode) {
+      mode.add(new Option("Free-for-All", "ffa"));
+      mode.add(new Option("Domination", "domination"));
+    }
+  }
   for (const [k, name] of foes) foe.add(new Option("vs " + name, k));
   const plot = el.querySelector(".trajectory");
   let selectedStep;
@@ -84,14 +108,24 @@ export function strength(el, steps, c) {
       const tdm = s[key + "/tdm_points"],
         hp = s[key + "/hardpoint_points"];
       if ((!single && !Number.isFinite(tdm)) || !Number.isFinite(hp)) return [];
-      const seeds = blocks(s.matches?.[key], c.eval_pairs, m);
+      const games = s.matches?.[key];
+      const seeds = blocks(
+        m === "both" && c.strategic
+          ? games?.filter((g) => ["tdm", "hardpoint"].includes(g.mode))
+          : games,
+        c.eval_pairs,
+        m,
+      );
       return [
         {
           step: s.update,
           x: s["train/budget_used"] ?? s["train/decisions"] ?? s.update,
           tdm,
           hp,
-          score: m === "both" ? (tdm + hp) / 2 : m === "tdm" ? tdm : hp,
+          score: m === "both" ? (tdm + hp) / 2 : s[key + "/" + m + "_points"],
+          elimination: s[key + "/elimination_points"],
+          ffa: s[key + "/ffa_points"],
+          dom: s[key + "/domination_points"],
           seeds,
           ci: interval(seeds),
         },
@@ -146,7 +180,14 @@ export function strength(el, steps, c) {
         : "";
       el.querySelector(".split").textContent = single
         ? "Static zone · kills and control"
-        : "TDM " + pct(p.tdm) + " · HP " + pct(p.hp);
+        : "TDM " +
+          pct(p.tdm) +
+          " · HP " +
+          pct(p.hp) +
+          (c.strategic ? " · Elimination " + pct(p.elimination) : "") +
+          (c.multimode
+            ? " · FFA " + pct(p.ffa) + " · Domination " + pct(p.dom)
+            : "");
       const range = p.seeds && ref.seeds ? interval(p.seeds, ref.seeds) : null;
       el.querySelector(".difference").textContent =
         points.length === 1
@@ -173,7 +214,9 @@ export function strength(el, steps, c) {
       (c.eval_pairs
         ? c.eval_pairs * (m === "both" ? 4 : 2) + " games per checkpoint. "
         : "") +
-      "Draws count half. " +
+      (m === "ffa"
+        ? "Mean placement against rival seats. Ties count half. "
+        : "Draws count half. ") +
       (points.some((p) => p.ci)
         ? "Whiskers resample whole seeds, keeping swapped sides together. Differences use matched seeds and are in percentage points. "
         : "") +

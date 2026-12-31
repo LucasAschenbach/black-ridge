@@ -172,6 +172,9 @@ export class Player {
     this.eye.fromArray(data.eye);
     const { body, velocity, heading, vault, open, ...values } = data.motion;
     const m = this.motion;
+    // Older servers omit step smoothing, ledge grace and sprint recovery.
+    // Do not carry those predicted timers into an authoritative correction.
+    if (values.recover == null) m.reset(body[0], body[2]);
     Object.assign(m, values);
     m.body.fromArray(body);
     m.velocity.fromArray(velocity);
@@ -287,14 +290,24 @@ export class Player {
       aim ? p.focus : 21,
       step,
     );
-    m.advance(step, keys, i.yaw, aim, fire, this.loading, this.eye, sounds);
+    m.advance(
+      step,
+      keys,
+      i.yaw,
+      aim,
+      fire || this.queued > 0,
+      this.loading,
+      this.eye,
+      sounds,
+      p.aimMove,
+    );
     this.focus =
       kit.scoped && aim && ready
         ? advanceFocus(this.focus, step, this.zoom, m)
         : 0;
     const trigger = this.queued > 0 || (fire && kit.mode === "Auto");
     this.queued = Math.max(0, this.queued - step);
-    if (!trigger || !ready || m.vault || this.cool > 0 || !this.ammo[slot])
+    if (!trigger || !ready || m.vault || m.run || this.cool > 0 || !this.ammo[slot])
       return;
     const shot = {
       kit,

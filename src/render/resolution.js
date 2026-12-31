@@ -25,6 +25,7 @@ export function worldScale(width, height, adaptive) {
 export function resolutionBudget(renderer) {
   const gl = renderer.getContext();
   const ext = gl.getExtension("EXT_disjoint_timer_query_webgl2");
+  let gpuTime, profileFrames = 0;
   let query,
     recording = false,
     frames = 0,
@@ -45,6 +46,26 @@ export function resolutionBudget(renderer) {
     samples.length = 0;
     if (query) gl.deleteQuery(query);
     query = null;
+    gpuTime = undefined;
+    profileFrames = 0;
+  }
+
+  function readTimer(adjusting) {
+    if (!query || !gl.getQueryParameter(query, gl.QUERY_RESULT_AVAILABLE)) return;
+    const ms = gl.getQueryParameter(query, gl.QUERY_RESULT) / 1e6;
+    gpuTime = !gl.getParameter(ext.GPU_DISJOINT_EXT) && ms > 0 ? ms : undefined;
+    if (adjusting && gpuTime < 100) samples.push(gpuTime);
+    gl.deleteQuery(query);
+    query = null;
+  }
+
+  function startTimer() {
+    if (query || gl.getQuery(ext.TIME_ELAPSED_EXT, gl.CURRENT_QUERY)) return;
+    query = gl.createQuery();
+    if (query) {
+      gl.beginQuery(ext.TIME_ELAPSED_EXT, query);
+      recording = true;
+    }
   }
 
   function consider(dt, limit) {
@@ -53,15 +74,7 @@ export function resolutionBudget(renderer) {
     budget++;
     // A scheduled 30 FPS frame is on time at 33 ms.
     if (dt > (limit === 30 ? 0.041 : 0.0205)) slow++;
-    if (++frames % 13 === 0 && ext) {
-      if (query && gl.getQueryParameter(query, gl.QUERY_RESULT_AVAILABLE)) {
-        const ms = gl.getQueryParameter(query, gl.QUERY_RESULT) / 1e6;
-        if (!gl.getParameter(ext.GPU_DISJOINT_EXT) && ms > 0 && ms < 100)
-          samples.push(ms);
-        gl.deleteQuery(query);
-        query = null;
-      }
-    }
+    if (++frames % 13 === 0 && ext) readTimer(true);
     if (elapsed < 1.5) return;
     const gpu =
       samples.length >= 3
@@ -98,7 +111,7 @@ export function resolutionBudget(renderer) {
   }
 
   return {
-    begin(adaptive, playing, dt, limit = 0, mobile = false) {
+    begin(adaptive, playing, dt, limit = 0, mobile = false, profile = false) {
       const { width, height } = renderer.domElement;
       const area = width * height;
       if (previous !== area || enabled !== adaptive || portable !== mobile) {
@@ -118,9 +131,16 @@ export function resolutionBudget(renderer) {
       // Menus, respawns and the optical pass have different costs. Avoid
       // changing levels while the lens or workbench is moving into place.
       if (!enabled || !playing || floor === 1 || !(dt > 0 && dt <= 0.25)) {
-        if (elapsed || query) clear();
+        // Fixed resolution and scopes can use the same GPU timer for
+        // diagnostics. Never feed their samples to the adaptive controller.
+        if (elapsed || (query && !profileFrames) || (!profile && profileFrames)) clear();
+        if (profile && ext && profileFrames++ % 13 === 0) {
+          readTimer(false);
+          startTimer();
+        }
         return scale;
       }
+      if (profileFrames) clear();
       // Repeated 65–100 ms frames need the most help. Count each miss
       // once, but cap the time credited to a single browser stall.
       dt = Math.min(dt, 0.05);
@@ -129,18 +149,7 @@ export function resolutionBudget(renderer) {
         return scale;
       }
       consider(dt, limit);
-      if (
-        ext &&
-        !query &&
-        frames % 13 === 0 &&
-        !gl.getQuery(ext.TIME_ELAPSED_EXT, gl.CURRENT_QUERY)
-      ) {
-        query = gl.createQuery();
-        if (query) {
-          gl.beginQuery(ext.TIME_ELAPSED_EXT, query);
-          recording = true;
-        }
-      }
+      if (ext && frames % 13 === 0) startTimer();
       return scale;
     },
     end() {
@@ -148,6 +157,7 @@ export function resolutionBudget(renderer) {
         gl.endQuery(ext.TIME_ELAPSED_EXT);
         recording = false;
       }
+      return gpuTime;
     },
   };
 }

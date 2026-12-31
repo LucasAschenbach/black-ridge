@@ -3,13 +3,16 @@ import assert from "node:assert/strict";
 import * as T from "three";
 import {
   fieldAngle,
-  marksmanScope,
+  magnifiedScope,
   ocularRadius,
+  prismRadius,
 } from "../src/weapons/eyepiece.js";
 import { reconstruction } from "../src/render/reconstruct.js";
 import { resolutionBudget, worldScale } from "../src/render/resolution.js";
 import { framePacer } from "../src/render/pacing.js";
 import { puddles } from "../src/render/daylight.js";
+import { equipmentLight } from "../src/render/hall-light.js";
+import { coatedLens } from "../src/weapons/weapon-detail.js";
 
 function renderer() {
   return {
@@ -93,6 +96,41 @@ test("distant mirror reuse ends on a cut, close view or translation", () => {
   assert.equal(draw(0.16), 6);
   assert.equal(draw(0.165, false, false), 6);
   assert.equal(draw(0.17), 7);
+});
+
+test("the wet road at both lower ADS corners stays inside the mirror, including on a cached frame", () => {
+  const gl = renderer(), world = new T.Scene(), road = new T.Mesh();
+  world.add(road);
+  const eye = new T.PerspectiveCamera(54, 1920 / 962, 0.1, 150);
+  eye.position.set(0, 1.65, 12);
+  const uniforms = {
+    reflectedVP: { value: new T.Matrix4() },
+    mirrorOn: {}, reflectionMap: {}, waterTime: { value: 0 },
+  };
+  gl.getDrawingBufferSize = (target) => target.set(1920, 962);
+  let captures = 0;
+  gl.render = () => {
+    captures++;
+    assert.equal(gl.target.width, 900, "keep the existing reflection budget");
+  };
+  const reflect = puddles(world, gl, road.material, uniforms);
+  for (const pitch of [-0.035, -0.46]) {
+    for (const pan of [0, 0.005]) {
+      eye.rotation.set(pitch, -0.07 + pan, 0.026, "YXZ");
+      eye.updateMatrixWorld();
+      uniforms.waterTime.value += pan ? 0.016 : 1;
+      reflect(eye, true, null, true);
+      assert(uniforms.mirrorOn.value);
+      for (const x of [-1, 1]) {
+        const ray = new T.Vector3(x, -1, 0.5).unproject(eye).sub(eye.position);
+        const floor = ray.multiplyScalar(-eye.position.y / ray.y).add(eye.position);
+        const hit = floor.applyMatrix4(uniforms.reflectedVP.value);
+        assert(Math.abs(hit.x) < 0.98 && Math.abs(hit.y) < 0.95,
+          "leave space for ripples and the old projection during a turn");
+      }
+    }
+  }
+  assert.equal(captures, 2);
 });
 
 test("only Adaptive can opt into a smaller high-DPI world", () => {
@@ -208,6 +246,60 @@ test("Adaptive reads only finished, valid timer samples and leaves other GPU que
   equal(feed(670), 1);
 });
 
+test("overlay samples fixed views asynchronously without influencing adaptive resolution", () => {
+  let queries = 0, reads = 0, deleted = 0, disjoint = false, ready = false;
+  const gl = {
+    getExtension: () => ({}),
+    getQuery: () => null,
+    createQuery: () => ++queries,
+    beginQuery() {},
+    endQuery() {},
+    deleteQuery() { deleted++; },
+    getParameter: () => disjoint,
+    QUERY_RESULT_AVAILABLE: 1,
+    QUERY_RESULT: 2,
+    getQueryParameter(q, key) {
+      if (key === 1) return ready;
+      assert(ready);
+      reads++;
+      return 23e6;
+    },
+  };
+  const budget = resolutionBudget({
+    domElement: { width: 2784, height: 1392 }, getContext: () => gl,
+  });
+  function fixed(profile, frames) {
+    let ms;
+    for (let i = 0; i < frames; i++) {
+      assert.equal(budget.begin(false, true, 1 / 60, 60, false, profile), 1);
+      ms = budget.end();
+    }
+    return ms;
+  }
+  fixed(false, 40);
+  assert.equal(queries, 0);
+  assert.equal(fixed(true, 27), undefined);
+  assert.equal(queries, 1);
+  assert.equal(reads, 0);
+  ready = true;
+  assert.equal(fixed(true, 13), 23);
+  disjoint = true;
+  assert.equal(fixed(true, 13), undefined);
+  fixed(false, 1);
+  assert.equal(deleted, queries);
+  disjoint = false;
+  // An expensive scoped view must never push a returning player to a
+  // lower scale, or supply a stale timing for the unscoped camera.
+  const scale = worldScale(2784, 1392, true);
+  for (let i = 0; i < 80; i++) {
+    equal(budget.begin(true, false, 1 / 30, 60, false, true), scale);
+    budget.end();
+  }
+  equal(budget.begin(true, true, 1 / 60, 60, false, true), scale);
+  assert.equal(budget.end(), undefined);
+  assert.equal(deleted, queries);
+});
+
 test("jitter affects only world draws and discards the old pair on resize or camera change", () => {
   const r = renderer(),
     view = new T.PerspectiveCamera(54, 2, 0.025, 250);
@@ -282,7 +374,7 @@ test("jitter affects only world draws and discards the old pair on resize or cam
 test("the cropped field preserves full lens coordinates at acquisition and full zoom", () => {
   const r = renderer();
   const glass = new T.Mesh(new T.CircleGeometry(ocularRadius, 32));
-  const scope = marksmanScope(glass);
+  const scope = magnifiedScope(glass);
   const world = new T.Scene();
   for (const [w, h, shoulder, high] of [
     [1280, 720, 0.54, false],
@@ -290,17 +382,17 @@ test("the cropped field preserves full lens coordinates at acquisition and full 
     [2784, 1392, 1, true],
     [1440, 1600, 0.94, true],
   ]) {
-    const cam = new T.PerspectiveCamera(19, w / h, 0.025, 250);
+    const cam = new T.PerspectiveCamera(52, w / h, 0.025, 250);
     cam.position.set(-4, 1.56, 13);
     cam.rotation.set(-0.04, 0.46, 0.016);
     cam.updateMatrixWorld();
     const view = new T.PerspectiveCamera(60, w / h, 0.01, 5);
     glass.position.set(0.007 * shoulder, 0.011 * (1 - shoulder), -0.17);
     glass.rotation.set(0.015, -0.007, 0.06);
-    const wide = scope.prepare(cam, view, shoulder, 19, shoulder);
+    scope.prepare(cam, view, shoulder, 3);
     const ref = cam.clone();
     ref.aspect = 1;
-    ref.fov = fieldAngle(19, 0.79);
+    ref.fov = fieldAngle(52, 0.79 / 3);
     ref.updateProjectionMatrix();
     ref.updateMatrixWorld();
     const buffer = new T.WebGLRenderTarget(w, h);
@@ -343,11 +435,11 @@ test("the cropped field preserves full lens coordinates at acquisition and full 
       .multiplyScalar(5)
       .add(cam.position);
     if (scope.bell.w > 0.45) {
-      assert.ok(scope.projectMarker(center, wide));
+      assert.ok(scope.projectMarker(center, cam));
       equal(center.x, 2 * scope.aim.x - 1);
       equal(center.y, 2 * scope.aim.y - 1);
     } else {
-      assert.equal(scope.projectMarker(center, wide), false);
+      assert.equal(scope.projectMarker(center, cam), false);
     }
     r.render = () => {
       throw Error("cancel");
@@ -365,8 +457,8 @@ test("scope light follows the field projection and releases its sampled depth wh
   const r = renderer();
   const glass = new T.Mesh(new T.CircleGeometry(ocularRadius, 32));
   glass.position.set(0.007, 0, -0.17);
-  const scope = marksmanScope(glass);
-  const camera = new T.PerspectiveCamera(19, 2, 0.025, 250);
+  const scope = magnifiedScope(glass);
+  const camera = new T.PerspectiveCamera(52, 2, 0.025, 250);
   const view = new T.PerspectiveCamera(60, 2, 0.01, 5);
   const world = new T.Scene();
   const buffer = new T.WebGLRenderTarget(1280, 600);
@@ -374,10 +466,10 @@ test("scope light follows the field projection and releases its sampled depth wh
   const shader = { uniforms: {}, fragmentShader: "#include <opaque_fragment>" };
   glass.material.onBeforeCompile(shader, r);
   const u = shader.uniforms;
-  scope.prepare(camera, view, 1, 19);
+  scope.prepare(camera, view, 1, 3);
   const illuminate = (field, image) => {
     assert.equal(field.view.enabled, false);
-    equal(field.fov, fieldAngle(19, 0.79));
+    equal(field.fov, fieldAngle(52, 0.79 / 3));
     assert.equal(field.aspect, 1);
     assert.equal(image.texture, u.scopeScene.value);
     assert.ok(image.depthTexture?.isDepthTexture);
@@ -400,4 +492,56 @@ test("scope light follows the field projection and releases its sampled depth wh
   }), /cancel/);
   assert.equal(r.target, buffer);
   assert.equal(r.shadowMap.autoUpdate, true);
+});
+
+test("both magnifiers keep live map probe bindings and a separate aiming field", () => {
+  const camera = new T.PerspectiveCamera(55, 2, 0.01, 100);
+  for (const prism of [false, true]) {
+    const radius = prism ? prismRadius : ocularRadius;
+    const glass = coatedLens(new T.Group(), 0, 0, -0.18, radius, false);
+    const scope = magnifiedScope(glass, prism);
+    const shader = { ...T.ShaderLib.standard, uniforms: {} };
+    glass.material.onBeforeCompile(shader, renderer());
+    for (const key of ["dockProbe", "powerProbe", "eyeRotation", "shelter"])
+      assert.equal(shader.uniforms[key], equipmentLight[key]);
+    assert.match(shader.fragmentShader, /reflectedMap\(-sight/);
+    assert.ok(shader.uniforms.scopeScene);
+    scope.prepare(camera, camera, 0, 3);
+    assert.equal(shader.uniforms.sightLight.value, 0);
+    scope.prepare(camera, camera, 1, 3);
+    assert.equal(shader.uniforms.sightLight.value, 1);
+  }
+});
+
+test("prisms share a small field buffer and do no scene work before acquisition", () => {
+  const r = renderer(),
+    scene = new T.Scene();
+  const world = new T.PerspectiveCamera(52, 2, 0.025, 250);
+  const view = new T.PerspectiveCamera(60, 2, 0.01, 5);
+  const buffer = new T.WebGLRenderTarget(1920, 960);
+  const images = [];
+  r.render = (s, camera) => {
+    images.push(r.target);
+    assert.equal(s, scene);
+    assert.ok(r.target.height < buffer.height / 2);
+    // A world point 12 pixels to the right lands 24 pixels from the reticle.
+    const target = new T.Vector3(24 / buffer.width, 0, 0.5).unproject(world);
+    target.project(camera);
+    const v = r.target.viewport;
+    const u = (v.x + 0.5 * (1 + target.x) * v.z) / r.target.width;
+    equal((u - 0.5) * 0.38 * buffer.height, 24);
+  };
+  for (const z of [-0.31, -0.37]) {
+    const glass = new T.Mesh(new T.CircleGeometry(prismRadius, 32));
+    glass.position.z = z;
+    const scope = magnifiedScope(glass, true);
+    for (const shoulder of [0, 0.46, 1, 0]) {
+      scope.prepare(world, view, shoulder, 2);
+      scope.capture(r, buffer, scene, true);
+      assert.equal(world.fov, 52);
+    }
+  }
+  assert.equal(images.length, 2);
+  assert.equal(images[0], images[1]);
+  assert.equal(r.target, buffer);
 });

@@ -29,8 +29,9 @@ export function bindSleeves(rig) {
 // Author a grip in the weapon's coordinate space. The six hand rigs share
 // bone names, but have different finger rest poses and forearm roll. Solve
 // each phalanx once at load time, then blend the local rotations at runtime.
-export function glove(rig, right = false, foregrip = false) {
+export function glove(rig, right = false, art) {
   const side = right ? -1 : 1;
+  const foregrip = art === "shotgun";
   const bone = (i) =>
     rig.getObjectByName(
       (right ? "Bone_R" : "Bone_L") + String(i).padStart(3, "0"),
@@ -82,24 +83,12 @@ export function glove(rig, right = false, foregrip = false) {
         -1 + 0.045 * Math.abs(lane),
       );
       if (right && i === 0) {
-        point(5, 0.01, foregrip ? 0.51 : 0.198, -1);
-        point(
-          6,
-          foregrip ? -1 : -0.72,
-          foregrip ? 0.21 : 0.12,
-          foregrip ? -0.57 : -0.75,
-        );
-        point(7, -0.89, foregrip ? -0.18 : -0.06, foregrip ? 0.63 : 0.36);
+        point(5, 0.01, 0.198, -1);
+        point(6, -0.72, 0.12, -0.75);
+        point(7, -0.89, -0.06, 0.36);
         continue;
       }
-      if (foregrip && right && i === 3) {
-        point(16, -0.181, -0.46, -0.892);
-        point(17, -0.43, 0.19, -0.86);
-        point(18, -1, 0.012, -0.182);
-        point(19, -0.766, -0.189, 0.655);
-        continue;
-      }
-      if (foregrip && !right) {
+      if (foregrip) {
         // Wrap around the far side of the narrow pump handle. The index
         // and little fingers turn earlier than the two longer fingers.
         const outer = i === 0 || i === 3;
@@ -132,16 +121,12 @@ export function glove(rig, right = false, foregrip = false) {
         n + 1,
         side * (1 - open * 0.64),
         0.059 * lane,
-        -(right ? 0.73 + 0.126 * (i === 2 && !foregrip) : 0.48) - 0.94 * open,
+        -(right ? 0.73 + 0.126 * (i === 2) : 0.48) - 0.94 * open,
       );
       point(n + 2, side * 0.84, 0.034 * lane, 0.56 - 0.97 * open);
       point(n + 3, side * (-0.08 + 0.68 * open), 0.016 * lane, 1 - 0.94 * open);
     }
-    if (right && foregrip) {
-      point(20, -0.97, -0.23, -0.07);
-      point(21, -0.27, 0.48, -0.84);
-      point(22, 0.12, 0.34, -0.93);
-    } else if (right) {
+    if (right) {
       point(20, -0.83, 0.63, 0.24);
       point(21, -0.14, 0.02, -0.95);
       point(22, 0.24, -0.27, -0.8);
@@ -149,6 +134,12 @@ export function glove(rig, right = false, foregrip = false) {
       point(20, 0.23, 0.631 + open * 0.272, -0.76);
       point(21, 0.92, -0.132 + open * 0.81, -0.413);
       point(22, 0.143 + open * 0.45, -0.194 + open * 0.643, -0.974);
+    } else if (art === "vss") {
+      // Keep the thumb on the near face of the short magazine. Wrapping
+      // it around the back puts the tip through the index during handoff.
+      point(20, -0.273, 0.95, -0.35);
+      point(21, 0.092, 0.76, -0.613);
+      point(22, 0.112, 0.39, -0.895);
     } else {
       point(20, side * 0.22, 0.93, -0.62);
       point(21, side * 0.95, 0.18 + 0.6 * open, -0.33);
@@ -204,6 +195,82 @@ export function glove(rig, right = false, foregrip = false) {
 }
 const euler = new T.Euler();
 
+// Fitted to the B-6 stock and trigger guard. Each chain starts at the
+// metacarpal and follows the segment directions in receiver space.
+export function stockGrip(hand) {
+  const grip = hand.shape(new V(-0.1302, 0.1471, -0.9805), new V(-0.1512, 0.9744, 0.1663), [
+    [
+      [-0.0383, 0.2598, -0.9649],
+      [-0.5552, 0.0473, -0.8304],
+      [-0.6951, 0.1143, -0.7098],
+      [-0.9962, -0.0491, 0.0723],
+    ],
+    [
+      [-0.1577, -0.0801, -0.9842],
+      [-0.844, -0.0809, -0.5301],
+      [-0.8067, 0.0432, 0.5894],
+      [0.1148, 0.1581, 0.9807],
+    ],
+    [
+      [-0.1354, -0.2806, -0.9502],
+      [-0.8945, -0.1149, -0.4321],
+      [-0.89, 0.0469, 0.4535],
+      [0.1085, 0.2007, 0.9736],
+    ],
+    [
+      [-0.2029, -0.4645, -0.862],
+      [-0.6412, -0.2047, -0.7396],
+      [-0.9737, 0.0838, 0.2121],
+      [-0.8353, 0.1591, 0.5263],
+    ],
+    [
+      [-0.9171, -0.35, -0.1908],
+      [-0.375, 0.402, -0.8353],
+      [-0.3507, -0.0698, -0.9339],
+    ],
+  ]);
+  grip.offset = new V(0.11196, -0.07393, 0.80185).sub(hand.wrist);
+  return grip;
+}
+
+// Cradle the tapered S-12 fore-end behind the suppressor. Oppose the
+// fingers with the thumb on the near flat, clear of the scope mount.
+export function cradleGrip(hand) {
+  const grip = hand.shape(new V(0.70429, 0.42472, -0.56885), new V(-0.58048, -0.11676, -0.80586), [
+    [
+      [0.59054, 0.42775, -0.68432],
+      [0.93746, 0.31294, -0.15241],
+      [0.7206, 0.69252, -0.03403],
+      [-0.1649, 0.98572, -0.03409],
+    ],
+    [
+      [0.72012, 0.43533, -0.54029],
+      [0.93982, 0.33243, -0.07895],
+      [0.21118, 0.97743, -0.00613],
+      [-0.26323, 0.96469, -0.00883],
+    ],
+    [
+      [0.82792, 0.39199, -0.4011],
+      [0.70465, 0.70514, 0.07907],
+      [0.16408, 0.98589, 0.03308],
+      [-0.36984, 0.92906, 0.00814],
+    ],
+    [
+      [0.87795, 0.4189, -0.23181],
+      [0.71458, 0.68043, 0.16248],
+      [0.06393, 0.99671, 0.04981],
+      [-0.37928, 0.92523, 0.00989],
+    ],
+    [
+      [0.25042, 0.77701, -0.57753],
+      [0.23774, 0.6914, -0.68224],
+      [0.22809, 0.67069, -0.70579],
+    ],
+  ]);
+  grip.offset = new V(-0.155195, -0.162721, -0.06685).sub(hand.wrist);
+  return grip;
+}
+
 // Reach up the near wall of the tube, forefinger at the eyecup. The thumb
 // opposes the curled fingertips from below the knurled band.
 export function focusGrip(hand) {
@@ -233,9 +300,9 @@ export function focusGrip(hand) {
       [0.92, -0.45, 0.14],
     ],
     [
-      [0.85, -0.45, 0.34],
-      [1, 0.255, -0.03],
-      [-0.07, 0.98, -0.19],
+      [0.56, -0.27, 0.65],
+      [1, 0.224, -0.15],
+      [0.519, 0.843, -0.254],
     ],
   ]);
 }
@@ -361,10 +428,10 @@ export function trigger(rig, handAngle, art) {
   const resting =
     shotgun &&
     [
-      new V(-0.055, 0.071, -1),
-      new V(0.081, 0.109, -1),
-      new V(0.022, 0.056, -1),
-      new V(-0.053, -0.053, -1),
+      new V(-0.091, 0.318, -1),
+      new V(-0.182, 0.16, -1),
+      new V(-0.2, 0.152, -1),
+      new V(-0.239, 0.068, -1),
     ].map((v) => v.normalize());
   const rest = chain.map((j) => j.quaternion.clone());
   const width =

@@ -16,18 +16,25 @@ const modLabels = {
   kick: ["Recoil", -1],
   hip: ["Hip spread", -1],
   focus: ["Aim speed", 1],
-  zoom: ["Zoom", 1],
+  aimMove: ["ADS move", 1],
 };
 function report(part) {
   const effects = Object.keys(part).filter((k) => modLabels[k]);
-  if (!effects.length) return '<span class="standard">Standard issue</span>';
-  return effects
-    .map((key) => {
-      const [label, sign] = modLabels[key];
-      const value = Math.round((part[key] - 1) * 100);
-      return `<span class="${value * sign > 0 ? "gain" : "cost"}"><b>${value > 0 ? "+" : "−"}${Math.abs(value)}%</b> ${label}</span>`;
-    })
-    .join("");
+  const power = part.magnification
+    ? `<span><b>${part.magnification}×</b> ${part.icon === "stock" ? "View" : "Lens"}</span>`
+    : "";
+  if (!effects.length)
+    return power + '<span class="standard">Standard issue</span>';
+  return (
+    power +
+    effects
+      .map((key) => {
+        const [label, sign] = modLabels[key];
+        const value = Math.round((part[key] - 1) * 100);
+        return `<span class="${value * sign > 0 ? "gain" : "cost"}"><b>${value > 0 ? "+" : "−"}${Math.abs(value)}%</b> ${label}</span>`;
+      })
+      .join("")
+  );
 }
 const stockIcon =
   '<svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="2.6"><circle cx="20" cy="20" r="13"/><path d="M11 29 29 11"/></svg>';

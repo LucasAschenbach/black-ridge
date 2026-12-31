@@ -52,6 +52,7 @@
     <link rel="stylesheet" href="/src/ui/style.css" />
     <link rel="stylesheet" href="/src/ui/settings.css" />
     <link rel="stylesheet" href="/src/ui/mobile.css" />
+    <link rel="stylesheet" href="/src/ui/standings.css" />
   </head>
   <body>
     <div id="hud">
@@ -98,7 +99,6 @@
         </div>
         <div id="zone">South apron</div>
         <canvas width="300" height="300" id="map"></canvas>
-        <div id="focusDot" hidden></div>
         <div id="cross"><s></s><s></s><s></s><s></s></div>
         <div id="hit" aria-hidden="true">
           <svg viewBox="-32 -32 64 64" fill="none" stroke="currentColor">
@@ -132,12 +132,22 @@
         </div>
         <div id="reload"></div>
         <div id="liveBoard" hidden>
-          <div id="liveStats"></div>
-          <canvas hidden id="overview" width="800" height="880"></canvas>
+          <div id="liveStats" role="region" aria-label="Live standings"></div>
+          <canvas hidden id="overview" width="800" height="880" role="img" aria-label="Tactical map"></canvas>
         </div>
         <div id="timer"></div>
         <div id="captureMouse" hidden>Click to capture mouse</div>
         <div id="connection" hidden></div>
+        <div id="frameStats" hidden aria-label="Performance">
+          <div><b id="frameRate"></b><span id="frameTimes"></span></div>
+          <div class="framePlot" aria-hidden="true">
+            <canvas id="frameHistory" width="424" height="72"></canvas>
+            <span>33</span><span>17</span>
+          </div>
+          <div><span id="frameSubmit"></span><span id="frameGPU"></span></div>
+          <div id="frameWork"><span id="frameCalls"></span><span id="frameTriangles"></span></div>
+          <div><span id="frameOutput"></span><span id="frameScale"></span></div>
+        </div>
       </div>
       <div id="finale" hidden>
         <strong></strong>
@@ -191,6 +201,7 @@
               <circle cx="12" cy="12" r="3.4" />
             </svg>
             <b>Settings</b>
+            <kbd>Esc</kbd>
           </button>
         </header>
         <aside id="heroName" aria-label="Operator loadout"></aside>
@@ -202,7 +213,7 @@
             <time id="matchClock"></time>
             <span><b id="bravoScore"></b> <span id="bravoLabel">Bravo</span></span>
           </div>
-          <div id="summary"></div>
+          <div id="summary" role="region" aria-label="Final standings"></div>
           <section id="respawnKit" hidden>
             <h3>Next respawn</h3>
             <div id="respawnOperators" role="group" aria-label="Next respawn operator"></div>
@@ -350,6 +361,14 @@
                 <option value="30">30 FPS</option>
                 <option value="60" selected>60 FPS</option>
                 <option value="0">Display refresh</option>
+              </select>
+            </label>
+            <label>
+              <span>Performance overlay <small>F3 in game</small></span>
+              <select id="performanceOverlay" aria-label="Performance overlay">
+                <option value="auto" selected>Range only</option>
+                <option value="on">On</option>
+                <option value="off">Off</option>
               </select>
             </label>
             <label hidden>

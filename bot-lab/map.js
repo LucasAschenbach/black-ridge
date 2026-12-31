@@ -1,5 +1,5 @@
 import { blocks } from "../multiplayer/simulation.js";
-import { zones } from "../src/game/match.js";
+import { zones, dominationZones } from "../src/game/match.js";
 const blue = "#61d5f1",
   red = "#ff7876",
   gold = "#ffac52";
@@ -63,7 +63,17 @@ export function draw(canvas, frames, i, id, layers, follow = false) {
     ctx.fillRect(...r);
     ctx.strokeRect(...r);
   }
-  if (!f.game.tdm) {
+  if (f.game.points) {
+    f.game.points.forEach((state, i) => {
+      const q = dominationZones[i];
+      const color = state.contested
+        ? gold
+        : ([blue, red][state.owner] ?? "#a9b5b9");
+      circle(q.x, q.z, k * 3.25, color + "22");
+      circle(q.x, q.z, k * 3.25, color, false);
+      label(q.x, q.z - 4.4, "ABC"[i], color);
+    });
+  } else if (!f.game.tdm && f.game.mode !== "ffa") {
     const q = zones[f.game.index],
       c = [blue, red, gold][f.game.owner] ?? gold;
     circle(q.x, q.z, k * 3.25, c + "22");
@@ -85,7 +95,7 @@ export function draw(canvas, frames, i, id, layers, follow = false) {
     ctx.fillStyle = "#ffad541b";
     ctx.fill();
     if (layers.rays)
-      obs.x.slice(-12).forEach((r, j) => {
+      obs.x.slice(36, 48).forEach((r, j) => {
         const angle = a + (j * Math.PI) / 6;
         line(
           selected.x,

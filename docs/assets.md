@@ -4,7 +4,7 @@
 
 The [Black Ridge Attribution License](../LICENSE.txt) covers original contributions. For example, an operator combines a Black Ridge uniform with third-party meshes and animations. Credit Black Ridge for the uniform and check the [source terms](../public/actor-credits.txt) before reusing the complete model. An unchanged [CC0 asset from Poly Haven](https://polyhaven.com/license) on its own requires no Black Ridge credit.
 
-Keep the applicable source notices and license files with redistributed assets. The [font license](../public/fonts/OFL.txt) covers the bundled Barlow Condensed fonts. The [Basis Universal transcoder](../public/basis/README.md#license) has its own license.
+Keep the applicable source notices and license files with redistributed assets. The game includes the SIL Open Font License for [Barlow Condensed](../public/fonts/OFL.txt) and [Rajdhani](../public/fonts/rajdhani-OFL.txt). The [Basis Universal transcoder](../public/basis/README.md#license) has its own license.
 
 ## Browser variants
 
@@ -16,7 +16,7 @@ The AAC sound effects in `public/audio/aac` use the same sources and credits as 
 
 The [Vector wordmark](wordmarks/vector.svg) supplies the original ten letterforms for the all-caps display face used in the logo and headlines. [Download the desktop font](wordmarks/BlackRidgeVector.ttf) or use the [WOFF2 webfont](../public/fonts/black-ridge-vector.woff2). The face includes A–Z, numerals and common headline punctuation. Lowercase input maps to capitals.
 
-Run `uv run tools/build-vector.py` from the project root to rebuild both formats. The game uses Barlow Condensed for smaller text and gameplay readouts.
+Run `uv run tools/build-vector.py` from the project root to rebuild both formats. The game uses Barlow Condensed for smaller text and gameplay readouts. The match report and live standings use the Latin WOFF2 files for [Rajdhani](https://fonts.google.com/specimen/Rajdhani) Medium and Bold by Indian Type Foundry.
 
 ## Assets
 
@@ -41,6 +41,8 @@ The gloved arms, first-person props, rig and holographic sight include CC BY 4.0
 
 Flint uses the supplied Model 680 with a moving pump, foregrip, bolt, trigger and shell carrier. The Remington supplies the shotgun hand rig. Vale uses the original VSS with a rebuilt eyepiece, moving focus collar and action. Older models remain in the working tree for comparison. Check redistribution rights for community ports before publishing.
 
+The `FPArms` meshes in `shotgun.glb` and `vss.glb` include fitted glove vertices and normals. Flint’s trigger hand uses the matching AR–7 glove shape to repair collapsed knuckles. Vale’s support fingers fit the [fore-end pose](../src/weapons/grip.js). Preserve those attributes when repacking the weapons. The phone pack uses the same geometry. Run `npm run test:field-kit` to check the animated finger surfaces, joint angles and grip contact.
+
 The AR–7 and VX–9 use the original `HoloOptic` frame from `public/view/optics.glb`. [Open sights](../src/weapons/open-sights.js) fits the glass. The [combiner shader](../src/world/materials/condensation.js) projects the ring, dot and four ticks through the moving window. The B–6 and both pistols use the iron sights built into their own meshes. [The S–12 eyepiece](../src/weapons/eyepiece.js) uses a second camera inside the curved ocular and an etched reticle. The illumination control sits opposite the support hand so the glove can turn the collar. To update the inventory images, run `node tools/part-sheet.mjs holo reflex`.
 
 [Pack the shotgun](../tools/pack-680.py) from the unpacked source with Python, Assimp and cwebp. [Rebuild the VSS surfaces](../tools/vss-surface.mjs) with Node, FFmpeg and cwebp. Start from the original atlas for each bake. The [capture commands](development.md#weapon-and-character-studies) cover poses, shell feeding, inspection and sight alignment.
@@ -55,7 +57,7 @@ Wet footsteps use separate takes for gravel, walking through shallow water and r
 
 [Wind1](https://opengameart.org/content/wind1), [Footsteps](https://opengameart.org/content/footsteps-0) and [Metal Impact Sounds by Brian MacIntosh](https://opengameart.org/content/metal-impact-sounds) are CC0. Additional CC0 effects from [The Free Firearm Sound Library](https://github.com/buddingmonkey/FreeFirearmsSFXLibrary) via the same collection include Operation Steel Tide edits. Wind is compressed to mono AAC. The game mixes these samples with synthesized effects.
 
-The S–12 has four close reports and two independent mountain echoes. Inside, the room response takes over and a quieter, filtered return leaks in from the yard. To rebuild the bank, place the two WAV and three MP3 files listed in the [weapon credits](../public/audio/weapons/credits.txt) in one directory and run `uv run tools/sniper-bank.py /path/to/samples` with FFmpeg on the path.
+Vale’s S–12 blends a suppressed shot with the [attack of the original rifle](../tools/audio/s12-attacks.flac). The game mixes in the bolt click, a short stereo reverb outdoors and the turbine hall acoustics indoors. Run `uv run tools/sniper-bank.py` from the repository root with Node and FFmpeg on the path to rebuild both the Ogg and AAC files.
 
 ### Character and animation
 

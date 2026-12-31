@@ -3,7 +3,11 @@ import { assetURL } from "../asset-url.js";
 
 // Keep the level of detail stable when Adaptive changes shading resolution.
 // Mirrors and the magnifier still use their own viewport dimensions.
-export function detailHeight(renderer, target) {
+export function detailHeight(renderer, target, camera) {
+  // The range can draw the half-height camera's selected triangles
+  // directly to the full canvas, without upsampling or blurring them.
+  if (import.meta.env?.DEV && !target && camera?.userData?.detailHeight)
+    return camera.userData.detailHeight;
   return (
     target?.texture?.userData?.detailHeight ??
     target?.viewport?.w ??
@@ -110,8 +114,10 @@ export async function loadLevels(kind) {
   }
 }
 
-export function viewOf(source, { index, stowed }) {
+export function viewOf(source, { index, stowed }, level = 0) {
   const geometry = new BufferGeometry();
+  // The range inspector reads this while the per-camera index is bound.
+  if (import.meta.env?.DEV) geometry.userData.detailLevel = level;
   geometry.index = index;
   geometry.attributes = source.attributes;
   geometry.morphAttributes = source.morphAttributes;

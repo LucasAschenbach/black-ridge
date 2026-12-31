@@ -1,5 +1,6 @@
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
-import { plinthFinish, returnStands } from "./props/steam-header.js";
+import { returnStands, headerCollision } from "./props/steam-layout.js";
+import { plinthFinish } from "./props/steam-header.js";
 import { impeller, bearingStamp } from "./props/impeller.js";
 import { paintLine } from "./materials/floor-paint.js";
 import * as T from "three";
@@ -508,5 +509,6 @@ export function turbine({
     slab.geometry = new RoundedBoxGeometry(2.2, 0.48, 2.54, 1, 0.027);
     slab.scale.setScalar(1);
     slab.material = footing;
+    blocks.push(...headerCollision(pz));
   }
 }

@@ -1,7 +1,8 @@
 import { returnVapour } from "./vapour.js";
 import { sunDepth } from "./hall-light.js";
-import { sunlight } from "./daylight.js";
+import { mirrorScale, sunlight } from "./daylight.js";
 import { floorFinish, paintGLSL } from "../world/materials/floor-paint.js";
+import { fineRelief, groundSun, paverRay, pavingField } from "../world/materials/ground-relief.js";
 import { lightGrid } from "./irradiance.js";
 import { apronSteamOutlet } from "../world/service-cover.js";
 import * as T from "three";
@@ -15,6 +16,8 @@ export function weatherRoad(material, texture, silt, paving) {
       value: texture("assets/concrete_floor_nor_gl_1k", 1, true),
     },
     paving: { value: paving },
+    fineRelief,
+    groundSun,
     reflectedVP: { value: new T.Matrix4() },
     reflectionMap: { value: null },
     waterTime: { value: 0 },
@@ -29,10 +32,10 @@ export function weatherRoad(material, texture, silt, paving) {
         "#include <begin_vertex>",
         "#include <begin_vertex>\nyardPosition=position;",
       );
-    shader.fragmentShader =
+    shader.fragmentShader = pavingField + paverRay +
       `
  varying vec3 yardPosition;
- uniform sampler2D silt,reflectionMap,screed,screedNormal,paving;
+ uniform sampler2D silt,reflectionMap,screed,screedNormal;
  uniform mat4 reflectedVP;
  uniform bool mirrorOn;
  uniform float waterTime;
@@ -129,23 +132,51 @@ export function weatherRoad(material, texture, silt, paving) {
  ${paintGLSL}
  // Interlocked loading pad, kerb to catch basin. Paint breaks at chips
  // and recessed joints. Preserve a flat surface on deeper pools.
- vec2 lip=abs(yardPosition.xz-vec2(8.264,7.011))-vec2(12.,8.);
- float margin=max(lip.x,lip.y);
- float pad=1.-smoothstep(-.017,.017,margin);
- vec2 course=yardPosition.zx*vec2(.3125,-.3125);
+ float margin=padEdge(yardPosition.xz);
+ // Partly buried, spalled border. Use the same line for colour, normal,
+ // height and reflections so wear can't leave a rectangular specular seam.
+ float edgeWear=margin+.094*grit+.18*(sediment-.43)+.055*(stone-.5);
+ float pad=1.-smoothstep(-.135,.069,edgeWear);
+ vec2 course=courseUV(yardPosition.xz);
  vec2 px=dFdx(course),py=dFdy(course);
  vec2 paverSlope=vec2(0.);
- float recess=0.;
- if(margin<.032){
+ vec2 shift=vec2(0.);
+ float recess=0., bed=.41+.28*stone, occluded=0.;
+ if(pad>0.){
+   // Keep gradients from the flat projection so the mip stays stable in motion.
+   float detail=0.;
+   if(fineRelief){
+     vec3 toEye=cameraPosition-yardPosition;
+     float share=pad*planTexel.a;
+     share*=share;
+     detail=(1.-smoothstep(3.,9.,length(toEye)))*(1.-smoothstep(.48,.97,wet))*share*share;
+     if(detail>.001){
+       vec2 slope=detail*toEye.xz/max(toEye.y,.38*length(toEye));
+       float hit=firstSurface(course,courseUV(slope),px,py);
+       shift=slope*reliefMetres(hit);
+       course+=courseUV(shift);
+     }
+   }
    vec3 setts=textureGrad(paving,course,px,py).rgb;
-   recess=(1.-smoothstep(.16,.592,setts.b))*pad;
+   if(detail>.001 && setts.b<.83)
+     occluded=detail*groundShadow(yardPosition.xz+shift,reliefMetres(setts.b));
+   bed=mix(bed,setts.b,pad);
+   recess=(1.-smoothstep(.10,.71,setts.b))*pad;
    paverSlope=(setts.gr-vec2(.502))*2.*pad;
-   float saw=1.-smoothstep(.004,.03,abs(margin));
-   float stain=mix(.57,1.04,smoothstep(.03,.52,setts.b));
-   diffuseColor.rgb*=mix(1.,stain*(.458+.80*setts.b),pad)*(1.-.52*saw);
-   float relief=(.26*recess+.12*saw)*(1.-wet)-.19*(setts.b-.613)*pad*(1.-recess);
+   float saw=(1.-smoothstep(.005,.04,abs(edgeWear)))*pad;
+   // Pigment varies from block to block independently of the depth used
+   // by parallax, contact shadows, and the sediment accumulating below.
+   // Match the stagger and interlocking shoulders in tools/setts.mjs.
+   float phase=course.x*11.;
+   float ledge=smoothstep(.151,.265,abs(fract(phase+.5)-.5));
+   float row=floor(-course.y*18.+(.5-ledge)*.1652*cos(course.y*56.54867));
+   float col=floor(phase+.5*mod(row,2.));
+   float tone=.086+.74*setts.b+.21*(pavementHash(vec2(col,row))-.5)*(1.-recess);
+   float stain=mix(.57,1.04,smoothstep(.03,.60,setts.b));
+   diffuseColor.rgb*=mix(1.,stain*(.50+.80*tone),pad)*(1.-.37*saw);
+   float relief=(.26*recess+.12*saw)*(1.-wet)-.14*(setts.b-.71)*pad*(1.-recess);
    wet=clamp(wet+relief+pad*(.068*grit-.05*stone+.022),0.,1.);
-   diffuseColor.rgb*=1.-.241*wet*pad;
+   diffuseColor.rgb*=1.-.16*wet*pad;
  }
  // One packed scan supplies both the shape of the mud and leaf colour.
  vec2 soilUV=yardPosition.xz*vec2(.73,-.73);
@@ -153,11 +184,17 @@ export function weatherRoad(material, texture, silt, paving) {
  vec3 soil=vec3(.5);
  float debris=0.;
  if(planTexel.a<.99){
-  soil=textureGrad(silt,soilUV,soilDx,soilDy).rgb;
+  soil=textureGrad(silt,soilUV+shift*vec2(.73,-.73),soilDx,soilDy).rgb;
   float mass=1.-planTexel.a;
   float buildUp=mass+.46*grit+.19*(sediment-.5)+.39*(soil.b-.36);
   float veil=smoothstep(.015,.42,mass);
-  debris=smoothstep(.215,.643,buildUp)*veil;
+  // The same amount of sediment can completely fill a recessed joint
+  // while leaving adjacent crowns exposed. Blend colour and normals
+  // with the same normalized weights, including on the asphalt.
+  float cover=clamp(buildUp+.08,0.,1.)*veil;
+  vec2 share=vec2((1.-cover)*(.37+.85*bed),cover*(.8+.41*mass));
+  share=share*share*share;
+  debris=share.y/(share.x+share.y);
   vec3 compost=mix(vec3(.132,.073,.036),vec3(.371,.236,.093),smoothstep(.43,.82,soil.b))*soil.b*soil.b*1.63;
   diffuseColor.rgb=mix(diffuseColor.rgb*(1.-veil*.29),compost,debris);
   wet*=1.-.87*debris;
@@ -207,6 +244,14 @@ export function weatherRoad(material, texture, silt, paving) {
  normal=normalize(mix(normal,filmN,.34*wet+.506*sheet+.32*shallow));`,
         )
         .replace(
+          "#include <lights_fragment_maps>",
+          `
+ float visibility=1.-occluded*(1.-debris)*(1.-sheet);
+ reflectedLight.directDiffuse*=visibility;
+ reflectedLight.directSpecular*=visibility;
+ #include <lights_fragment_maps>`,
+        )
+        .replace(
           "#include <opaque_fragment>",
           `
  if(mirrorOn&&wet>.005){
@@ -235,7 +280,12 @@ export function weatherRoad(material, texture, silt, paving) {
     .064*ring*offset+inside*(slabN.xy*.052+dune*.008)+paverSlope*(.014-.008*sheet)+pad*dune*(.009-.0058*sheet);
   warp*=1.-.57*shallow;
   float blur=.019+.19*(grit+.5)+1.98*(1.-sheet)+inside*.106*slabGrain+1.4*shallow;
-  vec3 reflected=textureLod(reflectionMap,p+warp,blur).rgb;
+  // The reflected camera includes a guard band. As a cached projection
+  // leaves it, lose fine detail rather than stretch a row of texels.
+  vec2 hit=p+warp*vec2(${mirrorScale});
+  vec2 border=min(hit,1.-hit);
+  float fringe=1.-smoothstep(-.02,.009,min(border.x,border.y));
+  vec3 reflected=textureLod(reflectionMap,hit,max(blur,fringe*4.)).rgb;
   // The near slope of each wave reflects the skylight differently
   // from its far slope, even over an open patch of sky.
   vec3 facet=mat3(viewMatrix)*vec3(offset.x,0.,offset.y);
@@ -251,8 +301,9 @@ export function weatherRoad(material, texture, silt, paving) {
   }
   // Retain the direct sun on the film. The mirror replaces sky-probe
   // reflections here so windows and wheels are visible in their own shade.
-  vec2 edgeUV=min(p,1.-p);
-  float valid=smoothstep(.001,.036,min(edgeUV.x,edgeUV.y))*step(.01,proj.w);
+  // Fading the entire film at the viewport edge used to reveal the
+  // bright, unoccluded sky probe as a rectangle around every puddle.
+  float valid=step(.01,proj.w);
   vec3 radiance=min(reflected*vec3(.99,1.,1.035),vec3(5.8));
   float coverageWet=valid*wet*(.39+.61*sheet)*(1.-.23*recess*(1.-.90*sheet));
   outgoingLight-=reflectedLight.indirectSpecular*coverageWet;

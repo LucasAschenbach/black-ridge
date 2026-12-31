@@ -58,7 +58,7 @@ export function body(m) {
     prone: m.proneWeight,
     slide: m.slide,
     vault: +!!m.vault,
-    grounded: +(!m.height && !m.vault),
+    grounded: +(m.grounded ?? (!m.height && !m.vault)),
   };
 }
 export function entity(v) {

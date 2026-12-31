@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { kits } from "../src/game/loadouts.js";
+import { aimFov, kits } from "../src/game/loadouts.js";
 import { burstSpread, hitValue } from "../src/game/combat.js";
 import { Player, validInput, maskOf, step } from "../multiplayer/player.js";
 import { Simulation, open } from "../multiplayer/simulation.js";
@@ -11,6 +11,7 @@ import {
   stationChoice,
   variants,
   choices,
+  fittedSight,
   fitKit,
 } from "../src/game/attachments.js";
 
@@ -94,7 +95,14 @@ test("all 162 builds retain gun-specific damage, charge, burst and ammo rules", 
         burstSpread(stock.profile, 7),
       );
       assert.equal(hitValue(fitted, 0, false), stock.damage);
-      assert.ok(fitted.fov >= 10 && fitted.fov < 75);
+      assert.equal(fitted.fov, aimFov);
+      const optic = stationChoice(n, 2);
+      assert.equal(
+        fittedSight(fitted).magnification,
+        (stock.scoped ? [3, 2, 4.5] : [1, 1, 2])[optic],
+      );
+      assert.equal(fitted.scoped, stock.scoped);
+      assert.equal(fitted.profile.aimed, stock.profile.aimed);
       if (stock.scoped) assert.equal(hitValue(fitted, 90, false, 1), 100);
     }
     assert.equal(JSON.stringify(stock), baseline);
@@ -103,8 +111,36 @@ test("all 162 builds retain gun-specific damage, charge, burst and ammo rules", 
     assert.ok(fitKit(stock, 2).profile.far > stock.profile.far);
     assert.ok(fitKit(stock, 3).profile.hip < stock.profile.hip);
     assert.ok(fitKit(stock, 6).profile.focus > stock.profile.focus);
-    assert.ok(fitKit(stock, 9).fov > stock.fov);
-    assert.ok(fitKit(stock, 18).fov < stock.fov);
+    assert.ok(fitKit(stock, 9).profile.focus > stock.profile.focus);
+    assert.ok(fitKit(stock, 18).profile.focus < stock.profile.focus);
+  }
+});
+test("sight weight changes movement only while aiming and leaves the hip pace alone", () => {
+  for (const operator of [0, 1, 2, 3]) {
+    for (const slot of [0, 1]) {
+      function travel(optic, aim) {
+        const p = new Player(operator, () => true);
+        p.fit(optic * 9 * variants ** slot);
+        p.slot = slot;
+        const cmd = { ...input, mask: maskOf({ KeyD: true }), flags: +aim };
+        for (let j = 0; j < 15; j++) p.advance(cmd);
+        return p;
+      }
+      const stock = travel(0, true);
+      const walk = travel(0, false);
+      const scout = stock.kits[slot].scoped;
+      for (const optic of [1, 2]) {
+        const aimed = travel(optic, true);
+        const fraction = scout ? 1 : optic === 1 ? 0.96 : 0.94;
+        assert.ok(stock.eye.x > 0);
+        assert.ok(Math.abs(aimed.eye.x - stock.eye.x * fraction) < 1e-7);
+        assert.equal(walk.eye.x, travel(optic, false).eye.x);
+        assert.ok(
+          optic === 1 ? aimed.zoom > stock.zoom : aimed.zoom < stock.zoom,
+        );
+        assert.equal(aimed.focus, 0);
+      }
+    }
   }
 });
 test("a fit is deterministic across prediction, authority, restore and respawn", () => {

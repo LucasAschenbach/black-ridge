@@ -34,17 +34,29 @@ const pistolRail = [
 const reflex = {
   name: "Micro reflex",
   icon: "reflex",
-  zoom: 0.83,
-  focus: 1.14,
+  magnification: 1,
+  focus: 1.06,
+  aimMove: 0.96,
 };
-const prism = { name: "Prism sight", icon: "prism", zoom: 1.52, focus: 0.82 };
-const irons = { name: "Iron sights", icon: "stock" };
+const prism = {
+  name: "Prism sight",
+  icon: "prism",
+  magnification: 2,
+  focus: 0.86,
+  aimMove: 0.94,
+};
+const irons = { name: "Iron sights", icon: "stock", magnification: 1 };
 const holographic = { ...reflex, name: "Holographic", icon: "holo" };
 const optics = {
   vss: [
-    { name: "Marksman", icon: "scope" },
-    { name: "Wide converter", icon: "wide", zoom: 0.72, focus: 1.14 },
-    { name: "Range extender", icon: "extender", zoom: 1.52, focus: 0.82 },
+    { name: "Marksman", icon: "scope", magnification: 3 },
+    { name: "Wide converter", icon: "wide", magnification: 2, focus: 1.14 },
+    {
+      name: "Range extender",
+      icon: "extender",
+      magnification: 4.5,
+      focus: 0.82,
+    },
   ],
   rifle: [irons, holographic, prism],
   iron: [irons, reflex, prism],
@@ -58,12 +70,13 @@ export function choices(kit, station) {
       ? optics.iron
       : optics.rifle;
 }
-// Scale optical magnification in projection space. An additive change in
-// degrees would have a very different effect on a 20° scope vs a 55° pistol.
+export function fittedSight(kit) {
+  return choices(kit, 2)[stationChoice(kit.fittings ?? 0, 2)];
+}
+
 export function fitKit(kit, code) {
   if (!code) return kit;
   const p = { ...kit.profile, base: kit.profile.base ?? kit.profile };
-  let fov = kit.fov;
   for (let i = 0; i < stations.length; i++) {
     const part = choices(kit, i)[stationChoice(code, i)];
     p.near *= part.range ?? 1;
@@ -71,10 +84,7 @@ export function fitKit(kit, code) {
     p.kick *= part.kick ?? 1;
     p.hip *= part.hip ?? 1;
     p.focus *= part.focus ?? 1;
-    if (part.zoom)
-      fov =
-        (360 / Math.PI) *
-        Math.atan(Math.tan((fov * Math.PI) / 360) / part.zoom);
+    if (part.aimMove) p.aimMove = part.aimMove;
   }
-  return { ...kit, profile: p, fov, fittings: code };
+  return { ...kit, profile: p, fittings: code };
 }

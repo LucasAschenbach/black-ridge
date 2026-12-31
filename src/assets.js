@@ -202,6 +202,9 @@ export async function loadAssets(renderer, onProgress, previews = {}, compact = 
           );
       });
     }
+    // Lay the loose tyres on their side before fitting them to their low,
+    // walkable volumes. The source model has its axle along Z.
+    if (name === "old_tyre") model.scene.rotation.x = Math.PI / 2;
     if (name === "scarl") openRearSight(model.scene);
     if (name === "vss") detailVss(model.scene);
     if (name === "680") detailPump(model.scene);

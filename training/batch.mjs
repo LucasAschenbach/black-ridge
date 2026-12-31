@@ -4,11 +4,16 @@ import { readSync, writeSync } from "node:fs";
 import { Environment } from "./environment.js";
 import { zones } from "../src/game/match.js";
 import { names, buttons, version } from "./interface.js";
+import { feedbackNames, feedbackVersion } from "./feedback.js";
+import { strategicTail, modeWidth } from "./strategy.js";
 const n = Number(process.argv[2]),
   games = Array(n);
 const stride = 55,
   width = Number(process.argv[3] ?? 448),
   input = 8 * 17;
+const multimode = width === 1088 + 8 * (strategicTail + modeWidth) + 4;
+const tailWidth = strategicTail + (multimode ? modeWidth : 0);
+const strategic = width === 1088 + 8 * tailWidth + 4;
 const result = new Float32Array(width * n),
   controls = new Float32Array(input * n);
 function read(bytes) {
@@ -39,16 +44,29 @@ function frame(i) {
       c = env.controllers.get(id),
       a = actors[id],
       k = off + j * stride;
-    if (c?.obs) result.set(c.obs.x, k);
+    if (c?.obs) result.set(strategic ? c.obs.x.slice(0, 48) : c.obs.x, k);
     if (width > 448) {
       const base = off + 448 + j * 80;
       if (c?.obs?.extra) {
         const extra = c.obs.extra;
         if (width > 1088) {
-          const count = (width - 1088) / 8;
-          if (extra.length !== 72 + count) throw Error("Missing weapon state");
+          const count = strategic ? tailWidth : (width - 1088) / 8;
+          if (extra.length !== 72 + count - (strategic ? 6 : 0))
+            throw Error("Missing weapon state");
           result.set(extra.slice(0, 72), base);
-          result.set(extra.slice(72), off + 1088 + j * count);
+          const tail = off + 1088 + j * count;
+          if (strategic) {
+            if (c.obs.x.length !== 54) throw Error("Missing HUD inputs");
+            // Recover delayed target identity for auxiliary labels only.
+            // Zero means no match. Never feed this field to either network.
+            const target = c.target;
+            if (j < 4 && target && actors[target.id].life === target.life)
+              result[off + width - 4 + j] =
+                order.indexOf(target.id) + (multimode ? 1 : -3);
+            result.set(extra.slice(72, 128), tail);
+            result.set(c.obs.x.slice(48), tail + 56);
+            result.set(extra.slice(128), tail + 62);
+          } else result.set(extra.slice(72), tail);
         } else result.set(extra, base);
       }
       // Eight privileged fields for value estimation and future targets only.
@@ -75,7 +93,7 @@ function frame(i) {
         s.deaths,
         s.held,
         a.hp > 0 && game.inside(a.p) ? 1 : 0,
-        Number(!!c),
+        a.vacant && game.mode === "ffa" ? -1 : Number(!!c),
       ],
       k + 48,
     );
@@ -83,12 +101,12 @@ function frame(i) {
   const side = order[0] % 2;
   result.set(
     [
-      game.scores[side],
-      game.scores[1 - side],
+      game.mode === "ffa" ? 0 : game.scores[side],
+      game.mode === "ffa" ? 0 : game.scores[1 - side],
       tick,
       Number(game.finished),
       zones.indexOf(game.zone),
-      Number(!game.tdm),
+      game.mode === "ffa" ? -1 : game.points ? 2 : Number(!game.tdm),
       tick / (game.duration * 60),
       game.owner,
     ],
@@ -96,7 +114,17 @@ function frame(i) {
   );
 }
 const header = Buffer.alloc(5);
-const schema = Buffer.from(JSON.stringify({ version, names, buttons }));
+const schema = Buffer.from(
+  JSON.stringify(
+    strategic
+      ? {
+          version: feedbackVersion,
+          names: [...names, ...feedbackNames],
+          buttons,
+        }
+      : { version, names, buttons },
+  ),
+);
 send(Buffer.from(JSON.stringify(schema.length) + "\n"));
 send(schema);
 for (;;) {
@@ -106,7 +134,9 @@ for (;;) {
   if (op === 1) {
     const specs = JSON.parse(read(Buffer.alloc(arg)));
     for (const { i, config, order, steps } of specs) {
-      const env = new Environment(config);
+      const env = new Environment(
+        multimode ? { ...config, multimode: true } : config,
+      );
       env.tape = null; // Python retains the exact float32 action tape.
       const g = (games[i] = { env, order, actions: [] });
       const tape = new Float32Array(steps * input);

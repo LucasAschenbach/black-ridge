@@ -1,0 +1,15 @@
+entity: lucas-aschenbach-hq
+project: black-ridge-bots
+group: feedback-v1
+variant: feedback_lstm
+change_note: Fresh LSTM with a constant learning rate, directional damage feedback, hit markers and sound type. Upweight post-hit controls and test with the damage arrow masked.
+architecture: LSTM
+hidden: 108
+feedback: true
+learning_rate: 0.001
+schedule: constant
+weight_decay: 0.01
+epochs: 20
+batch_size: 64
+sequence_length: 128
+seed: 17

@@ -12,13 +12,14 @@ _cache = WeakKeyDictionary()
 
 
 class Strategy(nn.Module):
-    def __init__(self, hidden):
+    def __init__(self, hidden, descriptors=0):
         super().__init__()
+        self.descriptors = descriptors
         self.weapon = nn.Sequential(
             nn.Linear(16, 64), nn.Tanh(), nn.Linear(64, 64), nn.Tanh()
         )
         self.rules = nn.Sequential(
-            nn.Linear(6, 64), nn.Tanh(), nn.Linear(64, 64), nn.Tanh()
+            nn.Linear(6 + descriptors, 64), nn.Tanh(), nn.Linear(64, 64), nn.Tanh()
         )
         self.combine = nn.Sequential(
             nn.Linear(194, 256), nn.Tanh(), nn.Linear(256, 256), nn.Tanh()
@@ -39,15 +40,18 @@ class Strategy(nn.Module):
         )
         return self.out(self.combine(inputs)).tanh()
 
-    def condition(self, state):
-        static = t.cat([state[..., :2], state[..., 16:54]], -1)
+    def condition(self, state, descriptors=None):
+        pieces = [state[..., :2], state[..., 16:54]]
+        if descriptors is not None:
+            pieces.append(descriptors)
+        static = t.cat(pieces, -1)
         if t.is_grad_enabled():
             # Time-major PPO sequences can cross respawns and match boundaries.
             # Encode every constant span once with a fresh differentiable graph.
             changed = (static[1:] != static[:-1]).any(-1)
             starts = t.cat([t.ones_like(static[:1, :, 0], dtype=t.bool), changed])
             flat = starts.T.reshape(-1)
-            unique = static.transpose(0, 1).reshape(-1, 40)[flat]
+            unique = static.transpose(0, 1).reshape(-1, 40 + self.descriptors)[flat]
             ids = flat.long().cumsum(0) - 1
             return self(unique)[ids].view(*starts.T.shape, -1).transpose(0, 1)
         # CPU rollout workers reuse weights until the next optimizer step.
@@ -56,7 +60,7 @@ class Strategy(nn.Module):
         if versions != version or len(table) > 256:
             table = {}
             _cache[self] = (versions, table)
-        rows = static.reshape(-1, 40)
+        rows = static.reshape(-1, 40 + self.descriptors)
         keys = [v.tobytes() for v in rows.numpy()]
         missing = {key: i for i, key in enumerate(keys) if key not in table}
         if missing:

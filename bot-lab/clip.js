@@ -19,15 +19,20 @@ export async function inspectClip(el, id, model) {
     '"></div><div><div class="bar"><h2>Human demonstration</h2><button>Close</button></div><div class="details"></div></div></div>';
   const canvas = el.querySelector("canvas"),
     slider = el.querySelector("input");
+  // Dataset clips lack the spatial history required by camera-bin policies.
+  const recordedOnly = !!model?.selfplay?.camera_bins;
   let net, previous, feedback;
   const frames = data.map(({ x, y, segment }) => {
     if (previous !== segment) {
-      net = model ? policy(model) : null;
+      net = model && !recordedOnly ? policy(model) : null;
       feedback = Array(17).fill(0);
       previous = segment;
     }
-    const output = net?.logits(model?.selfplay ? [...x, ...feedback] : x);
-    if (model?.selfplay) {
+    const inputs = model?.schema.names.map((_, i) => x[i] ?? 0);
+    const output = net?.logits(
+      model?.selfplay ? [...inputs, ...feedback] : inputs,
+    );
+    if (output && model?.selfplay) {
       feedback = y.map((v, i) => (i < 2 ? v * 20 : v));
       for (const j of [2, 4, 6, 13]) {
         const a = output[j],
@@ -92,7 +97,9 @@ export async function inspectClip(el, id, model) {
           "<br>Yaw / pitch &nbsp; " +
           turn(predicted) +
           "</p>"
-        : "") +
+        : recordedOnly
+          ? "<p>Model prediction unavailable. This clip lacks the required spatial history.</p>"
+          : "") +
       "<small>Target</small><p>" +
       (x[25] ? "Visible at " + (x[28] * 32).toFixed(1) + " m" : "Out of view") +
       "</p>";

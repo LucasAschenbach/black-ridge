@@ -1,0 +1,65 @@
+{
+  "dataset": "e974c2ad2ed70c83",
+  "recordings": 324,
+  "decisions": 264680,
+  "human": {
+    "half_turn_trials": 537,
+    "half_turns": 422,
+    "half_turn_ms": 250.0,
+    "tracking_yaw_deg": 4.226,
+    "contacts": 1303,
+    "trigger_count": 585,
+    "trigger_ms": 600.0,
+    "near_trigger_ms": 450.0,
+    "wide_trigger_ms": 650.0,
+    "preaim_deg": 15.491,
+    "turn_trials": 158,
+    "turn_responses": 94,
+    "turn_ms": 150.0,
+    "hit_trials": 55,
+    "hit_turns": 37,
+    "hit_turn_ms": 450.0,
+    "firing_yaw_deg": 2.768,
+    "yaw_45_in_500ms": 0.10566991399339665,
+    "yaw_windows": 245330,
+    "active_speed_p95": 293.4,
+    "active_accel_p95": 4648.6,
+    "residual_ratio": 0.3837
+  },
+  "mechanics": {
+    "profiles": [
+      {
+        "name": "exceptional",
+        "weight": 0.15,
+        "vision": 2,
+        "cue": 1,
+        "speed": 32.118,
+        "acceleration": 18.514,
+        "noise": 0.048
+      },
+      {
+        "name": "skilled",
+        "weight": 0.55,
+        "vision": 3,
+        "cue": 1,
+        "speed": 23.84,
+        "acceleration": 11.621,
+        "noise": 0.0959
+      },
+      {
+        "name": "average",
+        "weight": 0.3,
+        "vision": 5,
+        "cue": 2,
+        "speed": 14.67,
+        "acceleration": 7.43,
+        "noise": 0.1439
+      }
+    ],
+    "persistence": 0.691,
+    "angularBinDeg": [
+      0.972,
+      0.505
+    ]
+  }
+}

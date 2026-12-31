@@ -13,26 +13,24 @@ M45 (G), Charles Daly (H), Nova (O), SKS (U), and Walther PPQ (X) tracks.
 
 FN FNX .45 Tactical (SilencerCo Osprey) by areniporgen (CC0)
 https://freesound.org/people/areniporgen/sounds/693855/
-Edited with the library’s X_29 recording for the original VSS fallback.
+Edited with the library’s X_29 recording for the suppressed vssShot takes.
 
-The S–12 mixes D_32P.wav and O_21P.wav with three CC0 field recordings.
-The source names below match the inputs for tools/sniper-bank.py.
+The S–12 blends those takes with the vssChamber recordings and the
+opening 280 ms of each original Black Ridge sniper shot. The four
+excerpts in tools/audio/s12-attacks.flac mix D_32P.wav and O_21P.wav
+with the following three CC0 recordings.
 
-668071.mp3 · 50 cal shot.wav by ajhartman42295
+50 cal shot.wav by ajhartman42295
 https://freesound.org/people/ajhartman42295/sounds/668071/
-https://cdn.freesound.org/previews/668/668071_7842170-hq.mp3
 
-427597.mp3 · AR15 rifle shot from 50 yards away by michorvath
+AR15 rifle shot from 50 yards away by michorvath
 https://freesound.org/people/michorvath/sounds/427597/
-https://cdn.freesound.org/previews/427/427597_3094998-hq.mp3
 
-458015.mp3 · big thunder clap by seth-m
+big thunder clap by seth-m
 https://freesound.org/people/seth-m/sounds/458015/
-https://cdn.freesound.org/previews/458/458015_3366749-hq.mp3
 
-Four close reports combine a short pressure pulse, the first wavefront
-and a lower ground reflection. Two separate ridge returns use clusters
-of reflected sound and a low thunder roll. Hall acoustics run in game.
+The game pans two short reflections across the yard. Indoors the shot
+uses the turbine hall response. The bolt and casing play separately.
 
 Object_Bullet_Shell_Concrete.wav by Nox_Sound (CC0)
 https://freesound.org/people/Nox_Sound/sounds/490309/

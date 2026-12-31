@@ -26,7 +26,7 @@ export function registerCloseSurface(node, parser) {
     meshKey(source) !== key
   )
     return;
-  const geometry = viewOf(source, { index: null });
+  const geometry = viewOf(source, { index: null }, -1);
   let pending;
   async function fetchIndex() {
     const index = await parser.getDependency("accessor", accessor);
@@ -90,6 +90,10 @@ export function instanceLevels(mesh, ranges, table) {
       new IcosahedronGeometry(0.51),
       new OctahedronGeometry(0.54),
     ];
+    if (import.meta.env?.DEV) {
+      geometries[1].userData.detailLevel = 1;
+      geometries[2].userData.detailLevel = 2;
+    }
   } else {
     if (
       !source.index ||
@@ -102,7 +106,7 @@ export function instanceLevels(mesh, ranges, table) {
     const entry = table.get(meshKey(source));
     if (!entry || entry.count !== source.attributes.position.count) return;
     levels = entry.levels;
-    geometries = [source, ...levels.map((l) => viewOf(source, l))];
+    geometries = [source, ...levels.map((l, i) => viewOf(source, l, i + 1))];
     close = closeSurfaces.get(source);
     if (close && close.error < levels[0].error) {
       levels = [close, ...levels];

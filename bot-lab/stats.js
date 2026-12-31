@@ -18,12 +18,18 @@ export const arms = {
   v34: ["v3.4 · Combined", "exploit"],
 };
 export const avg = (a) => a.reduce((s, v) => s + v, 0) / a.length;
-export const points = (g) => (1 + Math.sign(g.margin)) / 2;
+export const points = (g) =>
+  g.mode === "ffa" ? g.placement : (1 + Math.sign(g.margin)) / 2;
 export function pairs(games, n, mode) {
   const groups = new Map();
   for (const g of games) {
     if (mode !== "both" && mode !== g.mode) continue;
-    if (!Number.isFinite(g.margin) || ![0, 1].includes(g.side)) return null;
+    if (
+      !Number.isFinite(g.margin) ||
+      !Number.isFinite(points(g)) ||
+      ![0, 1].includes(g.side)
+    )
+      return null;
     const key = g.mode + "/" + g.seed;
     if (!groups.has(key)) groups.set(key, new Map());
     const pair = groups.get(key);

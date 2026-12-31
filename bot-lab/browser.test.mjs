@@ -108,7 +108,14 @@ try {
         response,
         body:
           (await response.text()) +
-          "\nwindow.inspectLab=()=>[network?.latest?.tick,network?.latest?.actors.filter(a=>a.agent).length,rec.active,network?.latest?.ack,network?.room?.localSimulation,network?.latest?.game.tdm];",
+          `
+          window.pauseLab = pause;
+          window.inspectLab = () => {
+            const f = network?.latest;
+            return [f?.tick, f?.actors.filter(a=>a.agent).length, rec.active, f?.ack,
+              network?.room?.localSimulation, f?.game, f?.nextOperator,
+              network?.room?.checkpoint?.seed, f?.actors.filter(a=>a.agent).map(a=>a.operator)];
+          };`,
       });
     },
   );
@@ -117,18 +124,41 @@ try {
     p.click("#startMatch"),
   ]);
   await game.waitForSelector("#play:enabled");
+  assert.equal(
+    await game.getAttribute("#mode [data-mode=tdm]", "aria-pressed"),
+    "true",
+  );
+  assert.equal(await game.innerText("#neuralSeats [aria-pressed=true]"), "7");
+  await game.click("#mode [data-mode=domination]");
+  await game.click("#neuralSeats button:nth-child(4)");
+  await game.click("#difficulty button:nth-child(3)");
+  await game.click("#dominationDuration button:nth-child(2)");
+  await game.click("#dominationLimit button:first-child");
+  await game.selectOption("#labLoadout", "1");
+  await game.fill("#labSeed", "42");
   await game.click("#play");
   await game.waitForFunction(() => window.inspectLab()[0] >= 60);
   const state = await game.evaluate(() => window.inspectLab());
   console.log("Playtest", state);
-  assert.equal(state[1], 7);
+  assert.equal(state[1], 4);
   assert(state[2]);
   assert(state[3] > 0);
   assert(state[4]);
-  assert(state[5]);
+  assert.equal(state[5].mode, "domination");
+  assert.equal(state[5].duration, 180);
+  assert.equal(state[5].limit, 50);
+  assert.equal(state[7], 42);
+  assert.deepEqual(state[8], [1, 1, 1, 1]);
+  await game.evaluate(() => window.pauseLab());
+  await game.click("#respawnOperators button:nth-child(4)");
+  await game.waitForFunction(() => window.inspectLab()[6] === 3);
+  await game.click("#respawnOperators button:first-child");
+  await game.waitForFunction(() => window.inspectLab()[6] === undefined);
   await game.close();
   await p.goto(new URL(take, base).href);
   await p.waitForSelector("#play:enabled");
+  assert(await p.isHidden("#rules"));
+  assert(await p.isVisible("#objectiveHelp a"));
   await p.click("#play");
   await p.waitForFunction(
     () =>

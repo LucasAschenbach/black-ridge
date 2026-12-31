@@ -3,14 +3,17 @@
 import random
 from collections import Counter
 
-import torch as t
 import robust
+import strategic
+import torch as t
 from league import League, frozen
 from rl import distributions, logprob, sample
 from v3 import features, load_opponent, select_foe, shape
 
 
 def draw(c):
+    if c.get("strategic"):
+        return strategic.draw(c)
     side = random.randrange(2)
     order = list(range(side, 8, 2)) + list(range(1 - side, 8, 2))
     mode = "hardpoint" if random.random() < c["hardpoint_fraction"] else "tdm"
@@ -49,12 +52,12 @@ def draw(c):
                 config["domain"] = "train"
             if mode == "hardpoint" and rng.random() < 0.7:
                 # Vary rules independently of loadouts. Never train static zones.
-                config["rules"] = dict(
-                    period=rng.choice([30, 45, 75]),
-                    radius=rng.uniform(2.4, 4.6),
-                    kill=rng.choice([0, 1, 2]),
-                    inside=rng.choice([0, 2, 4]),
-                )
+                config["rules"] = {
+                    "period": rng.choice([30, 45, 75]),
+                    "radius": rng.uniform(2.4, 4.6),
+                    "kill": rng.choice([0, 1, 2]),
+                    "inside": rng.choice([0, 2, 4]),
+                }
                 config["limit"] = rng.choice([100, 150, 200])
     return {"order": order, "config": config}, kind
 
@@ -68,10 +71,20 @@ def context(g):
     return t.stack([(g[:, 0] - g[:, 1]) / 30, g[:, 6], g[:, 5]], -1)
 
 
+def placement(players):
+    """Mean pairwise result in [-1, 1], excluding self and empty slots."""
+    active = players[..., 6] >= 0
+    kills = players[..., 2]
+    diff = kills[:, :4, None] - kills[:, None, :]
+    return (diff.sign() * active[:, None, :]).sum(-1) / (
+        active.sum(-1, keepdim=True) - 1
+    ).clamp_min(1)
+
+
 def rewards(a, b, action, previous, reset):
     x, p, g = unpack(a)
     y, q, h = unpack(b)
-    hp = g[:, 5:6].bool()
+    hp = g[:, 5:6] > 0
     margin = h[:, 0:1] - h[:, 1:2]
     delta = margin - (g[:, 0:1] - g[:, 1:2])
     d = q[:, :4] - p[:, :4]
@@ -84,11 +97,23 @@ def rewards(a, b, action, previous, reset):
     )
     # Never award progress on a rotation, respawn or death.
     progress = x[:, :4, 19:21].norm(dim=-1) - y[:, :4, 19:21].norm(dim=-1)
-    stable = hp & (g[:, 4:5] == h[:, 4:5]) & carry[:, :4]
+    stable = (g[:, 5:6] == 1) & (g[:, 4:5] == h[:, 4:5]) & carry[:, :4]
     progress = 1.5 * stable * progress
     score = t.where(hp, 0.18, 0.5) * delta
     hold = 0.12 * d[:, :, 4] + 0.003 * stable * q[:, :4, 5] * (h[:, 7:8] == 2)
     result = 2.5 * h[:, 3:4] * margin.sign()
+    # Domination pays team scoring, not time spent camping a captured point.
+    hold = hold * (g[:, 5:6] == 1)
+    solo = g[:, 5:6] < 0
+    if solo.any():
+        active = p[..., 6] >= 0
+        # An own kill earns one point. Rival kills cost 1/(N-1) each.
+        change = (q[..., 2] - p[..., 2]) * active
+        rivals = (change.sum(1, keepdim=True) - change[:, :4]) / (
+            active.sum(1, keepdim=True) - 1
+        ).clamp_min(1)
+        score = t.where(solo, 0.5 * (change[:, :4] - rivals), score)
+        result = t.where(solo, 2.5 * h[:, 3:4] * placement(q), result)
     switch = (action[:, :, 2:6] != previous[:, :4, 2:6]).any(-1)
     movement = -0.002 * switch * ~reset[:, :4]
     valid = live[:, :4]
@@ -102,7 +127,7 @@ def infer(model, x, h):
     if hasattr(model, "strategy"):
         # The rollout is [arena, seat, features].
         logits, nxt = model.step(x.flatten(0, 1), h.flatten(0, 1))
-        return logits.view(*x.shape[:2], 17), nxt.view_as(h)
+        return logits.view(*x.shape[:2], -1), nxt.view_as(h)
     y, nxt = model.gru(
         model.encode(x).flatten(0, 1).unsqueeze(1), h.flatten(0, 1).unsqueeze(0)
     )
@@ -117,6 +142,7 @@ class Curriculum(League):
         self.pool, self.actor, self.c = pool, actor, c
         self.n = n = c["envs"]
         self.std = t.tensor(c["aim_std"])
+        self.bins = getattr(actor, "camera_bins", None)
         self.poses = robust.read_poses(c)
         self.models = {0: frozen(actor)}
         if c.get("robust", {}).get("tracks"):
@@ -126,12 +152,15 @@ class Curriculum(League):
             -i - 1: load_opponent(frozen(actor), path)
             for i, path in enumerate(c.get("specialists", []))
         }
+        if c.get("strategic"):
+            self.specialists[-1] = strategic.sparring(c)
         self.fixed = (
             load_opponent(frozen(actor), c["fixed"]) if c.get("fixed") else None
         )
         self.records = {0: [0.0, 0]}
-        self.h = t.zeros(n, 8, c["hidden"])
-        self.prior = t.zeros(n, 4, c["hidden"])
+        state_width = c["hidden"] * (2 if c.get("strategic") else 1)
+        self.h = t.zeros(n, 8, state_width)
+        self.prior = t.zeros(n, 4, state_width)
         self.prev = t.zeros(n, 8, 17)
         self.reset = t.ones(n, 8, dtype=t.bool)
         self.matches = [None] * n
@@ -143,6 +172,11 @@ class Curriculum(League):
                 if k != 0:
                     self.models[k] = frozen(actor)
                 self.models[k].load_state_dict(w)
+            if state.get("fresh"):
+                self.records = {k: [0.0, 0] for k in self.models}
+                self.frame = self.start_games(range(n))
+                self.assign()
+                return
             vars(self).update(state["live"])
             self.results = Counter(self.results)
             self.frame = pool.reset(dict(enumerate(state["configs"])), state["tapes"])
@@ -152,11 +186,14 @@ class Curriculum(League):
 
     def assign(self):
         self.groups = {}
+        self.switches = {}
         if self.c.get("robust"):
             self.sides = t.tensor([[1 - 2 * m["side"]] for m in self.matches])
         for i, m in enumerate(self.matches):
             if m["kind"] != "script":
                 self.groups.setdefault(m["foe"], []).append(i)
+                if m.get("switch_tick"):
+                    self.switches[i] = m["switch_tick"]
 
     def start_games(self, ids):
         specs = {}
@@ -164,6 +201,43 @@ class Curriculum(League):
             spec, kind = draw(self.c)
             spec["config"]["modern"] = self.c.get("modern", False)
             specs[i] = spec
+            if self.c.get("strategic"):
+                cfg = spec["config"]
+                self.results["starts/" + cfg["start"]] += 1
+                self.results["starts/" + cfg["mode"]] += 1
+                self.results["starts/players_" + str(len(cfg["active"]))] += 1
+                foe = 0
+                if kind != "script":
+                    foe = (
+                        -1
+                        if random.random() < self.c["film_fraction"]
+                        else robust.diverse(self.models, self.records)
+                    )
+                m = self.matches[i] = {"kind": kind, "foe": foe, "mode": cfg["mode"]}
+                # Hold each seat's mechanics fixed for the entire match. Only a
+                # small frozen FiLM control group is exempt, and never switches.
+                ramp = min(
+                    1.0, self.decisions / (self.c["budget"] * self.c["ramp_fraction"])
+                )
+                if self.c.get("multimode"):
+                    ramp = 1.0
+                exempt = (
+                    foe == -1
+                    and random.random() * self.c["film_fraction"]
+                    < self.c["unrestricted_fraction"]
+                )
+                cfg["mechanics"] = dict(
+                    strategic.calibration(self.c),
+                    ramp=ramp,
+                    unrestricted=spec["order"][4:] if exempt else [],
+                )
+                if exempt:
+                    self.results["starts/unrestricted_film"] += 1
+                elif kind != "script" and random.random() < self.c["switch_fraction"]:
+                    m["switch_tick"] = 3 * max(
+                        1, int(20 * cfg["duration"] * random.uniform(0.3, 0.65))
+                    )
+                continue
             if self.c.get("robust"):
                 opening = robust.configure(spec, kind, self.c, self.poses)
                 self.results["starts/" + opening] += 1
@@ -177,12 +251,12 @@ class Curriculum(League):
                         foe = robust.diverse(self.models, self.records)
                     else:
                         foe = select_foe(self.models, self.records, {})
-                self.matches[i] = dict(
-                    side=spec["order"][0],
-                    kind=kind,
-                    foe=foe,
-                    mode=spec["config"]["mode"],
-                )
+                self.matches[i] = {
+                    "side": spec["order"][0],
+                    "kind": kind,
+                    "foe": foe,
+                    "mode": spec["config"]["mode"],
+                }
                 continue
             self.matches[i] = {
                 "kind": kind,
@@ -206,6 +280,25 @@ class Curriculum(League):
                 ):
                     self.results["starts/fallback"] += 1
         return frame
+
+    def switch_opponents(self, ticks):
+        # A match can switch once between a league actor and the frozen
+        # FiLM actor. Preserve learner state. Never mix GRU and LSTM state.
+        changed = False
+        for i, threshold in self.switches.items():
+            if ticks[i] < threshold:
+                continue
+            m = self.matches[i]
+            m["foe"] = (
+                -1 if m["foe"] >= 0 else robust.diverse(self.models, self.records)
+            )
+            del m["switch_tick"]
+            m["switched"] = True
+            self.reset[i, 4:] = True
+            self.results["starts/switched"] += 1
+            changed = True
+        if changed:
+            self.assign()
 
     def save(self):
         live = {
@@ -238,7 +331,9 @@ class Curriculum(League):
         progress = min(1.0, self.decisions / max(1, self.c.get("budget", 1)))
         for _ in range(self.c["horizon"]):
             obs, _, g = unpack(self.frame)
-            self.visits += t.bincount(g[g[:, 5].bool(), 4].long(), minlength=5)
+            if self.switches:
+                self.switch_opponents(g[:, 2].tolist())
+            self.visits += t.bincount(g[g[:, 5] == 1, 4].long(), minlength=5)
             game = context(g)
             self.prev[self.reset] = 0
             self.h[self.reset] = 0
@@ -252,15 +347,31 @@ class Curriculum(League):
             z = self.h[:, :4].clone()
             logits, self.h[:, :4] = infer(self.actor, x[:, :4], z)
             opp = t.zeros_like(logits)
+            legacy = None
             for k, ids in self.groups.items():
+                if k == -1 and self.c.get("strategic"):
+                    model = self.specialists[k]
+                    n = model.gru.hidden_size
+                    film, self.h[ids, 4:, :n] = infer(
+                        model, x[ids, 4:, :193], self.h[ids, 4:, :n]
+                    )
+                    if self.bins is None:
+                        opp[ids] = film
+                    else:
+                        legacy = ids, film
+                    continue
                 opp[ids], self.h[ids, 4:] = infer(
                     self.fixed or (self.specialists[k] if k < 0 else self.models[k]),
                     x[ids, 4:],
                     self.h[ids, 4:],
                 )
-            ds = distributions(logits, self.std)
+            ds = distributions(logits, self.std, self.bins)
             actions = sample(ds)
-            prev = t.cat([actions, sample(distributions(opp, self.std))], 1)
+            other = sample(distributions(opp, self.std, self.bins))
+            if legacy is not None:
+                ids, film = legacy
+                other[ids] = sample(distributions(film, self.std))
+            prev = t.cat([actions, other], 1)
             controls = prev.clone()
             controls[:, :, :2] /= 20
             self.pool.submit(controls)
@@ -284,6 +395,17 @@ class Curriculum(League):
                 row["truth"] = self.frame[:, 448:1088].reshape(-1, 8, 80)[:, :, 72:]
             if self.c.get("v3"):
                 r = shape(r, obs, self.c, progress)
+            if self.c.get("strategic"):
+                r = strategic.balance(r, self.frame)
+                if self.c.get("auxiliary"):
+                    row[
+                        "target_seat" if self.c.get("multimode") else "delayed_target"
+                    ] = self.frame[:, -4:]
+                for i, n in enumerate(valid.sum(1).tolist()):
+                    self.results["decisions/" + self.matches[i]["mode"]] += n
+                    self.results[
+                        "decisions/" + self.pool.configs[i]["config"]["start"]
+                    ] += n
             if self.c.get("robust"):
                 r[:, :, 0] += robust.incentive(
                     self.frame, after, carry, x[:, :4], self.c, self.sides
@@ -299,10 +421,23 @@ class Curriculum(League):
                 for i in done:
                     m = self.matches[i]
                     pts = (1 + float((after[i, 440] - after[i, 441]).sign())) / 2
-                    if m["kind"] == "league" and m["foe"] >= 0:
+                    if m["mode"] == "ffa":
+                        # Rate the opponent only on cross-policy matchups. The
+                        # individual reward still compares every pair of players.
+                        players = after[i, :440].reshape(8, 55)
+                        learners = players[:4][players[:4, 54] > 0, 50]
+                        rivals = players[4:][players[4:, 54] >= 0, 50]
+                        pts = (
+                            1 + float((learners[:, None] - rivals).sign().mean())
+                        ) / 2
+                    if (
+                        m["kind"] == "league"
+                        and m["foe"] >= 0
+                        and not m.get("switched")
+                    ):
                         self.records[m["foe"]][0] += pts
                         self.records[m["foe"]][1] += 1
-                    if m["foe"] < 0:
+                    if m["foe"] < 0 and not m.get("switched"):
                         self.results[f"games/specialist_{-m['foe']}"] += 1
                         self.results[f"points/specialist_{-m['foe']}"] += pts
                     self.games += 1
@@ -318,8 +453,22 @@ class Curriculum(League):
             "train/decisions": self.decisions,
             "train/active": count,
         }
+        if self.c.get("strategic"):
+            stats["train/mechanics_ramp"] = (
+                sum(spec["config"]["mechanics"]["ramp"] for spec in self.pool.configs)
+                / self.n
+            )
+        if self.bins is not None and count:
+            mask = t.stack([row["valid"] for row in rows])
+            yaw = t.stack([row["action"][..., 0] for row in rows])[mask].abs().rad2deg()
+            stats["train/requested_yaw_p95_deg_s"] = yaw.kthvalue(
+                max(1, int(0.95 * count))
+            ).values.item()
+            stats["train/requested_yaw_over_90_deg_s"] = (
+                (yaw > 90).float().mean().item()
+            )
         for key, n in self.results.items():
-            if key.startswith("starts/"):
+            if key.startswith(("starts/", "decisions/")):
                 stats[key] = n
             if key.startswith("games/"):
                 label = key.split("/")[1]

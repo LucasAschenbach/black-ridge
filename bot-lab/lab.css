@@ -213,7 +213,8 @@ em {
   color: var(--red);
   font-style: normal;
 }
-u {
+u,
+#score.solo b {
   color: var(--accent);
   text-decoration: none;
 }

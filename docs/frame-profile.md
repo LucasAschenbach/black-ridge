@@ -210,6 +210,7 @@ With Vite on port 5173 and Chrome installed, capture the same camera sweeps, run
 N=6 FRAMES=22 WIDTH=1920 HEIGHT=1080 DPR=1 OUTPUT=previews/engine-hd node tools/engine-profile.mjs
 N=6 FRAMES=22 OUTPUT=previews/engine-large node tools/engine-profile.mjs
 N=6 FRAMES=22 OUTPUT=previews/engine-adaptive node tools/engine-profile.mjs --adaptive
+MODES=irons,holo,prism,scope WIDTH=1920 HEIGHT=962 DPR=1 OUTPUT=previews/engine-optics node tools/engine-profile.mjs
 MODES=yard,scope OUTPUT=previews/engine-memory node tools/engine-profile.mjs --memory
 MODES=yard,freight,door,turbine,scope,scan FRAMES=56 OUTPUT=previews/engine-clusters node tools/engine-profile.mjs --clusters
 MODES=yard,freight,door,turbine,scope,scan FRAMES=34 OUTPUT=previews/engine-dense node tools/engine-profile.mjs --dense

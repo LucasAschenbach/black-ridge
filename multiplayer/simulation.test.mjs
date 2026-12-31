@@ -779,3 +779,73 @@ test("domination replicates captures, freezes contests and keeps unattended flag
   assert(game.finished);
   assert.equal(game.seconds, 15);
 });
+
+test("a tap during sprint survives prediction until the weapon comes up", () => {
+  const input = {
+    mask: maskOf({ KeyW: true, ShiftLeft: true }),
+    press: 0, flags: 0, yaw: 0, pitch: 0,
+  };
+  for (const index of [0, 1, 2, 3]) {
+    const p = new Player(index, open);
+    p.reset(0, 19);
+    for (let i = 0; i < 24; i++) p.advance(input);
+    const rounds = p.ammo[0];
+    assert(p.motion.run > .95);
+    assert(!p.advance({ ...input, flags: 4 }));
+    const replay = new Player(index, open);
+    replay.restore(JSON.parse(JSON.stringify(p.save())));
+    for (let tick = 2; tick <= 15; tick++) {
+      const shot = p.advance(input);
+      assert.deepEqual(replay.advance(input), shot);
+      if (shot) {
+        assert.equal(p.motion.run, 0);
+        assert.equal(tick, 6);
+      }
+    }
+    assert.equal(p.ammo[0], rounds - 1);
+    assert.deepEqual(replay.save(), p.save());
+  }
+});
+test("prediction resumes an airborne catch and a vault at the same point", () => {
+  const move = { mask: maskOf({ KeyW: true, ShiftLeft: true }), press: 0,
+    flags: 0, pitch: 0, yaw: 0 };
+  const server = new Player(0, open);
+  server.reset(-4, 14.5);
+  server.advance({ ...move, press: maskOf({ Space: true }) });
+  assert(server.motion.catchTime && !server.motion.vault);
+  const replay = new Player(0, open);
+  replay.restore(JSON.parse(JSON.stringify(server.save())));
+  let crossed = false;
+  for (let frame = 1; frame < 60; frame++) {
+    server.advance(move);
+    replay.advance(move);
+    assert.deepEqual(replay.save(), server.save());
+    if (!crossed && server.motion.vaultWeight > .65) {
+      crossed = true;
+      replay.reset(0, 0);
+      replay.restore(JSON.parse(JSON.stringify(server.save())));
+    }
+  }
+  assert(crossed && server.motion.grounded && server.motion.body.z < 11);
+});
+
+test("endpoint-only vault snapshots from an older room finish without stale timers", () => {
+  for (const extra of [{}, { base: 0, top: 1.35 }]) {
+    const player = new Player(0, () => true);
+    player.reset(0, 0);
+    const packet = player.save();
+    const m = player.motion;
+    m.recover = m.stepOffset = m.catchTime = .14;
+    for (const key of ["recover", "stepOffset", "catchTime"]) delete packet.motion[key];
+    packet.motion.vault = {
+      time: .23, duration: .6, from: [0, 0, 0], to: [0, 0, -1.8], ...extra,
+    };
+    player.restore(packet);
+    assert.equal(m.recover + m.stepOffset + m.catchTime, 0);
+    for (let frame = 0; frame < 23; frame++) {
+      player.advance({ mask: 0, press: 0, flags: 0, yaw: 0, pitch: 0 });
+      assert(Number.isFinite(player.eye.length()));
+    }
+    assert(m.grounded && m.body.z <= -1.8 && m.height === (extra.top ?? 0));
+  }
+});

@@ -1,5 +1,6 @@
 import { Environment } from "../training/environment.js";
 import { roster } from "../src/game/loadouts.js";
+import { choices, modes } from "../multiplayer/rules.js";
 
 function botOperators(value, operator) {
   if (!value || value === "mirror") return null;
@@ -22,6 +23,11 @@ self.onmessage = ({ data }) => {
   const takeover = query.has("seat");
   const full = query.get("count") === "8";
   const idSeat = takeover ? Number(query.get("seat")) : 0;
+  const mode = Object.hasOwn(modes, query.get("mode"))
+    ? query.get("mode")
+    : "hardpoint";
+  const duration = Number(query.get("duration"));
+  const limit = Number(query.get("limit"));
   const env = new Environment(
     {
       human: takeover ? null : 0,
@@ -35,7 +41,9 @@ self.onmessage = ({ data }) => {
             .slice(0, Math.max(1, +query.get("count") || 1))
             .sort((a, b) => a - b),
       seed: +query.get("seed") || 7,
-      mode: query.get("mode") === "tdm" ? "tdm" : "hardpoint",
+      mode,
+      ...(!takeover && choices.duration.includes(duration) && { duration }),
+      ...(!takeover && modes[mode].limits.includes(limit) && { limit }),
       operator,
       operators: takeover ? null : botOperators(query.get("loadout"), operator),
       difficulty: +query.get("difficulty") || 0,
@@ -52,7 +60,10 @@ self.onmessage = ({ data }) => {
     env.events = [];
   }
 
-  self.onmessage = ({ data: input }) => sim.input(a, input);
+  self.onmessage = ({ data }) => {
+    if (data.type === "nextOperator") sim.queueOperator(a, data.operator);
+    else sim.input(a, data);
+  };
   function send(events) {
     const frame = sim.snapshot();
     for (const actor of frame.actors)

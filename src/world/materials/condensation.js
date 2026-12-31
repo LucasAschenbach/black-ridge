@@ -1,5 +1,5 @@
 import * as T from "three";
-import { equipmentLight } from "../../render/hall-light.js";
+import { equipmentLight, opticReflection } from "../../render/hall-light.js";
 import { sunlight } from "../../render/daylight.js";
 
 // Water is a separate dielectric layer. Trace the cap using projected slopes
@@ -127,26 +127,33 @@ export function rainFinish(source) {
       float skyLobe=pow(max(0.,dot(mid,upDir)),mix(43.,13.,roughnessFactor));
       float skyBand=pow(max(0.,upDir.y),18.)*(.33+.67*edge);
       float fleck=smoothstep(.027,.59,spec.g);
-      float sunset=skyWarmth*smoothstep(.23,.94,dot(-eyeRotation*toEye,lowSun));
-      float warmSky=skyWarmth*smoothstep(.29,.92,dot(outbound,lowSun));
+      // The sky can still reflect in wet cloth in a cast shadow. Restrict
+      // the warm glint to direct sun and the broad lobe to available sky.
+      float skylight=1.,sunGlint=skyWarmth;
+      #ifdef BR_EQUIPMENT
+        skylight=skyAccess;
+        sunGlint*=sunAccess;
+      #endif
+      float sunset=sunGlint*smoothstep(.23,.94,dot(-eyeRotation*toEye,lowSun));
+      float warmSky=sunGlint*smoothstep(.29,.92,dot(outbound,lowSun));
       vec3 sky=mix(vec3(.575,.741,.948),vec3(1.,.705,.376),max(sunset,warmSky));
       float rolled=clamp(.19+.81*upDir.y,0.,1.);
       float cut=pow(1.-clamp(dot(toEye,substrate),0.,1.),3.);
       vec3 fres=mix(material.specularColor,vec3(.54),edge);
       vec3 local=spec*fres*(1.-.79*roughnessFactor);
       outgoingLight*=mix(.51+.36*rolled,1.,shelter*.62);
-      outgoingLight+=local*cavity*(.32+.41*shelter);
+      outgoingLight+=local*cavity*(.32+.41*shelter)*mix(skylight,1.,shelter);
       outgoingLight*=mix(vec3(1.),vec3(1.235,1.018,.789),sunset);
       outgoingLight+=vec3(.097,.058,.022)*warmSky*(.19+edge)*rolled*cavity;
       float sunBreak=min(1.,.19+1.23*spec.g);
-      float coat=mix(1.,.2,shelter)*(1.-roughnessFactor*.65)*cavity;
+      float coat=skylight*mix(1.,.2,shelter)*(1.-roughnessFactor*.65)*cavity;
       outgoingLight+=coat*sky*(skyLobe*(.014+.12*sunBreak)+skyBand*(.079+.227*sunBreak)+cut*rolled*.076);
       // A bead darkens the shoulder facing away from the sky and concentrates
       // the transmitted light into a small crescent on its lower lip.
       vec3 crown=eyeRotation*slope;
       float bloom=smoothstep(.15,.55,crown.y-.25*crown.x);
       float base=smoothstep(.27,.58,-crown.y+.2*crown.x);
-      vec3 spill=mix(sky,vec3(1.,.82,.64),shelter);
+      vec3 spill=mix(sky*skylight,vec3(1.,.82,.64),shelter);
       float polish=bloom*(.066+.203*fleck+.096*edge)+base*.029+fleck*.038;
       outgoingLight*=1.-water*(.39+.32*smoothstep(.08,.57,-crown.y));
       outgoingLight+=water*polish*spill*(.4+.6*cavity)*(1.-.39*shelter)/(1.+scatter*5.);
@@ -169,7 +176,6 @@ export function combiner(focus, width, height, type) {
     uniforms: {
       ...equipmentLight,
       lensSize: { value: new T.Vector2(width, height) },
-      roundWindow: { value: +(type === "prism") },
       holographic: { value: +(type === "holo") },
       focus,
     },
@@ -184,30 +190,23 @@ export function combiner(focus, width, height, type) {
         gl_Position=projectionMatrix*p;
       }`,
     fragmentShader: `
-      uniform samplerCube dockProbe,powerProbe;
-      uniform mat3 normalMatrix,eyeRotation;
-      uniform float shelter,focus,roundWindow,holographic;
+      ${opticReflection}
+      uniform mat3 normalMatrix;
+      uniform float focus,holographic;
       varying vec3 ray;
       varying vec2 at;
       void main(){
         vec2 q=abs(at);
-        // Rounded rectangular reflex window, or the circular last element
-        // of a prism. Angle changes across the convex and rear surfaces.
+        // Rounded rectangular window. Angle changes across the convex
+        // and rear surfaces.
         vec2 corner=q-.73;
-        float box=length(max(corner,0.))+min(max(corner.x,corner.y),0.)+.73;
-        float radius=mix(box,length(at),roundWindow);
+        float radius=length(max(corner,0.))+min(max(corner.x,corner.y),0.)+.73;
         float rim=smoothstep(.815,1.016,radius);
         vec3 n=normalize(normalMatrix*vec3(at*vec2(.171,.155)+vec2(.015,.051),1.));
         vec3 rear=normalize(normalMatrix*vec3(at*vec2(.137,.118)+vec2(.018,.021),1.));
         vec3 v=normalize(ray);
-        vec3 dir=eyeRotation*reflect(v,n);
-        vec3 inner=eyeRotation*reflect(v,rear);
-        vec3 refl=textureLod(dockProbe,dir,.79).rgb;
-        vec3 ghost=textureLod(dockProbe,inner,1.5).rgb;
-        if(shelter>.001) {
-          refl=mix(refl,textureLod(powerProbe,dir,.92).rgb,shelter);
-          ghost=mix(ghost,textureLod(powerProbe,inner,1.63).rgb,shelter);
-        }
+        vec3 refl=reflectedMap(v,n,.79);
+        vec3 ghost=reflectedMap(v,rear,1.5);
         float graze=clamp(1.+dot(n,v),0.,1.);
         float edge=smoothstep(.016,.413,graze);
         // Residual colour of the laminate. Allow a narrow secondary
@@ -226,9 +225,13 @@ export function combiner(focus, width, height, type) {
         vec2 screen=ray.xy/max(.0001,-ray.z);
         vec2 side=normalize(normalMatrix[0].xy);
         vec2 sight=mat2(side.x,-side.y,side.y,side.x)*screen;
-        float px=max(.0002,fwidth(sight.x)*.71);
+        // On small targets the optical axis can fall between four pixels.
+        // Keep the emitter visible without enlarging the entire sight.
+        float pixel=length(dFdx(screen));
+        float px=max(.0002,pixel*.71);
         float r=length(sight);
-        float mark=1.-smoothstep(.00236-px,.00236+px,r);
+        float dotRadius=max(.00236,1.04*pixel);
+        float mark=1.-smoothstep(dotRadius-px,dotRadius+px,r);
         float glow=exp(-r*387.);
         if(holographic>.5){
           // Project the original four ticks and ring at the same angular
@@ -238,17 +241,9 @@ export function combiner(focus, width, height, type) {
           float aa=.76*px*plane;
           float ring=abs(r*plane-.00553)-.00023;
           float ticks=max(abs(max(pos.x,pos.y)-.0062)-.0014,min(pos.x,pos.y)-.00026);
-          float d=min(r*plane-.00075,min(ring,ticks));
+          float d=min(r*plane-max(.00075,pixel*plane),min(ring,ticks));
           mark=1.-smoothstep(-aa,aa,d);
           glow=.17*exp(-max(0.,d)*3800.);
-        }else if(roundWindow>.5){
-          float arc=(1.-smoothstep(.00074-px,.00074+px,abs(r-.017)))*
-            smoothstep(.001,.005,sight.y);
-          vec2 n=vec2(abs(sight.x),-sight.y);
-          float i=clamp(round(n.y/.005),1.,3.);
-          float dash=(1.-smoothstep(.00054-px,.00054+px,abs(n.y-.005*i)))*
-            (1.-smoothstep(.006-i*.001-px,.006-i*.001+px,n.x));
-          mark=max(mark,.84*max(arc,dash));
         }
         float led=smoothstep(.37,.84,focus)*(1.-smoothstep(.84,.981,radius));
         float hot=led*max(mark,.278*glow);

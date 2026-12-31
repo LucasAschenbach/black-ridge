@@ -1,5 +1,6 @@
 import { Vector3, MathUtils } from "three";
-const { damp, smoothstep } = MathUtils;
+import { radius, stepHeight, traversal, traverse, traversalEye } from "./traversal.js";
+const { damp } = MathUtils;
 const up = new Vector3(0, 1, 0);
 const crouching = (k) => !!(k.KeyC || k.ControlLeft || k.ControlRight);
 const running = (k) => !!(k.ShiftLeft || k.ShiftRight);
@@ -35,6 +36,14 @@ export class Motion {
       this.strafe =
         0;
     this.jumpBuffer =
+      this.impact =
+      this.stepOffset =
+      this.stepSpeed =
+      this.grace =
+      this.takeoff =
+      this.catchTime =
+      this.probe =
+      this.recover =
       this.slideBuffer =
       this.cooldown =
       this.roll =
@@ -77,64 +86,14 @@ export class Motion {
       this.slideBuffer = 0.15;
   }
   release() {
-    this.jumpBuffer = this.slideBuffer = 0;
+    this.jumpBuffer = this.slideBuffer = this.catchTime = 0;
   }
-  // Walk the approach in short increments. Require a full landing footprint
-  // on broad cover and clear the entire sweep, including the overhead guard.
-  tryClimb() {
-    if (!this.open.surface) return false;
-    const { x, z } = this.body;
-    const max = this.height + 1.62;
-    for (let i = 1; i <= 18; i++) {
-      const d = i * 0.09, u = x + forward.x * d, v = z + forward.z * d;
-      if (!this.open(u, v, 0.37, max)) return false;
-      const top = this.open.surface(u, v, 0, max);
-      if (top <= this.height + 1.32) continue;
-      if (i > 14) return false;
-      const tx = u + forward.x * 0.43, tz = v + forward.z * 0.43;
-      for (const dx of [-0.31, 0.31])
-        for (const dz of [-0.31, 0.31])
-          if (this.open.surface(tx + dx, tz + dz, 0, max) !== top) return false;
-      for (let j = 0; j <= 16; j++) {
-        const a = j / 16;
-        if (!this.open(x + (tx-x)*a, z + (tz-z)*a, 0.37, top)) return false;
-      }
-      this.vault = {
-        time: 0, from: this.body.clone(), to: new Vector3(tx, 0, tz),
-        base: this.height, top, duration: 0.38 + 0.12 * (top - this.height),
-      };
-      this.velocity.setScalar(0);
-      return true;
-    }
-    return false;
+  stepTo(height) {
+    // Transfer support immediately, ease the view independently of physics.
+    this.stepOffset += this.height - height;
+    this.ground = this.height = height;
   }
-  // Narrow low barriers still use the original through-vault.
-  tryVault() {
-    if (this.tryClimb()) return true;
-    if (this.height) return false;
-    let entered = false;
-    for (let i = 1; i <= 32; i++) {
-      const d = i * 0.095;
-      const x = this.body.x + forward.x * d,
-        z = this.body.z + forward.z * d;
-      if (!this.open(x, z, 0.38, 1.32)) return false;
-      if (!this.open(x, z, 0.38)) {
-        if (!entered && d > 0.98) return false;
-        entered = true;
-      } else if (entered && this.open(x, z, 0.49)) {
-        this.vault = {
-          time: 0,
-          from: this.body.clone(),
-          to: new Vector3(x, 0, z),
-          duration: 0.48 + 0.052 * d,
-        };
-        this.velocity.setScalar(0);
-        return true;
-      }
-    }
-    return false;
-  }
-  advance(dt, keys, yaw, aim, firing, loading, eye, sounds) {
+  advance(dt, keys, yaw, aim, firing, loading, eye, sounds, aimMove = 1) {
     right.set(1, 0, 0).applyAxisAngle(up, yaw);
     forward.set(0, 0, -1).applyAxisAngle(up, yaw);
     const analog = keys.stickX || keys.stickZ;
@@ -159,6 +118,20 @@ export class Motion {
     const steps = Math.ceil(dt * 120);
     for (let j = 0; j < steps; j++) {
       const h = dt / steps;
+      this.grace = Math.max(0, this.grace - h);
+      this.catchTime = Math.max(0, this.catchTime - h);
+      this.probe = Math.max(0, this.probe - h);
+      this.recover = firing ? .14 : Math.max(0, this.recover - h);
+      this.land = damp(this.land, this.impact, 38, h);
+      this.impact *= Math.exp(-h * 15);
+      if (this.stepOffset || this.stepSpeed) {
+        const spring = this.stepSpeed + 24 * this.stepOffset;
+        const decay = Math.exp(-24 * h);
+        this.stepOffset = (this.stepOffset + spring * h) * decay;
+        this.stepSpeed = (this.stepSpeed - 24 * spring * h) * decay;
+        if (Math.abs(this.stepOffset) + Math.abs(this.stepSpeed) < .0001)
+          this.stepOffset = this.stepSpeed = 0;
+      }
       this.proneWeight = damp(this.proneWeight, this.prone ? 1 : 0, 8, h);
       this.cooldown = Math.max(0, this.cooldown - h);
       if (
@@ -175,50 +148,45 @@ export class Motion {
         this.cooldown = 1.07;
         sounds.skid(this.body);
       }
-      if (
-        this.jumpBuffer > 0 &&
-        this.grounded &&
-        !this.slide &&
-        z > 0 &&
-        !loading &&
-        !this.vault &&
-        this.tryVault()
-      ) {
-        this.jumpBuffer = 0;
-        sounds.play(6, 0.25, 1.27);
+      const takeoff = this.grounded && this.jumpBuffer > 0;
+      const catching = this.catchTime > 0 && this.probe <= 0 && z > 0;
+      if ((takeoff || catching) && !this.slide && !loading && !this.vault) {
+        this.vault = traversal(this, wish, forward);
+        this.probe = .04;
+        if (this.vault) {
+          this.vy = this.catchTime = this.jumpBuffer = this.grace = 0;
+          sounds.play(6, .25, 1.27);
+        }
       }
       if (this.vault) {
-        const a = this.vault;
-        a.time = Math.min(a.duration, a.time + h);
-        const t = a.time / a.duration;
-        this.body.lerpVectors(a.from, a.to, smoothstep(t, a.top ? 0.4 : 0.07, 0.93));
-        this.vaultWeight = Math.sin(t * Math.PI);
-        this.height = a.top
-          ? a.base + (a.top - a.base) * smoothstep(t, 0, 0.48) + this.vaultWeight * 0.12
-          : this.vaultWeight * 1.02;
-        this.crouch =
-          this.skid =
-          this.run =
-          this.lean =
-          this.stride =
-          this.air =
-            0;
-        this.slideBuffer = this.jumpBuffer = 0;
-        if (t >= 1) {
-          this.vault = null;
-          this.vaultWeight = 0;
-          this.ground = this.height = a.top ?? 0;
-          this.land = 1;
-          this.velocity
-            .subVectors(a.to, a.from)
-            .normalize()
-            .multiplyScalar(a.top ? 0 : 3.6);
-          sounds.play(6, 0.31, 0.87);
+        traverse(this, h, wish);
+        this.crouch = damp(this.crouch, 0, 9, h);
+        this.run = damp(this.run, 0, 16, h);
+        this.lean = damp(this.lean, 0, 17, h);
+        this.stride = damp(this.stride, 0, 16, h);
+        this.air = damp(this.air, 0, 15, h);
+        this.fov = damp(this.fov, 0, 7, h);
+        this.slideBuffer = 0;
+        this.jumpBuffer -= h;
+        if (!this.vault) {
+          this.impact = .5;
+          sounds.play(6, .31, .87);
           sounds.step(false, this.body, 0, true);
         }
         continue;
       }
-      if (this.jumpBuffer > 0 && this.grounded) {
+      if (this.jumpBuffer > 0 && (this.grounded || this.grace > 0)) {
+        this.takeoff = this.height;
+        this.catchTime = this.slide || loading || z < 0 ? 0 : .42;
+        this.grace = 0;
+        // Jump and forward often arrive on the same tick, especially on
+        // touch. Include the push-off from the planted foot before switching
+        // to air control. Never add speed to an existing run or slide.
+        if (z > 0 && !this.slide && this.grounded) {
+          const launch = low || aim ? 1.45 : sprint ? 4.35 : 2.7;
+          this.velocity.addScaledVector(wish,
+            Math.max(0, launch * (this.pace ?? 1) - this.velocity.length()));
+        }
         this.vy = this.slide ? 4.55 : 4.95;
         this.slide = this.jumpBuffer = 0;
         sounds.play(2, 0.18, 0.82);
@@ -226,18 +194,24 @@ export class Motion {
       this.slideBuffer -= h;
       this.jumpBuffer -= h;
       if (!this.grounded) {
-        this.height += this.vy * h - 7.45 * h * h;
+        const next = this.height + this.vy * h - 7.45 * h * h;
+        if (next > this.height && !this.open(this.body.x, this.body.z, radius, next))
+          this.vy = this.catchTime = 0;
+        else this.height = next;
         this.vy -= 14.9 * h;
         if (this.height <= this.ground) {
-          this.vy = 0;
+          this.impact = Math.min(1.25, -this.vy / 5);
+          this.vy = this.catchTime = 0;
           this.height = this.ground;
-          this.land = 1;
           sounds.play(6, 0.42, 0.78);
           sounds.step(false, this.body, 0, true);
         }
       }
-      const activeRun = sprint && !low && !this.slide && this.grounded;
-      this.run = damp(this.run, activeRun ? 1 : 0, 13, h);
+      const activeRun = sprint && !this.recover && !low && !this.slide && this.grounded;
+      // Bring the barrel out of sprint in at most 90 ms. Both game paths
+      // retain the trigger edge until the weapon has finished this motion.
+      this.run = firing ? Math.max(0, this.run - h / .09)
+        : damp(this.run, activeRun ? 1 : 0, 13, h);
       if (this.slide > 0) {
         this.slide = Math.max(0, this.slide - h);
         if (z < 0) this.slide = 0;
@@ -262,22 +236,35 @@ export class Motion {
           Math.exp(
             -h * (!this.grounded ? (x || z ? 3.35 : 0.62) : x || z ? 17 : 22),
           );
-        this.velocity.x +=
-          (wish.x * speed * (this.pace ?? 1) - this.velocity.x) * blend;
-        this.velocity.z +=
-          (wish.z * speed * (this.pace ?? 1) - this.velocity.z) * blend;
+        const pace = (this.pace ?? 1) * (aim ? aimMove : 1);
+        this.velocity.x += (wish.x * speed * pace - this.velocity.x) * blend;
+        this.velocity.z += (wish.z * speed * pace - this.velocity.z) * blend;
       }
       old.copy(this.body);
       for (const axis of ["x", "z"]) {
         const start = this.body[axis];
         this.body[axis] += this.velocity[axis] * h;
-        if (!this.open(this.body.x, this.body.z, 0.37, this.height)) {
+        if (!this.open(this.body.x, this.body.z, radius, this.height)) {
+          if (this.grounded && !this.slide && !this.prone && this.open.surface) {
+            const { x, z } = this.body;
+            const top = this.open.surface(x, z, radius, this.height + (low ? .25 : stepHeight));
+            if (top > this.height && this.open(x, z, radius, top)) {
+              this.stepTo(top);
+              continue;
+            }
+          }
           this.body[axis] = start;
           this.velocity[axis] = 0;
         }
       }
-      if (this.height > 0 && this.open.surface)
-        this.ground = this.open.surface(this.body.x, this.body.z, 0.37, this.height);
+      if (this.height > 0 && this.open.surface) {
+        const floor = this.open.surface(this.body.x, this.body.z, radius, this.height);
+        if (this.grounded && floor < this.ground) {
+          if (this.ground - floor <= stepHeight) this.stepTo(floor);
+          else this.grace = .09;
+        }
+        this.ground = floor;
+      }
       const distance = old.distanceTo(this.body);
       if (this.slide && distance < h * 1.3) this.slide = 0;
       this.stride = damp(
@@ -317,7 +304,6 @@ export class Motion {
       // weight transfer is eased so the pose doesn't snap into a fixed skid.
       this.skid = damp(this.skid, this.slide ? 1 : 0, this.slide ? 15 : 7.5, h);
       this.air = damp(this.air, this.vy / 5, 15, h);
-      this.land *= Math.exp(-h * 13);
       this.strafe = damp(this.strafe, this.velocity.dot(right) / 5, 9, h);
       this.fov = damp(
         this.fov,
@@ -356,7 +342,8 @@ export class Motion {
     eye.copy(this.body).addScaledVector(right, allowed * 0.54);
     eye.y =
       1.65 +
-      this.height -
+      this.stepOffset +
+      (this.vault?.distance ? traversalEye(this.vault) : this.height) -
       Math.max(
         0.62 * (this.crouch + this.proneWeight),
         this.skid * 0.78 + this.slideImpact * 0.14 + this.slideGlide * 0.043,

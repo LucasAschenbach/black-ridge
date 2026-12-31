@@ -136,8 +136,22 @@ export function foley(ctx, master, cue, reflections) {
     breathWait = 0,
     breathLevel = 0,
     lastRun = 0;
+  // While both recorded banks are loading, keep Vale's first shot from
+  // falling through to the legacy assault rifle and its two loud echoes.
+  function suppressedFallback(kit, level = 1, pan = 0, clear = true) {
+    if ((kit?.art ?? kit) !== "vss") return false;
+    noiseBurst({
+      volume: level * 0.58,
+      pan,
+      low: clear ? 1250 : 620,
+      high: 225,
+      attack: 0.002,
+      duration: 0.12,
+    });
+    return true;
+  }
   function shot(kit, heavy = false) {
-    if (weapons.shot(kit, heavy)) return;
+    if (weapons.shot(kit, heavy) || suppressedFallback(kit)) return;
     const sample = (typeof kit === "object" ? kit?.sample : kit) ?? 8;
     heavy ||= typeof kit === "object" && kit?.profile?.pellets > 1;
     // Keep an audible report while the recorded bank is still loading.
@@ -418,6 +432,7 @@ export function foley(ctx, master, cue, reflections) {
       const gain = Math.min(0.56, 6 / (distance + 6)) * (clear ? 1 : 0.55);
       cue?.("audibleShot", id, pan, gain);
       if (weapons.other(kit, distance, clear, pan, gain)) return;
+      if (suppressedFallback(kit, gain, pan, clear)) return;
       play(
         distance > 16 ? 9 : 10,
         gain,

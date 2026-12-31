@@ -1,0 +1,31 @@
+#hud #start.lobby #soloPanel:has(.labSetup) {
+  --action-gap: calc(15 * var(--u));
+  --row: max(26px, calc(30 * var(--u)));
+  padding-top: max(calc(12 * var(--u)), (var(--stage) - 648 * var(--u)) / 2);
+}
+#hud #start.lobby #soloPanel:has(.labSetup) h1 {
+  margin-bottom: calc(16 * var(--u));
+}
+/* The header already has a Multiplayer tab. Keep Deploy above the footer. */
+#hud #start.lobby #soloPanel:has(.labSetup) #playTogether {
+  display: none;
+}
+#hud #start.lobby .labSetup #rules h3 {
+  margin-top: calc(16 * var(--u));
+}
+#hud #start.lobby .labSetup .rule :is(input, select) {
+  box-sizing: border-box;
+  width: 68%;
+  min-width: 0;
+  height: max(21px, calc(24 * var(--u)));
+  padding: 0 0.6em;
+  color: #f6fafc;
+  background: #10191f;
+  border: 1px solid #b9d1df48;
+  border-radius: 0;
+  font: 500 clamp(12px, calc(13 * var(--u)), 15px) Ridge;
+  color-scheme: dark;
+}
+#hud #start.lobby .labSetup #objectiveHelp a {
+  color: var(--accent);
+}

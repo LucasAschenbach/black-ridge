@@ -1,0 +1,613 @@
+@font-face {
+  font-family: Rajdhani;
+  src: url("/fonts/rajdhani-medium.woff2") format("woff2");
+  font-weight: 500;
+  /* Center uppercase labels and lining figures in each row. */
+  ascent-override: 82%;
+  descent-override: 18%;
+  font-display: swap;
+}
+@font-face {
+  font-family: Rajdhani;
+  src: url("/fonts/rajdhani-bold.woff2") format("woff2");
+  font-weight: 700;
+  ascent-override: 82%;
+  descent-override: 18%;
+  font-display: swap;
+}
+#hud #start.completed, #liveBoard {
+  --report-face: Rajdhani, Ridge, sans-serif;
+  --vector: "Black Ridge Vector", Ridge, sans-serif;
+}
+/* The debrief scales with the game stage, including the rotated phone HUD.
+   Keep the yard sharp at the sides and soften just the area behind the type. */
+#hud #start.completed {
+  --u: var(--lobby-unit);
+  --header: clamp(42px, 6.4dvh, 120px);
+  --accent: #ff8400;
+  --light: #9f323688;
+  --kicker: #ffad79;
+  container: debrief / size;
+  backdrop-filter: none;
+  background:
+    linear-gradient(180deg, #04090e50, #060e1825 45%, #02091352),
+    linear-gradient(90deg, #030a1080, #08121c42 50%, #060c1533),
+    #0b1219 url(/sector-report.webp) center / cover;
+}
+#hud #start.completed.won {
+  --light: #ffb4555e;
+  --kicker: #ffb750;
+}
+#start.completed footer { display: none; }
+#hud #start.completed header {
+  z-index: 1;
+  margin-inline: -5vw;
+  padding-inline: 5vw;
+  background: #060c12a3;
+  border-color: #c9d6da69;
+  box-shadow: none;
+  height: var(--header);
+}
+#hud #start.completed main {
+  --unit: clamp(.57px, min(.1063cqh, .135cqw), 1.85px);
+  --row-height: calc(33 * var(--unit));
+  --gap: calc(16 * var(--unit));
+  --action-width: max(200px, calc(268 * var(--unit)));
+  position: relative;
+  isolation: isolate;
+  width: min(100%, max(630px, calc(900 * var(--unit))));
+  margin: auto;
+  min-height: calc(100cqh - var(--header));
+  padding: 1cqh 0 5cqh;
+}
+#hud #start.completed main::before {
+  content: "";
+  position: absolute;
+  /* Continue the same blur behind the translucent navigation bar, while
+     keeping the report's dark gradient anchored to the content below it. */
+  inset: calc(-1 * var(--header)) max(-7%, 50% - 50cqw) 0;
+  pointer-events: none;
+  z-index: -1;
+  backdrop-filter: blur(calc(5 * var(--unit)));
+  background: linear-gradient(180deg, #090d105c, #080e11e8 22%, #080f13e6 66%, #081115f2 82%, #07121870)
+    bottom / 100% calc(100% - var(--header)) no-repeat;
+  mask-image: linear-gradient(90deg, transparent, black 11% 89%, transparent);
+}
+#hud #start.completed #kicker {
+  width: 100%;
+  position: relative;
+  margin: 0;
+  color: var(--kicker);
+  font: 700 calc(20 * var(--unit))/1 var(--report-face);
+  letter-spacing: .23em;
+  text-indent: .23em;
+  text-shadow: 0 1px 5px #130a01b0;
+}
+#hud #start.completed #kicker::before {
+  content: "";
+  display: block;
+  position: absolute;
+  z-index: -1;
+  pointer-events: none;
+  width: 100%;
+  height: 15em;
+  top: -6em;
+  transform: none;
+  background: radial-gradient(ellipse closest-side, var(--light), transparent);
+}
+#hud #start.completed h1 {
+  margin: calc(4 * var(--unit)) 0 calc(15 * var(--unit));
+  font: 400 calc(66 * var(--unit))/1.1 var(--vector);
+  color: #f9f8f4;
+  letter-spacing: .015em;
+  text-indent: .015em;
+  transform: scaleX(.84);
+  text-shadow: 0 .022em .05em #070b0ea6, 0 0 .36em #04090e80;
+}
+@media (prefers-reduced-motion: no-preference) {
+  #hud #start.completed h1 { animation: defeatSettle .42s ease-out; }
+  #hud #start.completed.won h1 { animation: victoryRise .46s ease-out; }
+  #hud #start.completed #kicker::before { animation: reportPulse 6s ease-in-out infinite; }
+  @keyframes reportPulse {
+    50% { opacity: .66; }
+  }
+  @keyframes victoryRise {
+    from { opacity: 0; translate: 0 .14em; }
+  }
+  @keyframes defeatSettle {
+    from { opacity: 0; translate: 0 -.12em; }
+  }
+}
+#hud #start.completed #summary { width: 100%; }
+
+/* Share the lobby button's image, orange rim, stripes and hover flash.
+   The light sits behind the clipped corner, including for one-button rooms. */
+#hud #start.completed .deploy {
+  --u: clamp(.78px, calc(1.14 * var(--unit)), 2.1px);
+  --rim: clamp(1.5px, .16cqh, 2.5px);
+  position: relative;
+  isolation: isolate;
+  width: fit-content;
+  flex-direction: row;
+  gap: calc(24 * var(--unit));
+  margin: calc(40 * var(--unit)) auto 0;
+}
+@container debrief (height > 530px) {
+  #hud #start.completed .deploy:has(#return[hidden]) {
+    --action-width: min(100cqw, max(264px, calc(338 * var(--unit))));
+  }
+}
+#hud #start.completed .deploy::before {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  z-index: -1;
+  inset: 0 auto 0 0;
+  width: var(--action-width);
+  background: #ff72008c;
+  opacity: .7;
+  filter: blur(calc(14 * var(--u)));
+  transition: opacity .18s;
+}
+#hud #start.completed .deploy:has(#play:is(:hover,:focus-visible))::before { opacity: 1; }
+#hud #start.completed .deploy :is(#play, #return) {
+  flex: none;
+  width: var(--action-width);
+  height: max(42px, calc(59 * var(--unit)));
+  min-height: 0;
+  white-space: nowrap;
+  border-radius: 0;
+}
+#hud #start.completed .deploy #play {
+  --accent: #ff9b39;
+  transition-property: filter;
+  padding: 0 calc(52 * var(--u)) 0 calc(18 * var(--u));
+}
+#hud #start.completed .deploy #return {
+  padding-inline: .8em;
+  font-size: calc(14.5 * var(--u));
+  background: #97a5ad;
+  text-shadow: none;
+}
+#hud #start.completed .deploy #return::after {
+  background: linear-gradient(110deg, #222e37, #0d151b);
+  box-shadow: inset 14px 0 28px -12px #95b6cf36;
+}
+#hud #start.completed .deploy #return:hover { background-color: #ffa55c; }
+#hud #start.completed .deploy #return:hover::after { box-shadow: inset 18px 0 26px -12px #ff750070; }
+#hud #start.completed .deploy #return:focus-visible,
+html.padNav #hud #start.completed .deploy #return:focus { background-color: white; }
+
+/* Live play keeps the map alongside the same score, rosters and stats.
+   Scale the report relative to its own column, bounded by the stage height. */
+#liveBoard:not([hidden]) {
+  position: absolute;
+  inset: 0;
+  z-index: 7;
+  display: grid;
+  grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
+  align-items: center;
+  gap: 2.4%;
+  padding: 0 5%;
+  background: linear-gradient(105deg, #040a0ee8, #081219bf);
+  backdrop-filter: blur(5px);
+  text-shadow: none;
+  container: tactical / size;
+}
+#liveBoard #overview {
+  position: static;
+  transform: none;
+  width: min(100%, 78cqh, 1040px);
+  box-shadow: 0 8px 30px #0004;
+  justify-self: center;
+}
+#liveStats {
+  container: roster / inline-size;
+  min-width: 0;
+}
+#liveStats .report {
+  --unit: min(.15cqh, .133cqw, 2px);
+  --row-height: calc(33 * var(--unit));
+  --gap: calc(16 * var(--unit));
+  width: min(100%, 1500px);
+  margin: auto;
+}
+
+.report {
+  --gold: #ffb449;
+  --rule: #c0d3e147;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  font: 500 max(13px, calc(20.4 * var(--unit)))/1 var(--report-face);
+  font-variant-numeric: tabular-nums;
+  text-transform: uppercase;
+  text-align: left;
+  color: #f4f5f4;
+  text-shadow: 0 1px 2px #05080bac;
+  letter-spacing: .025em;
+}
+.report :is(strong, b, small) {
+  font: inherit;
+  letter-spacing: inherit;
+  margin: 0;
+  color: inherit;
+  transform: none;
+}
+#summary .scoreStrip { width: 85.5%; justify-self: center; }
+.matchDetails {
+  display: flex;
+  align-items: center;
+  height: calc(40 * var(--unit));
+  border-block: 1px solid #c5ced04f;
+  font-size: .98em;
+  letter-spacing: .035em;
+  white-space: nowrap;
+}
+.report .matchDetails b {
+  font-weight: 700;
+  margin-right: 2.35em;
+  letter-spacing: .07em;
+}
+.matchDetails span {
+  min-width: 0;
+  padding-inline: 1.85em;
+  border-left: 1px solid #f9f9f9c9;
+  line-height: .85;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.matchDetails time { margin-left: auto; font-weight: 700; letter-spacing: .06em; }
+.report .tally {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: .23em;
+  height: calc(85 * var(--unit));
+  padding-bottom: calc(10 * var(--unit));
+  font: 400 calc(49 * var(--unit))/1 var(--vector);
+  text-align: center;
+}
+.report .tally::before, .report .tally::after {
+  content: "";
+  height: 1px;
+  flex: 1;
+  background: #d7dddfe6;
+}
+.report .tally span {
+  min-width: 1.64em;
+  letter-spacing: .015em;
+  color: #89c8da;
+  text-shadow: 0 .04em .09em #03070c94;
+}
+.report .tally span:first-child { margin-left: .19em; }
+.report .tally span:last-child { color: #d85f53; margin-right: .19em; }
+.report .tally i {
+  width: auto;
+  height: auto;
+  font: 500 1.14em/1 var(--report-face);
+  transform: none;
+  background: none;
+}
+.report .triple .tally span { min-width: 2.48em; }
+.report .labeled .tally { font-size: calc(39 * var(--unit)); padding-bottom: 0; }
+/* Keep the slash centered even when "Best rival" hits its minimum font size. */
+.report .labeled .tally span { min-width: max(2.24em, 54px); }
+.report .tally small {
+  display: block;
+  font: 500 max(10px, .36em)/1 var(--report-face);
+  color: #e4ebeef2;
+  letter-spacing: .07em;
+}
+
+#summary .teamTables { margin-inline: 3.45%; }
+.teamTables {
+  display: grid;
+  gap: var(--gap);
+}
+.squad {
+  --side: #284853;
+  border-collapse: separate;
+  border-spacing: 0;
+  table-layout: fixed;
+  width: 100%;
+  background: #080f138a;
+  text-align: center;
+}
+.squad.red { --side: #552d29; }
+.statrow { height: var(--row-height); }
+.statrow > * { font-weight: inherit; padding: 0; box-shadow: inset 0 -1px var(--rule); }
+.positionCol { width: 8.3%; }
+.scoreCol { width: var(--score-width, 14%); }
+.countCol { width: 8%; }
+.damageCol { width: var(--dmg-width, 13%); }
+.lastCol { width: 12.5%; }
+.statrow th[scope="row"] { text-align: left; padding-right: .2em; }
+.squad tbody tr:last-child > * { box-shadow: inset 0 -1px #c5d4d966; }
+.squad tbody tr:nth-child(odd) { background: #acbdd409; }
+.squad tbody td:first-child { color: #e1e6e6; }
+.stathead {
+  height: calc(36 * var(--unit));
+  background: linear-gradient(105deg, #ffffff04, transparent 80%, #00000017), var(--side);
+  color: #f1f5f6;
+  font-size: .92em;
+  letter-spacing: .065em;
+}
+.stathead th:first-child {
+  text-align: left;
+  padding-left: 3.1%;
+  font-size: 1.06em;
+  font-weight: 700;
+  letter-spacing: .075em;
+}
+.report .statrow strong { display: flex; align-items: center; gap: .48em; padding-left: .25em; }
+.callsign { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.report .statrow .longName { gap: .25em; letter-spacing: 0; }
+.longName .callsign { font: 500 .78em/1 Ridge, sans-serif; }
+.statrow em {
+  padding: .095em .32em;
+  font-style: normal;
+  font-weight: 700;
+  font-size: .90em;
+  text-shadow: none;
+  letter-spacing: .02em;
+  color: #17191c;
+  background: var(--gold);
+  border-radius: .17em;
+}
+.mvp {
+  display: inline-flex;
+  align-items: center;
+  gap: .28em;
+  color: var(--gold);
+  font-size: .94em;
+  font-weight: 700;
+}
+.mvp svg { display: none; width: calc(.6 * var(--row-height)); }
+.longName .mvp { font-size: .84em; }
+.squad tbody tr.self {
+  background: linear-gradient(90deg, #ffa13244, #ffa1322b 45%, #ffa13214);
+}
+.squad .self td:first-child { color: #fff3e7; position: relative; }
+.self td:first-child::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: .61em;
+  background: var(--gold);
+  clip-path: polygon(0 0, 100% 50%, 0 100%);
+}
+
+/* Only the final report has a rank and XP column. */
+#summary .performance { grid-template-columns: 56% 44%; }
+.report .performance {
+  margin-top: calc(30 * var(--unit));
+  display: grid;
+  row-gap: calc(11 * var(--unit));
+  align-items: center;
+}
+.report .performance h2 {
+  display: flex;
+  align-items: center;
+  gap: 1em;
+  grid-column: 1 / -1;
+  margin: 0;
+  font: inherit;
+  font-size: .89em;
+  color: #c9d0d3;
+  letter-spacing: .045em;
+}
+.report .performance h2::after {
+  content: "";
+  flex: 1;
+  background: #cad7dbb3;
+  height: 1px;
+}
+.report .performance h2 span {
+  order: 1;
+  color: var(--gold);
+  font-weight: 700;
+}
+.report .metrics { display: flex; }
+.report .metrics > div {
+  display: flex;
+  flex: auto;
+  justify-content: center;
+  align-items: center;
+  gap: .55em;
+  border-right: 1px solid #cbd7db99;
+  height: 1.65em;
+}
+#liveStats .metrics { white-space: nowrap; }
+#liveStats .metrics > div:last-child { border: none; }
+/* Leave room for time held alongside the streak in objective modes. */
+@container roster (width > 620px) {
+  #liveStats .metrics:has(> :nth-child(5)) { font-size: .91em; }
+  #liveStats .metrics > div { gap: .38em; }
+}
+#summary .metrics > div:first-child { padding-right: .7em; }
+.report .metrics b { font-size: 1.45em; font-weight: 700; }
+.report .metrics span { font-size: .84em; }
+.report .metrics small { font-size: .75em; color: #b5c0c6; }
+#summary .xp {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  column-gap: 1em;
+  row-gap: .28em;
+  padding-left: 1.4em;
+}
+#summary .xp b { font-size: 1.16em; font-weight: 700; grid-row: span 2; }
+#summary .xp div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  font-size: .78em;
+  gap: .2em;
+}
+#summary .xp strong { font-size: 1.08em; font-weight: 700; color: var(--gold); }
+#summary .xp progress {
+  display: block;
+  appearance: none;
+  width: 100%;
+  height: .46em;
+  border: 0;
+  border-radius: .1em;
+  background: #3c484e;
+  box-shadow: inset 0 1px #bfd9e026;
+  --fill: linear-gradient(90deg, #ff902d, #ffc261);
+}
+.xp progress::-webkit-progress-bar { background: none; }
+.xp progress::-webkit-progress-value { background: var(--fill); box-shadow: 0 0 .45em #ff913478; border-radius: .1em 0 0 .1em; }
+.xp progress::-moz-progress-bar { background: var(--fill); box-shadow: 0 0 .45em #ff913478; }
+#summary .xp.playtest { display: block; color: var(--gold); text-align: center; }
+
+/* Keep column widths in sync between teams when one has a long tag. */
+.teamTables:has(.longName) .squad { --score-width: 12%; --dmg-width: 11%; }
+@media (orientation: portrait) {
+  html:not(.phone) #liveBoard:not([hidden]) {
+    grid-template-columns: minmax(0, 1fr);
+    align-content: center;
+  }
+  html:not(.phone) #liveBoard #overview { width: min(100%, 36cqh); }
+  html:not(.phone) #liveStats .report { --unit: min(.09cqh, .133cqw, 1.8px); }
+}
+@container roster (max-width: 620px) {
+  #liveStats .report {
+    --unit: min(.15cqh, .085cqw + .3px);
+    font-size: min(3.42cqw, max(10px, calc(20.4 * var(--unit))));
+    letter-spacing: 0;
+  }
+  #liveStats .matchDetails b { margin-right: 1.5em; }
+  #liveStats .matchDetails span { padding-inline: 1em; }
+  #liveStats .squad { --score-width: 12%; --dmg-width: 11%; }
+  #liveStats .statrow strong { gap: .24em; padding-left: .1em; }
+  #liveStats .teamTables:has(.longName) .countCol { width: 6.5%; }
+  #liveStats .longName .callsign { font-size: .74em; }
+  #liveStats .longName .mvp { font-size: 0; }
+  #liveStats .longName .mvp svg { display: block; }
+  #liveStats .metrics > div { flex: 1; flex-direction: column; height: auto; gap: .14em; }
+  #liveStats .metrics b { font-size: 1.25em; }
+}
+@container roster (max-width: 460px) {
+  #liveStats .matchDetails { font-size: .92em; letter-spacing: .01em; }
+  #liveStats .matchDetails b { margin-right: .9em; }
+  #liveStats .matchDetails span { padding-inline: .75em; }
+  #liveStats .teamTables:has(.longName) .squad { --score-width: 11%; --dmg-width: 10%; }
+}
+@container tactical (max-height: 560px) {
+  #liveStats .report { --gap: 1.2cqh; }
+  #liveStats .performance { margin-top: 2cqh; }
+  #liveStats .performance h2 { display: none; }
+  #liveStats .stathead { height: var(--row-height); }
+}
+@container debrief (max-width: 785px) {
+  #summary .teamTables { margin-inline: 0; }
+  #summary .scoreStrip { width: 96%; }
+  #summary .matchDetails b { margin-right: 1.5em; }
+  #summary .matchDetails span { padding-inline: 1em; }
+  #summary .squad { --score-width: 12%; --dmg-width: 11%; }
+  #summary .statrow strong { gap: .28em; padding-left: .12em; }
+  #summary .xp { padding-left: .7em; column-gap: .6em; }
+}
+@container debrief (max-height: 665px) {
+  #hud #start.completed main { padding-block: 1cqh; }
+  #hud #start.completed .deploy { margin-top: 2.8cqh; }
+  #summary .performance { margin-top: 2.4cqh; }
+}
+@container debrief (max-width: 610px) and (height > 530px) {
+  #hud #start.completed main { --unit: clamp(.47px, min(.092cqh, .156cqw), .9px); }
+  #summary .performance { grid-template-columns: 1fr; row-gap: .85em; }
+  #summary .metrics > div:last-child { border: none; }
+  #summary .metrics > div { gap: .3em; }
+  #summary .metrics b { font-size: 1.25em; }
+  #summary .xp { padding: .5em 0 0; }
+}
+@container debrief (max-width: 425px) and (height > 530px) {
+  #hud #start.completed .deploy {
+    --action-width: min(260px, 100cqw);
+    flex-wrap: wrap;
+    justify-content: center;
+    width: min(100%, var(--action-width));
+    gap: 10px;
+    margin-top: 2cqh;
+  }
+  #hud #start.completed .deploy::before { height: max(42px, calc(59 * var(--unit))); }
+}
+/* Small landscape stages, including portrait phones with a rotated HUD,
+   use the space beside the roster for the title, personal stats and actions. */
+@container debrief (max-height: 530px) {
+  #hud #start.completed main {
+    --unit: min(.166cqh, .098cqw);
+    --row-height: min(6.05cqh, 3.74cqw);
+    --gap: 1.25cqh;
+    display: grid;
+    grid-template-columns: minmax(0, 1.95fr) minmax(0, 1fr);
+    grid-template-rows: auto auto auto auto;
+    column-gap: 3cqw;
+    align-content: center;
+    padding: 0;
+    width: min(100%, 250cqh);
+  }
+  #hud #start.completed #summary, #summary .report { display: contents; }
+  #summary .report { font-size: calc(.62 * var(--row-height)); }
+  #summary .scoreStrip { grid-area: 1 / 1; width: 96%; }
+  #summary .matchDetails { height: var(--row-height); font-size: .94em; }
+  #summary .tally { height: calc(1.86 * var(--row-height)); padding: 0; font-size: calc(1.38 * var(--row-height)); }
+  #summary .labeled .tally { font-size: var(--row-height); }
+  #summary .teamTables { grid-area: 2 / 1 / 5; align-self: start; margin-inline: 0; }
+  #summary .squad { letter-spacing: 0; --score-width: 12%; --dmg-width: 11%; }
+  #summary .stathead { height: var(--row-height); }
+  #hud #start.completed #kicker { grid-area: 1 / 2; align-self: end; font-size: min(2.8cqh, 1.68cqw); }
+  #hud #start.completed h1 { grid-area: 2 / 2; font-size: min(6.55cqh, 4.5cqw); margin: .1em 0 .35em; }
+  #summary .performance { grid-area: 3 / 2; grid-template-columns: 1fr; margin: 0; row-gap: .7em; }
+  #summary .performance h2 { display: none; }
+  #summary .performance h2:has(span) { display: flex; font-size: 0; }
+  #summary .performance h2 span { margin-left: 1em; font-size: calc(.55 * var(--row-height)); }
+  #summary .metrics > div {
+    flex: 1;
+    height: auto;
+    padding: 0;
+    gap: .32em;
+    flex-direction: column;
+  }
+  #summary .metrics > div:last-child { border: none; }
+  #summary .xp { padding: .6em 0 0; column-gap: .62em; border-top: 1px solid var(--rule); }
+  #summary .xp b { font-size: 1em; }
+  #summary .xp div { font-size: .75em; }
+  #hud #start.completed .deploy {
+    --action-width: 100%;
+    --u: clamp(.67px, min(.21cqh, .124cqw), 1.1px);
+    grid-area: 4 / 2;
+    width: 100%;
+    flex-direction: column;
+    gap: 1.7cqh;
+    margin: 2.3cqh 0 0;
+  }
+  #hud #start.completed .deploy::before,
+  #hud #start.completed .deploy :is(#play, #return) {
+    height: clamp(33px, 10.8cqh, 52px);
+  }
+  #hud #start.completed .deploy :is(#play, #return) {
+    font-size: min(3.4cqh, 1.84cqw);
+    text-align: left;
+    padding-left: 12px;
+  }
+}
+@container debrief (max-width: 720px) or (max-height: 530px) {
+  #summary .teamTables:has(.longName) .countCol { width: 6.5%; }
+  #summary .longName .callsign { font-size: .74em; }
+  #summary .longName .mvp { font-size: 0; }
+  #summary .longName .mvp svg { display: block; }
+}
+@container debrief (max-width: 500px) {
+  #summary .matchDetails { font-size: .89em; letter-spacing: .005em; }
+  #summary .matchDetails b { margin-right: .8em; }
+  #summary .matchDetails span { padding-inline: .75em; }
+  #summary .squad { font-size: .92em; }
+  #summary .stathead { font-size: .89em; }
+  #summary .teamTables:has(.longName) .squad { --score-width: 11%; --dmg-width: 10%; }
+  #summary .teamTables:has(.longName) .positionCol { width: 7%; }
+  #summary .teamTables:has(.longName) .lastCol { width: 10%; }
+  #summary .teamTables:has(.longName) .countCol { width: 6%; }
+}

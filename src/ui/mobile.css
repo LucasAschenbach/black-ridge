@@ -137,8 +137,7 @@ html.phone #hud #start {
   height:100dvmin;
   overscroll-behavior:contain;
 }
-html.phone #hud #start :is(footer, #localRange, kbd, #playTogether),
-html.phone #hud #start #options::after { display:none; }
+html.phone #hud #start :is(footer, #localRange, kbd, #playTogether) { display:none; }
 html.phone #hud #start header {
   width:auto;
   height:var(--header);
@@ -151,9 +150,7 @@ html.phone #hud #start header {
   z-index:4;
 }
 html.phone #hud #start .brand { white-space:nowrap; font-size:clamp(12px,1.65dvmax,18px); }
-#options b { font:inherit; }
 html.phone #hud #start #options { font-size:12px; gap:7px; }
-html.phone #hud #start #options::after { content:none; }
 html.phone #hud #start #options svg { width:17px; pointer-events:none; }
 html.phone #hud #start #matchTabs button { padding:0 12px; }
 html.phone #hud #start :is(#options,#musicSwitch,#fullScreen) {
@@ -380,17 +377,16 @@ html.phone #hud #start.lobby #party #notice:not(:empty) { position:static; max-w
   html.phone #hud #start.lobby #party #entry p { display:none; }
   html.phone #hud #start.lobby #party:has(#roomPanel[hidden]) { padding-top:10px; }
 }
-html.phone #hud #start:not(.lobby) main {
+html.phone #hud #start:not(.lobby, .completed) main {
   min-height:0;
   max-width:100%;
   padding:12px 0;
   margin:0;
 }
-html.phone #hud #start:not(.lobby) h1 { font-size:clamp(23px,5dvmax,36px); margin:0 0 8px; }
-html.phone #hud #start:not(.lobby) .deploy { margin:10px 0 0; gap:8px; }
-html.phone #hud #start:not(.lobby) .deploy button { height:42px; min-height:40px; font-size:14px; }
-html.phone #hud #start:not(.lobby) #kicker { margin-bottom:6px; }
-html.phone #hud #start:not(.lobby) #summary { margin:0; }
+html.phone #hud #start:not(.lobby, .completed) h1 { font-size:clamp(23px,5dvmax,36px); margin:0 0 8px; }
+html.phone #hud #start:not(.lobby, .completed) .deploy { margin:10px 0 0; gap:8px; }
+html.phone #hud #start:not(.lobby, .completed) .deploy button { height:42px; min-height:40px; font-size:14px; }
+html.phone #hud #start:not(.lobby, .completed) #kicker { margin-bottom:6px; }
 html.phone #hud #start #respawnKit { margin-block:12px; }
 html.phone #hud #start #respawnKit h3 { margin:8px 0; }
 html.phone #hud #start:not(.lobby, .completed) .deploy {
@@ -621,6 +617,25 @@ html.touchMatch, html.touchMatch body, html.touchMatch #hud, #inGame.touchHUD {
   padding:2px 6px;
 }
 #inGame.touchHUD #compass { top:var(--safe-t); }
+#inGame.touchHUD #frameStats {
+  top:calc(var(--top) + var(--radar) + 22px);
+  left:var(--left);
+  right:auto;
+  font-size:10px;
+  line-height:1.2;
+  padding:4px 6px;
+}
+#inGame.touchHUD #frameStats .framePlot { height:2em; margin:2px 0; }
+#inGame.touchHUD #frameStats .framePlot span { display:none; }
+#inGame.touchHUD #frameHistory { width:100%; }
+/* Leave the sprint indicator clear on short landscape screens. */
+@media (max-height: 386px) {
+  #inGame.touchHUD #frameStats { padding-block:2px; line-height:1.15; }
+  #inGame.touchHUD #frameStats .framePlot { height:1.4em; }
+}
+@media (max-height: 349px) {
+  #inGame.touchHUD #frameStats .framePlot { display:none; }
+}
 #inGame.touchHUD #tape { width:clamp(215px,33dvmax,395px); }
 #inGame.touchHUD #objective {
   top:calc(var(--safe-t) + clamp(27px,4dvmax,47px));
@@ -682,16 +697,6 @@ html.touchMatch, html.touchMatch body, html.touchMatch #hud, #inGame.touchHUD {
   padding:var(--safe-t) var(--right) var(--safe-b) var(--left);
   gap:2dvmin;
 }
-#inGame.touchHUD #liveBoard .statrow strong {
-  text-overflow:ellipsis;
-  white-space:nowrap;
-  overflow:hidden;
-}
-@media (max-height:350px), (max-width:350px) {
-  #inGame.touchHUD #liveBoard .statrow { height:min(21px,6.5dvmin); }
-  #inGame.touchHUD #liveBoard .metrics { margin-top:1dvmin; }
-}
-
 /* Settings and touch help. The settings body scrolls independently so the
    close action is always available, including on short browser viewports. */
 #settings #qualityNote, #settings #gyroInfo {

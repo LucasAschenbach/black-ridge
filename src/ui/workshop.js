@@ -1,4 +1,5 @@
 import "./workshop.css";
+import { rangeInspector } from "./range-inspector.js";
 import { kits, roster } from "../game/loadouts.js";
 import { hitValue } from "../game/combat.js";
 import {
@@ -49,6 +50,7 @@ export function workshop({
  <div id="workNote" role="status"></div>
  <div>${select("workMode", ["Range", "Elimination", "Hardpoint"])}<button id="restartEdit">Restart</button><button id="testEdit">Playtest</button></div></footer></div>`;
   document.body.append(dialog);
+  const inspector = rangeInspector(dialog, $("inGame"), $("quality"));
   const flag = document.createElement("div");
   flag.hidden = true;
   flag.id = "testFlag";
@@ -128,7 +130,7 @@ export function workshop({
     const help = [
       "Spread is the radius as a percentage of distance. Movement and sustained fire add dispersion.",
       "Choose a marker, then click open ground. Crates block movement and shots. Each test starts at the triangle. Numbered zones apply to Hardpoint.",
-      "Body camera widens the view by up to 7°. Roll and blur appear in motion. Exposure, blur and grain require High quality.",
+      "Aimed FOV applies to every weapon. Optics magnify only inside the lens. Body camera adds up to 7°. Exposure, blur and grain require High quality.",
     ][tab];
     panel.innerHTML = `<p>${help}</p>`;
     if (tab === 0) {
@@ -374,8 +376,9 @@ export function workshop({
       draft = parse(draft);
       const data = config();
       owner = data.index;
+      inspector.setRange(data.range);
       flag.textContent = data.range
-        ? "Range   /   F2 to tune"
+        ? "Range   /   F2 tune   ·   ← → views   ·   F4 toggle"
         : "Local test   /   F2 to tune";
       appliedMode = $("workMode").value;
       appliedMap = JSON.stringify(data.map);
@@ -404,6 +407,7 @@ export function workshop({
   };
   return {
     enter,
+    inspector,
     flag,
     coverBox,
     tunedKit,
@@ -415,7 +419,7 @@ export function workshop({
         amount +
         " dmg   /   " +
         Math.max(0, hp) +
-        " HP   ·   F2";
+        " HP   ·   F2   ·   ← → views   ·   F4 toggle";
     },
     get open() {
       return dialog.open;

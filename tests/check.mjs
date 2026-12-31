@@ -185,6 +185,7 @@ try {
     await page.waitForSelector("#finale:visible");
     assert.equal(await page.textContent("#finale strong"), "Final shot");
     await page.waitForSelector("#summary:not(:empty)");
+    assert.equal(await page.textContent("#start h1"), "Victory");
     await page.click("#play");
     await page.waitForFunction(
       () => document.querySelector("#count").textContent === "0 / 8",

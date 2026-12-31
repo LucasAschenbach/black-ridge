@@ -344,9 +344,19 @@ try {
   await check(() => window.mobileTest().grounded);
   await act("map");
   await check(() => window.mobileTest().keys.Tab);
+  await page.waitForSelector("#liveStats .teamTables:visible");
+  assert.match(await page.textContent("#liveStats .matchDetails"), /Hardpoint\s+Sector 07/i);
+  assert.equal(await page.locator("#liveStats .statrow.self").count(), 1);
+  const roster = await page.locator("#liveStats").boundingBox();
+  const map = await page.locator("#overview").boundingBox();
+  assert.ok(roster.x + roster.width < map.x, "Standings must leave the map clear");
+  for (const box of [roster, map]) {
+    assert.ok(box.y >= 0 && box.y + box.height <= page.viewportSize().height);
+  }
   await snap("map");
   await page.touchscreen.tap(420, 181);
   assert.ok(!(await state()).keys.Tab);
+  await page.waitForSelector("#liveBoard", { state: "hidden" });
   await act("kit");
   await page.waitForSelector("#fieldKit:visible");
   assert.equal(await page.isVisible("#touchPad"), false);

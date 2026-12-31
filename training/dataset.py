@@ -1,5 +1,6 @@
 """Convert private BRG1 data to immutable, match-split training shards."""
 
+import sys
 import collections
 import hashlib
 import json
@@ -56,7 +57,9 @@ def column(a):
 def build(dest, out):
     errors, records, seen = collections.Counter(), [], set()
     with subprocess.Popen(
-        ["node", "training/convert.mjs"], stdout=subprocess.PIPE
+        ["node", "training/convert.mjs"]
+        + (["--feedback"] if "--feedback" in sys.argv else []),
+        stdout=subprocess.PIPE,
     ) as proc:
         spec = json.loads(next(proc.stdout))
         for line in proc.stdout:
@@ -89,12 +92,14 @@ def build(dest, out):
             for p in [
                 "training/dataset.py",
                 "training/convert.mjs",
+                "training/feedback.js",
                 "training/interface.js",
                 "recording/codec.js",
                 "tools/sector07.json",
                 "src/game/match.js",
             ]
         )
+        + spec["version"].encode()
         + ",".join(sorted(seen)).encode()
     )[:16]
     counts = collections.Counter()

@@ -4,9 +4,14 @@ import { gunzipSync } from "node:zlib";
 import { createHash } from "node:crypto";
 import { observe, label, version, names, buttons } from "./interface.js";
 import { actions } from "../multiplayer/player.js";
+import {
+  feedbackNames,
+  feedbackVersion,
+  recordedFeedback,
+} from "./feedback.js";
 import { once } from "node:events";
 const dir = ".bot-lab/raw/";
-export function extract(bytes) {
+export function extract(bytes, hud = false) {
   const [{ meta: m, format, sizes }, offset] = readHeader(bytes);
   if (
     format !== "BRG1" ||
@@ -59,8 +64,12 @@ export function extract(bytes) {
     if (!sights.has(v.us)) sights.set(v.us, []);
     if (teams.has(v.id)) sights.get(v.us).push({ ...v, team: teams.get(v.id) });
   }
+  const feedback = hud ? recordedFeedback(world, events, m.self) : null;
   const sounds = events.filter(
-    (v) => Number.isFinite(v.pan) && Number.isFinite(v.gain),
+    (v) =>
+      (!hud || ["footfall", "audibleShot"].includes(v.kind)) &&
+      Number.isFinite(v.pan) &&
+      Number.isFinite(v.gain),
   );
   let k = 0,
     g = 0,
@@ -92,6 +101,7 @@ export function extract(bytes) {
       cut = true;
       continue;
     }
+    const previous = cut ? null : obs[i - 1];
     if (cut) {
       state = {};
       segment++;
@@ -100,6 +110,15 @@ export function extract(bytes) {
     while (game[g + 1]?.us <= p.us) g++;
     while (sounds[e + 1]?.us <= p.us) e++;
     const snd = sounds[e];
+    let audio =
+      snd && p.us >= snd.us && p.us - snd.us < (hud ? 50000 : 100000)
+        ? snd
+        : null;
+    // The live policy gets the loudest external cue per decision.
+    if (hud && audio) {
+      for (let j = e - 1; j >= 0 && sounds[j].us > p.us - 50000; j--)
+        if (sounds[j].gain > audio.gain) audio = sounds[j];
+    }
     const point =
       m.mode === "hardpoint" && game[g]?.us <= p.us ? game[g] : null;
     const x = observe(
@@ -108,8 +127,16 @@ export function extract(bytes) {
       point,
       state,
       p.seconds,
-      snd && p.us >= snd.us && p.us - snd.us < 100000 ? snd : null,
+      audio,
     );
+    if (hud)
+      x.push(
+        ...feedback(
+          p,
+          previous,
+          audio && { shot: audio.kind === "audibleShot" },
+        ),
+      );
     const y = label(
       inputs[start - 1],
       inputs[k - 1],
@@ -138,7 +165,18 @@ export function extract(bytes) {
   };
 }
 async function main() {
-  console.log(JSON.stringify({ version, names, buttons }));
+  const hud = process.argv.includes("--feedback");
+  console.log(
+    JSON.stringify(
+      hud
+        ? {
+            version: feedbackVersion,
+            names: [...names, ...feedbackNames],
+            buttons,
+          }
+        : { version, names, buttons },
+    ),
+  );
   for (const file of readdirSync(dir)
     .sort()
     .filter((f) => /^[\w-]+\.brg$/.test(f))) {
@@ -148,7 +186,7 @@ async function main() {
       const data = readFileSync(dir + file);
       r = {
         id: createHash("sha256").update(data).digest("hex"),
-        ...extract(data),
+        ...extract(data, hud),
       };
     } catch (err) {
       r = { error: err.message.slice(0, 80) };

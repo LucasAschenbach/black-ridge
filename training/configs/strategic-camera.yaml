@@ -1,0 +1,75 @@
+entity: lucas-aschenbach-hq
+project: black-ridge-selfplay
+group: strategic-v2
+variant: lstm_camera_distribution
+camera:
+  path: .bot-lab/priors/camera-601.pt
+  sha256: 9f0eaa2114056d3fb71b03bc0dfa9f4f59c4a604d6382b25f74eb12ac0037b2a
+  length: 128
+  core_lr: 0.0005
+  head_lr: 0.002
+  epochs: 35
+  patience: 6
+calibration_file: training/configs/human-calibration.json
+ramp_fraction: 0.10
+unrestricted_fraction: 0.05
+change_note: Refit the epoch 45 LSTM on human actions with categorical yaw and pitch, previous camera actions and consistent bearings. Same reward, mechanics and scenario mix. Evaluate against the frozen 100M LSTM.
+init: 20261223-020512-e974c2
+anchor_sha: 6c3f6bac5df5ff503c447fd7ca3e8cce6381bfd3e30ae0c717bfcd689877cbb0
+anchor_epoch: 45
+sparring: .bot-lab/runs/20261220-084726-ed4445/model.json
+sparring_sha: fe15f10e190418a4273d441d5f85b7e3a84f826702c083b6f86fac3fc447a6e0
+comparison_run: 20261223-120436-20c128
+comparison_variant: LSTM 100M
+comparison_sha: 4ac26ccb28dd3c016a3369d61b2051def134914f3542b0df114c2a4ff395f575
+seed: 601
+strategic: true
+modern: true
+v3: true
+entities: true
+visible_enemies: true
+weapons: true
+film: true
+adaptive: true
+auxiliary: true
+aux_weight: 0.1
+team_value: true
+config_critic: true
+# Per new game: Hardpoint, TDM, Elimination
+mode_weights: [0.40, 0.35, 0.25]
+# Stock, randomized, visible contact, flank
+start_weights: [0.30, 0.45, 0.15, 0.10]
+# League, mixed, scripted opponents. Contact and flank use league seats.
+match_weights: [0.70, 0.15, 0.15]
+film_fraction: 0.25
+switch_fraction: 0.30
+durations: [90, 180, 300]
+duration: 300
+envs: 24
+workers: 6
+threads: 1
+horizon: 256
+sequence: 64
+minibatch_sequences: 48
+epochs: 3
+learning_rate: 0.000025
+critic_lr: 0.0005
+clip: 0.15
+target_kl: 0.02
+anchor_kl: 0.02
+entropy: 0.001
+gamma: 0.998
+gae_lambda: 0.985
+aim_std: [0.3, 0.12]  # Frozen FiLM opponent only. Learner samples categorical bins.
+budget: 60000000
+updates: 6144
+league_size: 32
+snapshot_every: 32
+save_every: 64
+probe_every: 128
+eval_every: 512
+eval_pairs: 4
+eval_shards: 4
+eval_duration: 90
+encounter_trials: 24
+keep_evaluated: true

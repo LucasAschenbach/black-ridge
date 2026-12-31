@@ -14,6 +14,20 @@ export const worldScale = {
   onyx: 0.56,
 };
 
+// Solve for the rotation of the stock that puts the bore through the
+// centre of the view at a fixed zero. Invert yaw, then pitch, until the
+// target has the same local X and Y as the rolled muzzle socket. No target
+// query, aim assist, or change in the camera-space dispersion of a shot.
+export function hipAim(angles, stock, boreX, boreY, distance) {
+  const c = Math.cos(angles.z), s = Math.sin(angles.z);
+  const x = c * boreX - s * boreY, y = s * boreX + c * boreY;
+  const z = distance + stock.z;
+  const span = Math.hypot(stock.x, z);
+  const depth = Math.sqrt(span * span - x * x);
+  angles.y = Math.atan2(stock.x, z) + Math.asin(x / span);
+  angles.x = Math.atan2(-stock.y, depth) - Math.asin(y / Math.hypot(stock.y, depth));
+}
+
 // Spent brass leaves the weapon at the port, then travels independently
 // of the view. Keep the trajectory in metres, including inherited player
 // velocity. Project into the short first-person camera only when drawing.
@@ -640,7 +654,9 @@ export function reloadCues(kit, previous, t, shells, chamber, cue) {
   sound(1 - (1 - end) / count, "reloadClose");
 }
 export function chargingReach(art, t) {
-  if (art === "vss") return ease(t, 0.688, 0.777) - ease(t, 0.829, 0.947);
+  // Give the thumb time to clear the scope mount and rotate back under
+  // the fore-end after the bolt closes, before the next shot is available.
+  if (art === "vss") return ease(t, 0.688, 0.777) - ease(t, 0.829, 0.967);
   if (art === "mp5a5")
     return (
       ease(t, 0.068, 0.126) -

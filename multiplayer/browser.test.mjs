@@ -65,7 +65,8 @@ async function client(index) {
  const f=network?.latest;
  return f&&{tick:f.tick,id:f.id,room:network.room.roomId,ack:f.ack,
  me:f.actors[f.id],predicted:pos.toArray(),ammo,slot,shots,respawn,blood,build:f.state.build,
- kit:fittings.active, sight:weapon.fov, optic:foes.find(v=>v.prop.getObjectByName("prism"))?.recordId,
+ kit:fittings.active, sight:weapon.fov, power:fittedSight(weapon).magnification,
+ optic:foes.find(v=>v.prop.getObjectByName("prism"))?.recordId,
  humans:f.actors.filter(a=>a.operator>=0),remote:foes.filter(a=>f.actors[a.recordId]?.operator>=0).map(a=>[a.stats.name,a.p.x,a.p.z,a.p.eye,a.prop.name,a.body.rotation.y,a.animate.suit]),active};
  };`,
       });
@@ -130,7 +131,9 @@ try {
     second.id,
   );
   const fitted = await read(b);
-  assert(fitted.kit && fitted.tick > second.tick && fitted.sight < 44);
+  assert(fitted.kit && fitted.tick > second.tick);
+  assert.equal(fitted.sight, second.sight);
+  assert.equal(fitted.power, 2);
   assert.equal(fitted.ammo, second.ammo);
   await b.keyboard.press("KeyB");
   await b.waitForFunction(() => !window.inspectMatch().kit);

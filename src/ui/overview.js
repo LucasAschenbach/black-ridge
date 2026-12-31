@@ -1,25 +1,39 @@
 // Draw static architecture once. Only actor markers move while the map is open.
-const ink = "#dce8e8",
-  amber = "#ffc25c";
+const ink = "#edf4f8",
+  amber = "#ffb252",
+  allies = "#5ce2f4",
+  opposition = "#ff7769";
 const vector = '"Black Ridge Vector", Arial, sans-serif';
+const mapTitle = "29px " + vector;
+const labels = "500 23px Ridge, sans-serif";
 
-function drawBase(canvas, blocks) {
+function drawBase(canvas, blocks, teams, closeHint) {
   const base = document.createElement("canvas");
   base.width = canvas.width;
   base.height = canvas.height;
   const c = base.getContext("2d");
-  c.fillStyle = "#0c171ff5";
+  c.fillStyle = "#0c141deb";
   c.fillRect(0, 0, 800, 880);
+  c.fillStyle = "#c0d3e13b";
+  c.fillRect(0, 109, 800, 1);
+  c.fillRect(0, 795, 800, 1);
   c.textAlign = "left";
-  c.fillStyle = amber;
-  c.font = "17px " + vector;
-  c.fillText("BLACK RIDGE    /    01", 40, 42);
-  c.font = "34px " + vector;
+  c.font = mapTitle;
   c.fillStyle = ink;
-  c.fillText("SECTOR MAP", 39, 81);
-  c.textAlign = "right";
-  c.font = "bold 16px Arial";
-  c.fillText("SECTOR 07     ↑  N", 758, 77);
+  c.fillText("TACTICAL MAP", 38, 67);
+  const ruleStart = 64 + c.measureText("TACTICAL MAP").width;
+  c.fillStyle = "#cad7db99";
+  c.fillRect(ruleStart, 54, 694 - ruleStart, 1);
+  c.fillStyle = ink;
+  c.textAlign = "center";
+  c.font = "700 24px Ridge, sans-serif";
+  c.fillText("N", 740, 83);
+  c.beginPath();
+  c.moveTo(740, 23);
+  c.lineTo(753, 58);
+  c.lineTo(740, 49);
+  c.lineTo(727, 58);
+  c.fill();
   c.translate(436, 455);
   c.scale(12, 12);
   const region = (x, z, w, d, color) => {
@@ -39,7 +53,7 @@ function drawBase(canvas, blocks) {
     region(b.x, b.z, b.w * 2, b.d * 2, b.h > 3 ? "#71818a" : "#44565f");
   c.setTransform(1, 0, 0, 1, 0, 0);
   c.textAlign = "center";
-  c.font = "bold 16px Arial";
+  c.font = "500 20px Ridge, sans-serif";
   for (const [title, x, z] of [
     ["TRANSFER", -26, -5],
     ["NORTH YARD", -6, -19],
@@ -51,38 +65,47 @@ function drawBase(canvas, blocks) {
   ]) {
     const cx = 436 + 12 * x,
       cy = 455 + 12 * z;
-    c.fillStyle = "#0c171fbc";
-    c.fillRect(cx - 65, cy - 14, 130, 28);
+    const width = c.measureText(title).width + 20;
+    c.fillStyle = "#060e16d9";
+    c.fillRect(cx - width / 2, cy - 16, width, 32);
     c.fillStyle = ink;
-    c.fillText(title, cx, cy + 5);
+    c.fillText(title, cx, cy + 7);
   }
+  c.textAlign = "left";
+  c.font = labels;
   c.fillStyle = amber;
-  c.fillText("▲  YOU", 142, 837);
-  c.fillStyle = "#ff8374";
-  c.fillText("◆  HOSTILE", 304, 837);
-  c.fillStyle = ink;
+  c.fillText("▲  YOU", 39, 846);
+  if (teams) {
+    c.fillStyle = allies;
+    c.fillText("◆  ALLIES", 146, 846);
+  }
+  c.fillStyle = opposition;
+  c.fillText("◆  HOSTILE", teams ? 275 : 146, 846);
+  c.fillStyle = "#bfced8";
   c.textAlign = "right";
-  c.fillText(document.documentElement.classList.contains("phone") ?
-    "TAP TO CLOSE" : "RELEASE TAB TO CLOSE", 755, 837);
+  c.fillText(closeHint, 761, 846);
   return base;
 }
 
 export function overview(canvas, blocks) {
   const live = canvas.getContext("2d");
-  // Pre-render once Vector is ready. Tab can still open before the font loads.
-  let base;
-  document.fonts.load("34px " + vector).then(
-    () => {
-      base = drawBase(canvas, blocks);
-    },
-    () => {
-      base ??= drawBase(canvas, blocks);
-    },
-  );
+  // Cache the geometry and labels across frames. A new match or input
+  // device can change the legend even on the same map.
+  let base, legend;
+  Promise.allSettled([document.fonts.load(mapTitle), document.fonts.load(labels)])
+    .then(() => { base = null; });
   return (show, pos, yaw, foes, match) => {
     canvas.hidden = !show;
     if (!show) return;
-    base ??= drawBase(canvas, blocks);
+    const teams = !!match && match.mode !== "ffa";
+    const hint = canvas.closest(".touchHUD") ? "TAP TO CLOSE"
+      : document.documentElement.classList.contains("padNav")
+        ? "RELEASE VIEW TO CLOSE" : "RELEASE TAB TO CLOSE";
+    const key = hint + teams;
+    if (!base || key !== legend) {
+      base = drawBase(canvas, blocks, teams, hint);
+      legend = key;
+    }
     live.clearRect(0, 0, 800, 880);
     live.drawImage(base, 0, 0);
     if (match && !match.tdm && match.mode !== "ffa") {
@@ -91,7 +114,7 @@ export function overview(canvas, blocks) {
         const x = 436 + 12 * point.x, y = 455 + 12 * point.z;
         live.beginPath();
         live.arc(x, y, match.radius * 12, 0, 2 * Math.PI);
-        live.strokeStyle = point.contested ? amber : ["#ffe292", "#5aebff", "#ff765e"][(point.owner ?? -1) + 1];
+        live.strokeStyle = point.contested ? amber : ["#ffe292", allies, opposition][(point.owner ?? -1) + 1];
         live.lineWidth = 4;
         live.stroke();
         if (match.points) {
@@ -111,8 +134,8 @@ export function overview(canvas, blocks) {
         455 + 12 * f.root.position.z,
       );
       live.rotate(Math.PI / 4);
-      live.fillStyle = f.team ? "#ff5942" : "#57f4ff";
-      live.strokeStyle = "#44130f";
+      live.fillStyle = f.team ? opposition : allies;
+      live.strokeStyle = "#09141d";
       live.lineWidth = 2;
       live.fillRect(-7, -7, 12, 12);
       live.strokeRect(-7, -7, 12, 12);

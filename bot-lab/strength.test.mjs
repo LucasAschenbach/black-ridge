@@ -40,3 +40,15 @@ test("missing and unmatched seeds do not produce paired uncertainty", () => {
     null,
   );
 });
+test("FFA scores pair individual placements even when the kill margin disagrees", () => {
+  const games = [0, 1].map((side) => ({
+    seed: 1,
+    mode: "ffa",
+    side,
+    margin: 1,
+    placement: side ? 0.5 : 0.25,
+  }));
+  assert.equal(blocks(games, 1, "ffa").get("1"), 0.375);
+  delete games[1].placement;
+  assert.equal(blocks(games, 1, "ffa"), null);
+});
